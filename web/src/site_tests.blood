@@ -525,3 +525,44 @@ ui { visits { of { value = "visits" } } }
         assert send("/ui/form", form).starts_with("409 ")
     }
 }
+
+test "values changed on a node's page are saved together" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+        xfg.create()?
+        xfg.read_texts(["""
+kinds { visit {
+  town { form-choices = "$(towns#subitems)" }
+  who { form-choices = "$(towns.$(^.town)#subitems)" }
+  fixed { value = "1" form-readonly = "yes" }
+} }
+towns { x { ann { } } y { cid { } } }
+visits { a { isa = "kinds.visit" town { value = "x" } who { value = "ann" } } }
+"""])?
+        let first = [("place", "visits.a.who"), ("was", "ann"), ("from", "visits.a.who"), ("at", "visits.a"), ("value", "cid")]
+        // Alone it doesn't fit.
+        assert send("/set", first).starts_with("409 ")
+        let form: Vec<(str, str)> = [p.clone() for p in first]
+        for p in [("also.0.place", "visits.a.town"), ("also.0.was", "x"), ("also.0.from", "visits.a.town"), ("also.0.value", "y")] {
+            form.push(p.clone())
+        }
+        let page = send("/node/form", [("at", "visits.a"), ("also.0.place", "visits.a.town"), ("also.0.was", "x"), ("also.0.from", "visits.a.town"), ("also.0.value", "y")])
+        assert page.contains("<option value=\"cid\">") && page.contains("&#39;ann&#39; is not one of cid")
+        assert value("visits.a.town")? == "x"
+        let shown = send("/preview/set", form)
+        assert shown.contains("visits.a.town = y") && shown.contains("visits.a.who = cid") && shown.contains("Save all 2")
+        assert shown.contains("name=\"also.0.value\" value=\"y\"")
+        assert send("/set", form) == "303 /node?path=visits.a#v-who"
+        assert value("visits.a.town")? == "y" && value("visits.a.who")? == "cid"
+        // One undo takes back both.
+        assert send("/undo", [("id", undo_id()?), ("at", "visits.a")]).starts_with("303 ")
+        assert value("visits.a.town")? == "x" && value("visits.a.who")? == "ann"
+        // One that is refused keeps the others from being saved, and what was typed is shown.
+        let bad: Vec<(str, str)> = [p.clone() for p in form]
+        for p in [("also.1.place", "visits.a.fixed"), ("also.1.was", "1"), ("also.1.from", "kinds.visit.fixed"), ("also.1.value", "2")] {
+            bad.push(p.clone())
+        }
+        let told = send("/set", bad)
+        assert told.starts_with("409 ") && told.contains("read-only") && told.contains("visits.a.town = y")
+        assert value("visits.a.town")? == "x"
+    }
+}

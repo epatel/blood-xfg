@@ -1,9 +1,10 @@
 namespace xfg.web
 
 /// Refreshes what a template's change does while it is being written, and remembers which folders are
-/// open. It also gives a file colours, if highlight.js knows what its name ends with. A page with
-/// values that aren't saved asks before it is left, and what there is to choose from follows what is
-/// filled in. The pages work without it: the first with the Preview button, the last by saving.
+/// open. It also gives a file colours, if highlight.js knows what its name ends with. Pages with values
+/// ask before they are left with something unsaved, and what there is to choose from follows what is
+/// filled in. On a node's page each value has a form of its own; sending one sends all that is changed.
+/// The pages work without it: the first with the Preview button, the choices by saving one at a time.
 const LIVE: str = """
 const form = document.querySelector('form.template');
 let timer, latest = 0;
@@ -33,46 +34,97 @@ if (code && window.hljs) {
   if (hljs.getLanguage(language)) code.innerHTML = hljs.highlight(code.textContent, { language, ignoreIllegals: true }).value;
 }
 const sheet = document.querySelector('form.sheet');
-let sent = false;
-const stored = new Map([...sheet?.querySelectorAll('select') ?? []].map(e => [e.name, ([...e.options].find(o => o.defaultSelected) ?? e.options[0])?.value]));
+const edits = [...document.querySelectorAll('form.edit')];
+const others = [...document.querySelectorAll('main form.add')];
+const stored = new Map([...document.querySelectorAll('form.sheet select, form.add select')].map(e => [e, ([...e.options].find(o => o.defaultSelected) ?? e.options[0])?.value]));
 const changed = e => e.type === 'checkbox' ? e.checked !== e.defaultChecked
-  : e.options ? e.value !== (stored.get(e.name) ?? '')
+  : e.options ? e.value !== (stored.get(e) ?? '')
   : 'defaultValue' in e && e.type !== 'hidden' && e.value !== e.defaultValue;
-sheet?.addEventListener('submit', () => { sent = true; });
-addEventListener('pageshow', () => { sent = false; });
-addEventListener('beforeunload', e => { if (sheet && !sent && [...sheet.elements].some(changed)) e.preventDefault(); });
+const typed = form => {
+  const lines = e => e.value.replaceAll(String.fromCharCode(13), '');
+  return lines(form.elements.value) !== lines(form.elements.was);
+};
+const add = (data, form, start) => ['place', 'was', 'from', 'value'].forEach(k => data.append(start + k, form.elements[k].value));
+const mark = () => {
+  const count = edits.filter(typed).length;
+  for (const form of edits) {
+    const mine = typed(form), save = form.querySelector('button');
+    save.dataset.text ??= save.textContent;
+    save.textContent = mine && count > 1 ? 'Save all ' + count : save.dataset.text;
+    form.classList.toggle('changed', mine);
+    form.querySelectorAll('button').forEach(b => { b.disabled = count > 0 && !mine; });
+  }
+};
+for (const form of edits) form.addEventListener('formdata', e => {
+  edits.filter(f => f !== form && typed(f)).forEach((f, i) => add(e.formData, f, 'also.' + i + '.'));
+});
+let sending = null;
+addEventListener('submit', e => { sending = e.target; });
+addEventListener('pageshow', () => { sending = null; mark(); });
+addEventListener('beforeunload', e => {
+  const left = [sheet, ...others].filter(f => f && f !== sending && [...f.elements].some(changed));
+  if (left.length || !edits.includes(sending) && edits.some(typed)) e.preventDefault();
+});
+const choices = (mine, other) => {
+  const kept = mine.selectedOptions[0];
+  mine.replaceChildren(...other.options);
+  if (kept && ![...mine.options].some(o => o.value === kept.value)) mine.prepend(kept);
+  if (kept) mine.value = kept.value;
+};
 const field = row => row.querySelector('[name^="value."], .fixed');
 const follow = (row, next) => {
   const mine = field(row), other = field(next);
-  if (mine.className === 'fixed' || other.className === 'fixed') mine.replaceWith(other);
-  else if (mine.options && other.options) {
-    const kept = mine.selectedOptions[0];
-    mine.replaceChildren(...other.options);
-    if (kept && ![...mine.options].some(o => o.value === kept.value)) mine.prepend(kept);
-    if (kept) mine.value = kept.value;
-  } else if ('placeholder' in other) mine.placeholder = other.placeholder;
+  if (mine.className === 'fixed' || other.className === 'fixed') {
+    mine.replaceWith(other);
+    if (other.options) stored.set(other, '');
+  } else if (mine.options && other.options) choices(mine, other);
+  else if ('placeholder' in other) mine.placeholder = other.placeholder;
   row.querySelectorAll('.wrong, .result').forEach(e => e.remove());
   field(row).after(...next.querySelectorAll('.wrong, .result'));
   row.className = next.className;
   if (row.matches('.lacks')) row.closest('details')?.setAttribute('open', '');
 };
+const followNode = (row, next) => {
+  const mine = row.querySelector('.edit')?.elements.value, other = next.querySelector('.edit')?.elements.value;
+  if (mine && other) {
+    if (mine.options && other.options) choices(mine, other);
+    else if ((mine.options || other.options) && mine !== document.activeElement) mine.replaceWith(other);
+    else if ('placeholder' in other) mine.placeholder = other.placeholder;
+  }
+  row.querySelector('.below').replaceWith(next.querySelector('.below'));
+};
 let asking, asked = 0;
-const suppose = async () => {
+const ask = async (path, data, take) => {
   const mine = ++asked;
   try {
-    const reply = await fetch('/ui/form', { method: 'POST', body: new URLSearchParams(new FormData(sheet)) });
+    const reply = await fetch(path, { method: 'POST', body: new URLSearchParams(data) });
     const page = new DOMParser().parseFromString(await reply.text(), 'text/html');
-    if (!reply.ok || mine !== asked) return;
-    for (const next of page.querySelectorAll('form.sheet .row')) {
-      const id = next.querySelector('label').htmlFor;
-      const row = [...sheet.querySelectorAll('.row')].find(r => r.querySelector('label').htmlFor === id);
-      if (row) follow(row, next);
-    }
+    if (reply.ok && mine === asked) take(page);
   } catch {
     // Saving tells what is wrong.
   }
 };
-sheet?.addEventListener('input', () => { asked++; clearTimeout(asking); asking = setTimeout(suppose, 200); });
+const suppose = () => ask('/ui/form', new FormData(sheet), page => {
+  for (const next of page.querySelectorAll('form.sheet .row')) {
+    const id = next.querySelector('label').htmlFor;
+    const row = [...sheet.querySelectorAll('.row')].find(r => r.querySelector('label').htmlFor === id);
+    if (row) follow(row, next);
+  }
+});
+const supposeNode = () => {
+  const data = new URLSearchParams({ at: edits[0].elements.at.value });
+  edits.filter(typed).forEach((f, i) => add(data, f, 'also.' + i + '.'));
+  return ask('/node/form', data, page => {
+    for (const next of page.querySelectorAll('.values > li')) {
+      const row = document.getElementById(next.id);
+      if (row) followNode(row, next);
+    }
+    mark();
+  });
+};
+const later = what => { asked++; clearTimeout(asking); asking = setTimeout(what, 200); };
+sheet?.addEventListener('input', () => later(suppose));
+for (const form of edits) form.addEventListener('input', () => { mark(); later(supposeNode); });
 for (const folder of document.querySelectorAll('details[data-folder]')) {
   const key = 'folder ' + folder.dataset.folder;
   const was = sessionStorage.getItem(key);

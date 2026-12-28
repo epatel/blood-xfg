@@ -166,7 +166,18 @@ fn plan_of(t: xfg.Tree, lib: Vec<xfg.Template>, id: u32, form: Vec<(str, str)>) 
         }
         30 => Plan { path: place, lines: told_edits(t, form)?, action: "/ui/save", button: "Save" }
         22 => Plan { path: place, lines: compare("$place\n${xfg.show_tree(t, place)?}", ""), action: "/remove", button: "Delete" }
-        _ => Plan { path: xfg.parse_ref(place).path, lines: compare("$was\n", "$value\n"), action: "/set", button: "Save" }
+        _ => {
+            let list = typed_in(form)
+            if list.len() < 2 && value != was {
+                return Plan { path: xfg.parse_ref(place).path, lines: compare("$was\n", "$value\n"), action: "/set", button: "Save" }
+            }
+            let lines: Vec<Line> = []
+            for x in list {
+                lines.push(Line { mark: "-", text: "${x.place} = ${text_in(x.was, "was")}" })
+                lines.push(Line { mark: "+", text: "${x.place} = ${x.value}" })
+            }
+            Plan { path: text_in(form, "at"), lines, action: "/set", button: if list.len() > 1 { "Save all ${list.len()}" } else { "Save" } }
+        }
     }
 }
 
@@ -262,6 +273,87 @@ fn check_change(next: Option<xfg.Change>, form: Vec<(str, str)>) -> () fails { x
     }
 }
 
+/// A value in a sent form that differs from what the page showed.
+struct Typed {
+    place: str
+    value: str
+    /// What the page showed, as `check_seen` reads it.
+    was: Vec<(str, str)>
+}
+
+/// The changed values in a form from a node's page: the one it is about, and `also.N.` for others on
+/// the page that weren't saved.
+fn typed_in(form: Vec<(str, str)>) -> Vec<Typed> {
+    let out: Vec<Typed> = []
+    let more: Vec<str> = [""]
+    for pair in form {
+        if pair.0.starts_with("also.") && pair.0.ends_with(".place") {
+            more.push(pair.0[0..pair.0.len() - "place".len()].clone())
+        }
+    }
+    for at in more {
+        let place = text_in(form, "${at}place")
+        let was = text_in(form, "${at}was")
+        let value = text_in(form, "${at}value")
+        if !place.is_empty() && value != was {
+            out.push(Typed { place, value, was: [("was", was), ("from", text_in(form, "${at}from"))] })
+        }
+    }
+    out
+}
+
+/// Stores changed values, whatever their rules say of them.
+fn put_typed(t: xfg.Tree, list: Vec<Typed>) -> () needs { sql.Db } fails { sql.Error, xfg.Error } {
+    for x in list {
+        let r = xfg.parse_ref(x.place)
+        check_seen(t, x.was, r)?
+        check_writable(t, r)?
+        let old = xfg.lookup(t, xfg.split_path(r.path)?, r.attr)
+        xfg.set(r, if old is .Some(f) { with_ends(x.value, f.value) } else { x.value })?
+    }
+}
+
+/// What was typed in a form that was refused, so that it isn't lost.
+fn told_typed(form: Vec<(str, str)>) -> str {
+    let list = typed_in(form)
+    let out: Vec<str> = []
+    for x in list {
+        out.push(if list.len() == 1 { x.value.clone() } else { "${x.place} = ${x.value}" })
+    }
+    for pair in form {
+        if pair.0.starts_with("value.") {
+            let label = pair.0[6..pair.0.len()].clone()
+            let value = text_in(form, pair.0)
+            if value != text_in(form, "was.$label") {
+                out.push("$label = $value")
+            }
+        }
+    }
+    if out.is_empty() { text_in(form, "value") } else { std.text.join(out, "\n") }
+}
+
+/// Always fails, with the model as it is once the values are stored.
+fn suppose_typed(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error, Supposed } {
+    xfg.open_change("web: suppose")?
+    put_typed(xfg.load()?, typed_in(form))?
+    fail Supposed { tree: xfg.load()? }
+}
+
+/// A node's page as it is once what is typed on it is stored. Stores nothing.
+fn supposed_node(form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error } {
+    let t = xfg.load()?
+    try {
+        sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { suppose_typed(form)? } }?
+    } catch {
+        Supposed { tree } => {
+            t = tree.clone()
+        }
+        e => fail e
+    }
+    let at = text_in(form, "at")
+    http.Response.html(200, node_page(t, frame("", "", at)?, at, xfg.templates()?)?)
+}
+
 /// Makes one change. Gives the place on the page to go back to.
 fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error } {
     let place = text_in(form, "place")
@@ -272,10 +364,19 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock } 
             let t = xfg.load()?
             check_seen(t, form, r)?
             check_writable(t, r)?
-            if value != text_in(form, "was") {
-                xfg.open_change("web: set $place $value")?
-                let old = xfg.lookup(t, xfg.split_path(r.path)?, r.attr)
-                set_checked(r, if old is .Some(f) { with_ends(value, f.value) } else { value })?
+            let list = typed_in(form)
+            if !list.is_empty() {
+                xfg.open_change("web: set ${std.text.join(["${x.place} ${x.value}" for x in list], ", ")}")?
+                put_typed(t, list)?
+                // Only now, since what one can be may follow from another.
+                let after = xfg.load()?
+                for x in list {
+                    let one = xfg.parse_ref(x.place)
+                    let wrong = xfg.complaint(after, one, rule_at(after, one)?)?
+                    if wrong is .Some(what) {
+                        fail xfg.error(.Refused, "${one.path}: $what")
+                    }
+                }
                 let _ = xfg.close_change()?
             }
         }
@@ -444,7 +545,7 @@ fn trouble(status: u16, what: str, form: Vec<(str, str)>) -> http.Response needs
     let bare = Frame { title: "Trouble", query: "", undo: .None, redo: .None, at: text_in(form, "at") }
     let f = frame("Trouble", "", text_in(form, "at")) ?? bare
     try {
-        http.Response.html(status, trouble_page(f, what, text_in(form, "value"))?)
+        http.Response.html(status, trouble_page(f, what, told_typed(form))?)
     } catch {
         xfg.Error { .. } => http.Response.text(status, what.clone())
     }
@@ -468,6 +569,8 @@ fn answer(req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock } {
             preview(30, form)?
         } else if req.route_id() == 33 {
             supposed_page(form)?
+        } else if req.route_id() == 34 {
+            supposed_node(form)?
         } else if req.route_id() == 21 {
             sql.tx { mut tx => provide { sql.InTx(tx.id()) } { preview_template(form)? } }?
         } else if post {
@@ -525,6 +628,7 @@ pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock } {
         b.add(.Post, "/ui/new", 31)?
         b.add(.Post, "/preview/ui/save", 32)?
         b.add(.Post, "/ui/form", 33)?
+        b.add(.Post, "/node/form", 34)?
         b.add(.Post, "/undo", 13)?
         b.add(.Post, "/redo", 14)?
     }

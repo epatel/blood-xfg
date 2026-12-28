@@ -47,8 +47,8 @@ ul { list-style: none; margin: 0; padding: 0; }
 .values form { margin: 0; }
 .edit { display: flex; gap: 8px; align-items: start; }
 .edit button { display: none; }
-.edit:focus-within button { display: block; }
-.inherited .edit input:not(:focus), .inherited .edit textarea:not(:focus), .inherited .edit select:not(:focus) { color: var(--soft); background: transparent; border-style: dashed; }
+.edit:focus-within button, .edit.changed button { display: block; }
+.inherited .edit:not(.changed) :is(input, textarea, select):not(:focus) { color: var(--soft); background: transparent; border-style: dashed; }
 .source { grid-row: 1 / span 2; grid-column: 3; padding-top: 6px; font-size: 13px; color: var(--soft); overflow-wrap: anywhere; }
 .source form { display: inline; }
 .quiet { padding: 0; margin-left: 8px; background: none; border: 0; color: var(--accent); font-size: 13px; }

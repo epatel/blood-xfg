@@ -78,7 +78,8 @@ blood build xfg.web.main -o xfg-web
 `xfg-web` is a program of its own, in [`web`](web), on top of the same code. It shows each value with where it
 comes from, set here or inherited, and what it works out to. Editing an inherited value sets it here, and "Use
 inherited" takes that away again. Every edit is a change that `undo` can take back, here or with `xfg`. Both
-can be used at the same time: a save is refused if the value was changed after the page was loaded.
+can be used at the same time: a save is refused if the value was changed after the page was loaded. All that was
+changed on a page is saved together, as one change, and the page asks before it is left with something unsaved.
 
 It answers only to this computer and has no login. A value that depends on what a template sets can't always be
 worked out on a page.
