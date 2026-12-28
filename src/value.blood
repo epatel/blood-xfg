@@ -111,10 +111,11 @@ pub fn draft_for(t: Tree, r: Ref, text: str) -> Value fails { Error } {
         return text_value(text)
     }
     let rule = rule_at(t, r)?
-    let kind: Kind = if rule.kind == "int" { .Number } else { meant(t, r)? }
+    let held = meant(t, r)?
+    let kind: Kind = if rule.kind == "int" || rule.kind == "number" { .Number } else { held }
     let fits: Option<Value> = try value_as(text, kind)
     // A rule of its own can allow more than the kind does, and rules don't stop the command.
-    let by_kind = rule.kind == "number" || (kind == .Bool && rule.choices == ["true", "false"])
+    let by_kind = (rule.kind == "number" && held == .Number) || (kind == .Bool && rule.choices == ["true", "false"])
     Value { text: text.clone(), kind: if fits.is_some() || by_kind { kind } else { .Text } }
 }
 

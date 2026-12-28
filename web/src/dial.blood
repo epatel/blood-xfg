@@ -1,12 +1,12 @@
 namespace xfg.web
 
-/// Sliders and knobs beside a whole number, and boxes to tick instead of a list. The field stays what is
+/// Sliders and knobs beside a number, and boxes to tick instead of a list. The field stays what is
 /// sent and says what there is, so each works like typing in it.
 const DIAL: str = """
 // The number in a field, or the one that it shows is there by inheritance or by reference.
 const numberIn = field => {
-  for (const text of [field.value, field.placeholder, field.closest('li')?.querySelector('.result')?.textContent.replace(/^= /, '') ?? ''])
-    if (/^-?[0-9]+$$/.test(text.trim())) return Number(text);
+  for (const text of [field.value, field.placeholder, field.closest('li, .row')?.querySelector('.result')?.textContent.replace(/^= /, '') ?? ''])
+    if (/^-?[0-9]+(\\.[0-9]+)?$$/.test(text.trim())) return Number(text);
   return null;
 };
 const drawKnob = () => {
@@ -37,7 +37,12 @@ const addDial = field => {
   const min = Number(field.dataset.min), max = Number(field.dataset.max), knob = field.dataset.look === 'knob';
   const box = document.createElement('div'), dial = document.createElement(knob ? 'div' : 'input');
   const drawing = knob ? drawKnob() : null;
-  const within = n => Math.min(max, Math.max(min, Math.round(n)));
+  // Without a step of its own, a number with decimals goes the whole way in a hundred to a thousand steps.
+  const ten = Math.floor(Math.log10(max - min)) - 2, step = Number(field.dataset.step) || 10 ** ten;
+  const decimals = text => (text.split('.')[1] ?? '').length;
+  const places = Math.max(decimals(field.dataset.min), decimals(field.dataset.max), field.dataset.step ? decimals(field.dataset.step) : Math.max(0, -ten));
+  const text = n => (Number(n.toFixed(places)) || 0).toFixed(places);
+  const within = n => Number(text(Math.min(max, Math.max(min, min + Math.round((n - min) / step) * step))));
   const show = () => {
     const now = numberIn(field), at = within(now ?? min);
     dial.classList.toggle('unknown', now === null);
@@ -47,9 +52,9 @@ const addDial = field => {
     dial.setAttribute('aria-valuenow', at);
     if (now === null) dial.setAttribute('aria-valuetext', 'not set'); else dial.removeAttribute('aria-valuetext');
   };
-  const put = text => {
-    if (field.value === text) return;
-    field.value = text;
+  const put = now => {
+    if (field.value === now) return;
+    field.value = now;
     field.dispatchEvent(new Event('input', { bubbles: true }));
   };
   box.className = 'dial';
@@ -61,7 +66,7 @@ const addDial = field => {
     dial.tabIndex = 0;
     dial.title = 'Drag up or down, with Shift for small steps. Double-click for what it was.';
     dial.append(drawing.svg);
-    for (const [name, text] of [['role', 'slider'], ['aria-orientation', 'vertical'], ['aria-valuemin', min], ['aria-valuemax', max]]) dial.setAttribute(name, text);
+    for (const [name, says] of [['role', 'slider'], ['aria-orientation', 'vertical'], ['aria-valuemin', min], ['aria-valuemax', max]]) dial.setAttribute(name, says);
     let from = null, at = 0;
     dial.addEventListener('pointerdown', e => {
       if (e.button) return;
@@ -74,22 +79,23 @@ const addDial = field => {
       // The whole way takes 160 pixels, or ten times that for small steps.
       at = Math.min(max, Math.max(min, at + (from - e.clientY) * (max - min) / (e.shiftKey ? 1600 : 160)));
       from = e.clientY;
-      put(String(within(at)));
+      put(text(within(at)));
     });
     for (const end of ['pointerup', 'pointercancel']) dial.addEventListener(end, () => { from = null; });
     dial.addEventListener('dblclick', () => put(field.defaultValue));
     dial.addEventListener('keydown', e => {
-      const now = within(numberIn(field) ?? min), leap = Math.max(1, Math.round((max - min) / 10));
-      const to = { ArrowUp: now + 1, ArrowRight: now + 1, ArrowDown: now - 1, ArrowLeft: now - 1, PageUp: now + leap, PageDown: now - leap, Home: min, End: max }[e.key];
+      const now = within(numberIn(field) ?? min), leap = Math.max(step, (max - min) / 10);
+      const to = { ArrowUp: now + step, ArrowRight: now + step, ArrowDown: now - step, ArrowLeft: now - step, PageUp: now + leap, PageDown: now - leap, Home: min, End: max }[e.key];
       if (to === undefined || e.altKey || e.ctrlKey || e.metaKey) return;
       e.preventDefault();
-      put(String(within(to)));
+      put(text(to === max ? max : within(to)));
     });
   } else {
     dial.type = 'range';
     dial.min = min;
     dial.max = max;
-    dial.addEventListener('input', () => put(dial.value));
+    dial.step = step;
+    dial.addEventListener('input', () => put(text(Number(dial.value))));
   }
   field.addEventListener('input', show);
   addEventListener('pageshow', show);

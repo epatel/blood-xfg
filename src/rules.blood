@@ -4,9 +4,10 @@ namespace xfg
 //
 //   form-help      what it is for
 //   form-label     what to call it, instead of its name
-//   form-type      int, node (the path of a node), lines (text of several lines) or color
-//   form-min, form-max   limits for an int
-//   form-look      slider or knob, beside an int that has both limits
+//   form-type      int, number (which can have decimals), node (the path of a node), lines (text of several lines) or color
+//   form-min, form-max   limits for an int or a number
+//   form-step      how far a slider or knob moves at a time
+//   form-look      slider or knob, beside an int or a number that has both limits
 //   form-choices   what it can be, a list, or separated by commas or lines; $(path#subitems) gives the names below a node
 //   form-kind      it has to be the path of a node that is a kind of this one
 //   form-required  yes or true: it has to be set
@@ -24,8 +25,9 @@ pub struct Rule {
     pub help: str
     pub label: str
     pub kind: str
-    pub min: Option<i64>
-    pub max: Option<i64>
+    pub min: Option<str>
+    pub max: Option<str>
+    pub step: Option<str>
     /// `slider`, `knob` or empty.
     pub look: str
     pub choices: Vec<str>
@@ -42,11 +44,11 @@ pub struct Rule {
 }
 
 pub fn rule_names() -> Vec<str> {
-    ["form-help", "form-label", "form-type", "form-min", "form-max", "form-look", "form-choices", "form-kind", "form-required", "form-readonly"]
+    ["form-help", "form-label", "form-type", "form-min", "form-max", "form-step", "form-look", "form-choices", "form-kind", "form-required", "form-readonly"]
 }
 
 fn no_rule() -> Rule {
-    Rule { any: false, help: "", label: "", kind: "", min: .None, max: .None, look: "", choices: [], of: "", waits: false, required: false, readonly: false, list: false, broken: "" }
+    Rule { any: false, help: "", label: "", kind: "", min: .None, max: .None, step: .None, look: "", choices: [], of: "", waits: false, required: false, readonly: false, list: false, broken: "" }
 }
 
 fn split_choices(text: str) -> Vec<str> {
@@ -137,15 +139,15 @@ pub fn rule_of(t: Tree, path: str) -> Rule fails { Error } {
             }
         } else if name == "form-type" {
             rule.kind = text.trim().clone()
-            if rule.kind != "int" && rule.kind != "node" && rule.kind != "lines" && rule.kind != "color" {
-                rule.broken = "its form-type is '$text', not int, node, lines or color"
+            if rule.kind != "int" && rule.kind != "number" && rule.kind != "node" && rule.kind != "lines" && rule.kind != "color" {
+                rule.broken = "its form-type is '$text', not int, number, node, lines or color"
             }
-        } else if name == "form-min" || name == "form-max" {
-            let n = parse_int(text.trim())
-            if n.is_none() {
-                rule.broken = "its $name is '$text', not a whole number"
-            }
-            if name == "form-min" { rule.min = n } else { rule.max = n }
+        } else if name == "form-min" {
+            rule.min = .Some(text.trim().clone())
+        } else if name == "form-max" {
+            rule.max = .Some(text.trim().clone())
+        } else if name == "form-step" {
+            rule.step = .Some(text.trim().clone())
         } else if name == "form-look" {
             rule.look = text.trim().clone()
         } else if name == "form-choices" {
@@ -156,15 +158,54 @@ pub fn rule_of(t: Tree, path: str) -> Rule fails { Error } {
             rule.readonly = is_yes(text)
         }
     }
-    if !rule.look.is_empty() && rule.broken.is_empty() {
-        if rule.look != "slider" && rule.look != "knob" {
-            rule.broken = "its form-look is '${rule.look}', not slider or knob"
-        } else if rule.kind != "int" || (rule.min ?? 0) >= (rule.max ?? 0) || rule.min.is_none() || rule.max.is_none() {
-            rule.broken = "a ${rule.look} needs form-type int, and a form-min below its form-max"
+    follow_kind(mut rule, meant(t, Ref { path: path.clone(), attr: "value" })?)
+    if rule.broken.is_empty() {
+        rule.broken = wrong_numbers(rule)
+    }
+    rule
+}
+
+/// What is wrong with the limits, the step and the look of a rule, or empty.
+fn wrong_numbers(rule: Rule) -> str {
+    let whole = rule.kind == "int"
+    for part in [("form-min", rule.min.clone()), ("form-max", rule.max.clone()), ("form-step", rule.step.clone())] {
+        if part.1 is .Some(text) {
+            if parse_int(text).is_none() && (whole || !is_number(text)) {
+                return "its ${part.0} is '$text', not a ${if whole { "whole " } else { "" }}number"
+            }
         }
     }
-    follow_kind(mut rule, meant(t, Ref { path: path.clone(), attr: "value" })?)
-    rule
+    if rule.step is .Some(step) {
+        if !below("0", step) {
+            return "its form-step is '$step', not above 0"
+        }
+    }
+    if rule.look.is_empty() {
+        return ""
+    }
+    if rule.look != "slider" && rule.look != "knob" {
+        return "its form-look is '${rule.look}', not slider or knob"
+    }
+    if rule.min is .Some(low) {
+        if rule.max is .Some(high) {
+            if (whole || rule.kind == "number") && below(low, high) {
+                return ""
+            }
+        }
+    }
+    "a ${rule.look} needs form-type int or number, and a form-min below its form-max"
+}
+
+/// Whether one number is below another. Whole ones are compared exactly.
+fn below(a: str, b: str) -> bool {
+    if parse_int(a) is .Some(x) {
+        if parse_int(b) is .Some(y) {
+            return x < y
+        }
+    }
+    let x: Option<f64> = try std.num.parse_f64(a)
+    let y: Option<f64> = try std.num.parse_f64(b)
+    (x ?? 0.0) < (y ?? 0.0)
 }
 
 /// Asks for a number where there is one, and offers true and false where there is one of them, unless
@@ -195,13 +236,13 @@ pub fn rule_at(t: Tree, r: Ref) -> Rule fails { Error } {
 pub fn attribute_rule(attr: str) -> Rule {
     let rule = no_rule()
     if attr == "form-type" {
-        rule.choices = ["int", "node", "lines", "color"]
+        rule.choices = ["int", "number", "node", "lines", "color"]
     } else if attr == "form-look" {
         rule.choices = ["slider", "knob"]
     } else if attr == "form-required" || attr == "form-readonly" {
         rule.choices = ["yes", "no"]
-    } else if attr == "form-min" || attr == "form-max" {
-        rule.kind = "int"
+    } else if attr == "form-min" || attr == "form-max" || attr == "form-step" {
+        rule.kind = "number"
     }
     rule
 }
@@ -220,19 +261,17 @@ pub fn expects(r: Rule) -> str {
     if r.kind == "color" {
         return "a colour, such as #2f5d8c or 0xFF2F5D8C"
     }
-    if r.kind == "number" {
-        return "a number"
-    }
-    if r.kind != "int" {
+    if r.kind != "int" && r.kind != "number" {
         return ""
     }
+    let what = if r.kind == "int" { "a whole number" } else { "a number" }
     if r.min is .Some(low) {
         if r.max is .Some(high) {
-            return "a whole number from $low to $high"
+            return "$what from $low to $high"
         }
-        return "a whole number, at least $low"
+        return "$what, at least $low"
     }
-    if r.max is .Some(high) { "a whole number, at most $high" } else { "a whole number" }
+    if r.max is .Some(high) { "$what, at most $high" } else { what }
 }
 
 /// Whether a value is a colour as CSS has it, `#` and 3, 4, 6 or 8 digits, or as a number, `0x` and 6 or 8.
@@ -301,11 +340,10 @@ fn misfit(t: Tree, rule: Rule, value: str) -> Option<str> {
         fits = if parts is .Some(p) { !p.is_empty() && !sources(t, p).is_empty() } else { false }
     } else if rule.kind == "color" {
         fits = is_color(value)
-    } else if rule.kind == "number" {
-        fits = is_number(value)
-    } else if rule.kind == "int" {
-        let n = parse_int(value)
-        fits = if n is .Some(i) { i >= (rule.min ?? i) && i <= (rule.max ?? i) } else { false }
+    } else if rule.kind == "int" || rule.kind == "number" {
+        let low = rule.min.clone() ?? value
+        let high = rule.max.clone() ?? value
+        fits = (parse_int(value).is_some() || (rule.kind == "number" && is_number(value))) && !below(value, low) && !below(high, value)
     }
     if fits { .None } else { .Some("'$value' is not ${expects(rule)}") }
 }

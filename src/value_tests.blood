@@ -109,3 +109,29 @@ test "a changed kind is a change, and can be undone" {
         assert dump()? == after
     }
 }
+
+test "a number can have decimals, and so can its limits" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["mix { form-type = \"number\" form-min = -0.5 form-max = 1 } a { isa = \"mix\" } b { value = 0.25 form-max = 0.3 } whole { form-type = \"int\" form-min = 0.5 } step { form-type = \"number\" form-step = 0 } big { form-type = \"int\" form-max = 9007199254740992 } knob { value = 0.5 form-min = 0 form-max = 1 form-look = \"knob\" }"])?
+        assert assign_text("a", "0.75") == "number"
+        assert problems(load()?)?.len() == 2
+        assert expects(rule_of(load()?, "a")?) == "a number from -0.5 to 1"
+        assert rule_of(load()?, "whole")?.broken == "its form-min is '0.5', not a whole number"
+        assert rule_of(load()?, "step")?.broken == "its form-step is '0', not above 0"
+        assert rule_of(load()?, "knob")?.broken.is_empty()
+        assert assign_text("a", "loud") == "refused: 'loud' is not a number"
+        for bad in ["-0.51", "1.01", "2"] {
+            let _ = assign_text("a", bad)
+            assert complaint(load()?, parse_ref("a"), rule_of(load()?, "a")?)? == .Some("'$bad' is not a number from -0.5 to 1")
+        }
+        for good in ["-0.5", "1", "1.00", "0"] {
+            assert assign_text("a", good) == "number"
+            assert complaint(load()?, parse_ref("a"), rule_of(load()?, "a")?)?.is_none()
+        }
+        assert assign_text("b", "0.31") == "number"
+        assert complaint(load()?, parse_ref("b"), rule_of(load()?, "b")?)? == .Some("'0.31' is not a number, at most 0.3")
+        assert assign_text("big", "9007199254740993") == "number"
+        assert complaint(load()?, parse_ref("big"), rule_of(load()?, "big")?)?.is_some()
+    }
+}

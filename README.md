@@ -169,9 +169,10 @@ rule on a kind covers every node of that kind:
 | attribute | says |
 |---|---|
 | `form-help` | what the value is for |
-| `form-type` | `int`, `node` (the path of a node), `lines` (text of several lines) or `color` (`#2f5d8c` or `0xFF2F5D8C`, with a picker beside it) |
-| `form-min`, `form-max` | limits for an `int` |
-| `form-look` | `slider` or `knob`, beside an `int` with both limits. Drag a knob up or down, with Shift for small steps; double-click for what it was |
+| `form-type` | `int`, `number` (which can have decimals), `node` (the path of a node), `lines` (text of several lines) or `color` (`#2f5d8c` or `0xFF2F5D8C`, with a picker beside it) |
+| `form-min`, `form-max` | limits for an `int` or a `number` |
+| `form-step` | how far a slider or knob moves at a time, such as `0.05`; it doesn't limit what is typed |
+| `form-look` | `slider` or `knob`, beside an `int` or a `number` with both limits. Drag a knob up or down, with Shift for small steps; double-click for what it was |
 | `form-choices` | what it can be, as a list, or separated by commas or lines; `$(databases#subitems)` offers the names below a node |
 | `form-kind` | the path of a kind: it has to name a node of that kind, and forms offer those there are |
 | `form-label` | what to call it, instead of its name |

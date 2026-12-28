@@ -168,7 +168,7 @@ fn beside(rule: xfg.Rule) -> Vec<(str, str)> {
     if rule.look.is_empty() || !rule.broken.is_empty() {
         return []
     }
-    [("data-look", rule.look.clone()), ("data-min", "${rule.min ?? 0}"), ("data-max", "${rule.max ?? 0}")]
+    [("data-look", rule.look.clone()), ("data-min", rule.min.clone() ?? "0"), ("data-max", rule.max.clone() ?? "0"), ("data-step", rule.step.clone() ?? if rule.kind == "int" { "1" } else { "" })]
 }
 
 fn field(mut b: html.Buffer, r: Row) -> () {

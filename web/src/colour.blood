@@ -150,7 +150,7 @@ const colourIn = text => {
 const addPicker = field => {
   const box = document.createElement('div'), picker = document.createElement('input');
   let last = null;
-  const says = () => colourIn(field.value) ?? colourIn(field.placeholder) ?? colourIn(field.closest('li')?.querySelector('.result')?.textContent ?? '');
+  const says = () => colourIn(field.value) ?? colourIn(field.placeholder) ?? colourIn(field.closest('li, .row')?.querySelector('.result')?.textContent ?? '');
   const show = () => {
     const now = says();
     last = now ?? last;
