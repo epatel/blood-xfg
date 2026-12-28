@@ -1,14 +1,63 @@
 # xfg
 
-Describes a system once, as a tree, and generates its configuration files. A node has a *place*
-(topology: what it is inside) and may have a *kind* (taxonomy: its `isa`). Values come from both.
+![One point of light at a glass prism spreads into many rays, each ending in a point of its own.](docs/img/hero.jpg)
 
-[`docs/index.html`](docs/index.html) is a guide with pictures; open it in a browser.
-Model and templates live in one SQLite file.
+## TL;DR
+
+xfg keeps a description of a system in one SQLite file, and generates source code and configuration files from it.
+A fact is written in one place, however many files it ends up in. Change it there, and see every line that
+follows before anything is saved.
+
+This makes two sites of one kind, and a file for each. It needs Blood, and is run in this folder:
 
 ```sh
 blood build xfg.main -o xfg
 ./xfg init                                   # makes xfg.db, or $XFG_DB
+./xfg set kinds.web.port 80
+./xfg isa sites.shop kinds.web
+./xfg isa sites.blog kinds.web
+./xfg template put --entry sites /dev/stdin <<'END'
+%block:sites%
+%file:$(this#name).conf%
+server { listen $(port); server_name $(this#name).example.org; }
+%endfile%
+%endblock%
+END
+./xfg try set kinds.web.port 8080            # what would change?
+```
+
+```
+Only tried: nothing is saved.
+2 of 2 files would change.
+
+shop.conf
+- server { listen 80; server_name shop.example.org; }
++ server { listen 8080; server_name shop.example.org; }
+
+blog.conf
+- server { listen 80; server_name blog.example.org; }
++ server { listen 8080; server_name blog.example.org; }
+```
+
+```mermaid
+flowchart LR
+  port["kinds.web.port"] --> shop["sites.shop"] --> shopfile["shop.conf"]
+  port --> blog["sites.blog"] --> blogfile["blog.conf"]
+```
+
+Without `try` the change is saved, and `./xfg gen` writes the files to `out`. There is an editor for the
+[browser](#in-the-browser) too.
+
+## Places and kinds
+
+A node in the tree has a *place* (topology: what it is inside) and may have a *kind* (taxonomy: its `isa`).
+Values come from both.
+
+[`docs/index.html`](docs/index.html) is a guide with pictures; open it in a browser.
+
+This goes on in the same database:
+
+```sh
 ./xfg set kinds.service.port 80
 ./xfg set kinds.service.url 'http://$(^.^.host):$(port)/'
 ./xfg isa kinds.web kinds.service
