@@ -140,15 +140,22 @@ fn expand_at(t: Tree, vars: Map<str, str>, scope: Vec<str>, text: str, depth: u6
         if colon == inner.len() {
             out.push(refer(t, vars, scope, inner, depth)?)
         } else {
-            let value = refer(t, vars, scope, inner[colon + 1..inner.len()].clone(), depth)?
-            out.push(quote_for(inner[0..colon].clone(), value)?)
+            let name = inner[0..colon].clone()
+            let arg = inner[colon + 1..inner.len()].clone()
+            let made = call_text(name, arg)?
+            if made is .Some(result) {
+                out.push(result)
+            } else {
+                out.push(quote_for(name, refer(t, vars, scope, arg, depth)?)?)
+            }
         }
         from = close + 1
     }
 }
 
 /// `text` with every `$(path#attr)` replaced, as seen from `scope`. `\$(` stays a plain `$(`.
-/// `$(c:path#attr)` quotes the value for a language; see [[xfg.quote_for]]. `vars` are looked at
+/// `$(c:path#attr)` quotes the value for a language; see [[xfg.quote_for]].
+/// `$(calc:1+2)` and the like work on text; see [[xfg.call_text]]. `vars` are looked at
 /// first.
 pub fn expand(t: Tree, vars: Map<str, str>, scope: Vec<str>, text: str) -> str fails { Error } {
     expand_at(t, vars, scope, text, 0)?

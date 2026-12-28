@@ -1,0 +1,191 @@
+namespace xfg
+
+/// Numbers in `$(calc:..)` stay within this, so that no step can overflow.
+const CALC_MAX: i64 = 2147483647
+
+/// A sum being read, and how far it has come.
+struct Calc {
+    text: str
+    at: u64
+}
+
+fn bad_calc(c: Calc) -> Error {
+    error(.Syntax, "can't calculate '${c.text}'")
+}
+
+/// The next byte that isn't a space, or 0 at the end.
+fn peek(mut c: Calc) -> u8 {
+    while c.at < c.text.len() && c.text.byte(c.at) == ' ' {
+        c.at += 1
+    }
+    if c.at < c.text.len() { c.text.byte(c.at) } else { 0 }
+}
+
+fn in_range(c: Calc, n: i64) -> i64 fails { Error } {
+    if n > CALC_MAX || n < 0 - CALC_MAX {
+        fail error(.Refused, "'${c.text}' is out of range")
+    }
+    n
+}
+
+fn number(mut c: Calc) -> i64 fails { Error } {
+    let sign: i64 = 1
+    while peek(mut c) == '-' || peek(mut c) == '+' {
+        if peek(mut c) == '-' {
+            sign = 0 - sign
+        }
+        c.at += 1
+    }
+    let start = c.at
+    let n: i64 = 0
+    while c.at < c.text.len() && c.text.byte(c.at) >= '0' && c.text.byte(c.at) <= '9' {
+        n = in_range(c, n * 10 + (c.text.byte(c.at) - '0').to_i64())?
+        c.at += 1
+    }
+    if c.at == start {
+        fail bad_calc(c)
+    }
+    sign * n
+}
+
+fn product(mut c: Calc) -> i64 fails { Error } {
+    let n = number(mut c)?
+    loop {
+        let op = peek(mut c)
+        if op != '*' && op != '/' && op != '!' {
+            return n
+        }
+        c.at += 1
+        let m = number(mut c)?
+        if op == '*' {
+            n = in_range(c, n * m)?
+        } else if m == 0 {
+            fail error(.Refused, "'${c.text}' divides by zero")
+        } else if op == '/' {
+            n = n / m
+        } else {
+            n = n % m
+        }
+    }
+}
+
+/// Whole numbers with `+ - * /`, and `!` for the remainder, since `%` ends a tag.
+fn calc(text: str) -> i64 fails { Error } {
+    let c = Calc { text: text.clone(), at: 0 }
+    let n = product(mut c)?
+    loop {
+        let op = peek(mut c)
+        if op == 0 {
+            return n
+        }
+        if op != '+' && op != '-' {
+            fail bad_calc(c)
+        }
+        c.at += 1
+        let m = product(mut c)?
+        n = in_range(c, if op == '+' { n + m } else { n - m })?
+    }
+}
+
+fn char_count(text: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..text.len() {
+        if text.is_char_boundary(i) {
+            n += 1
+        }
+    }
+    n
+}
+
+fn hex(n: i64) -> str {
+    let digits: Vec<str> = []
+    let left = n
+    while left > 0 || digits.is_empty() {
+        let d = (left % 16).to_u64()
+        digits.push(HEX[d..d + 1].clone())
+        left = left / 16
+    }
+    let back = [digits[digits.len() - 1 - i].clone() for i in 0..digits.len()]
+    std.text.join(back, "")
+}
+
+/// `text` as printf would write it: `-` and `0` flags, a width, then `d`, `x` or `s`.
+fn format(spec: str, text: str) -> str fails { Error } {
+    let i: u64 = 0
+    let left = false
+    let zero = false
+    while i < spec.len() && (spec.byte(i) == '-' || spec.byte(i) == '0') {
+        if spec.byte(i) == '-' { left = true } else { zero = true }
+        i += 1
+    }
+    let width: u64 = 0
+    while i < spec.len() && spec.byte(i) >= '0' && spec.byte(i) <= '9' && width < 1000 {
+        width = width * 10 + (spec.byte(i) - '0').to_u64()
+        i += 1
+    }
+    let kind = spec[i..spec.len()].clone()
+    if width > 1000 || (kind != "d" && kind != "x" && kind != "s") {
+        fail error(.Syntax, "'$spec' is not a format like 04d, x or -10s")
+    }
+    let sign = ""
+    let body = text.clone()
+    if kind != "s" {
+        let n = calc(text)?
+        if n < 0 {
+            sign = "-"
+            n = 0 - n
+        }
+        body = if kind == "x" { hex(n) } else { "$n" }
+    }
+    let used = char_count(sign) + char_count(body)
+    let pad = ""
+    for _ in used..std.num.max(width, used) {
+        pad.push(if zero && !left && kind != "s" { "0" } else { " " })
+    }
+    if left {
+        return "$sign$body$pad"
+    }
+    if zero && kind != "s" { "$sign$pad$body" } else { "$pad$sign$body" }
+}
+
+/// Characters `first` to `last` of `text`, counted from 0. What isn't there is left out.
+fn substr(text: str, first: i64, last: i64) -> str {
+    let out = ""
+    let n: i64 = 0 - 1
+    let i: u64 = 0
+    while i < text.len() {
+        let end = i + 1
+        while end < text.len() && !text.is_char_boundary(end) {
+            end += 1
+        }
+        n += 1
+        if n >= first && n <= last {
+            out.push(text[i..end])
+        }
+        i = end
+    }
+    out
+}
+
+/// The functions that work on text, as in `$(calc:$(n)+1)`. `.None` for any other name.
+pub fn call_text(name: str, arg: str) -> Option<str> fails { Error } {
+    if name == "calc" {
+        return .Some("${calc(arg)?}")
+    }
+    if name != "format" && name != "substr" {
+        return .None
+    }
+    let one = arg.find(",") ?? arg.len()
+    if one == arg.len() {
+        fail error(.Syntax, "'$name:' needs more than '$arg'")
+    }
+    let rest = arg[one + 1..arg.len()].clone()
+    if name == "format" {
+        return .Some(format(arg[0..one].clone(), rest)?)
+    }
+    let two = rest.find(",") ?? rest.len()
+    if two == rest.len() {
+        fail error(.Syntax, "'substr:' needs a first, a last and a text")
+    }
+    .Some(substr(rest[two + 1..rest.len()].clone(), calc(arg[0..one].clone())?, calc(rest[0..two].clone())?))
+}

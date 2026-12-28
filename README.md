@@ -27,6 +27,9 @@ parent. `#name`, `#path`, `#isa`, `#num` and `#subitems` are worked out. Write `
 `$(c:path)` writes the value as a quoted C string. `json`, `blood`, `sh` and `sql` do the same for those, and
 `xml` escapes without adding quotes. `$(json:..)` also suits Python and JavaScript.
 
+`$(calc:$(n)+1)` calculates with `+ - * /` and `!` for the remainder, `$(format:04d,$(n))` pads like
+printf (`d`, `x`, `s`), and `$(substr:0,2,$(name))` cuts out characters. These three take text, not a path.
+
 In a parameter's value, `this` is the node that has the parameter, even when the value is
 inherited: `$(port)` in `shop.url` is the shop's port.
 
@@ -48,7 +51,9 @@ A tag has a line to itself.
 | `%local:PATH%` … `%endlocal%` | Sets `this` to another node |
 | `%set:NAME=VALUE%` | Sets a variable, read as `$(NAME)` |
 | `%set:PATH#ATTR=VALUE%` | Sets an attribute for that place, for the rest of this template; the model stays as it is, and so do nodes that inherit from there |
-| `%ifdef:PATH%` `%ifndef:PATH%` `%ifeq:PATH=VALUE%` `%ifneq:PATH=VALUE%` `%iflast%` `%ifnlast%` | Chooses, with `%else%` and `%endif%` |
+| `%ifdef:PATH%` `%ifndef:PATH%` `%ifeq:PATH=VALUE%` `%ifneq:PATH=VALUE%` `%iflast%` `%ifnlast%` `%ifreal:PATH%` `%ifnreal:PATH%` | Chooses, with `%else%` and `%endif%` |
+
+`%ifreal:` is true for what is stored at that place, and not for what is inherited there.
 
 A `\` at the end of a line joins it to the next. `gen` runs the templates stored with `--entry`.
 It writes nothing if any of them fails, and only replaces a directory that it made itself.

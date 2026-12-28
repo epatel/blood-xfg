@@ -200,9 +200,41 @@ test "templates can mark places without touching the model" {
         assert gen_one(t, "%set:site.stockholm.host#value=\\$(x)%\n$(site.stockholm.comp.shop.url)\n")? == "http://$(x):8080/\n"
         assert gen_one(t, "%local:site.stockholm.comp.admin%\n$(this#name) $(port)\n%endlocal%\n")? == "admin 9090\n"
         assert value(t, "site.stockholm.host")? == "sthlm1"
+        assert gen_one(t, "%set:kinds.web.port=1%\n%set:kinds.web.port#value=2%\n$(kinds.web.port)\n%set:kinds.web.port=3%\n$(kinds.web.port)\n")? == "2\n3\n"
+        assert gen_one(t, "a\\\r\nb\\\\\r\nc\r\n")? == "ab\\\r\nc\r\n"
         assert why(t, "%set:nope#x=1%\n") == "t:1: not found: nope"
         assert why(t, "%set:site#name=1%\n") == "t:1: refused: #name is worked out, not set"
         assert why(t, "%local:nope%\n%endlocal%\n") == "t:1: not found: nope"
         assert why(t, "%local:site%\n") == "t:1: syntax error: no %endlocal%"
+    }
+}
+
+fn text_of(text: str) -> str {
+    let made = try expand(Tree { nodes: [Node { name: "", parent: 0, isa: .None, children: [], attrs: Map.new<str, str>() }] }, Map.new<str, str>(), [], text)
+    match made {
+        .Ok(s) => s.clone()
+        .Err(e) => describe(e)
+    }
+}
+
+test "functions calculate, format and cut" {
+    assert text_of("$(calc:2+3*4) $(calc:10-3-2) $(calc:-7/2) $(calc:7!4) $(calc: 2 - -3 ) $(calc:-3*2)") == "14 5 -3 3 5 -6"
+    assert text_of("$(calc:$(calc:1+1)*2)") == "4"
+    assert text_of("$(calc:1/0)") == "refused: '1/0' divides by zero"
+    assert text_of("$(calc:2147483647*2)").starts_with("refused: ")
+    assert text_of("$(calc:1+)").starts_with("syntax error: ")
+    assert text_of("$(calc:1 2)").starts_with("syntax error: ")
+    assert text_of("$(format:04d,7) $(format:04d,-7) [$(format:4d,7)] [$(format:-4d,7)] $(format:x,255)") == "0007 -007 [   7] [7   ] ff"
+    assert text_of("[$(format:-5s,åä)] [$(format:3s,abcd)]") == "[åä   ] [abcd]"
+    assert text_of("$(format:n,7)").starts_with("syntax error: ")
+    assert text_of("$(substr:3,3,AC_B) $(substr:0,1,åäö) [$(substr:5,9,abc)] $(substr:1,99,a,b)") == "B åä [] ,b"
+}
+
+test "ifreal is about the place itself" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let t = sample()?
+        assert gen_one(t, "%block:site.stockholm.comp%\n%ifreal:this.port%\n$(this#name)\n%endif%\n%endblock%\n")? == "admin\n"
+        assert gen_one(t, "%ifnreal:kinds.web.port#seen%\nno\n%endif%\n%ifreal:kinds.web.port#value%\nyes\n%endif%\n")? == "no\nyes\n"
+        assert why(t, "%system:ls%\n") == "t:1: refused: %system% from the original xfg is not supported"
     }
 }
