@@ -1,0 +1,212 @@
+# It is for the Linux servers of Heron Books, a made-up organisation: which services run on which hosts, and from that every nginx, systemd, PostgreSQL, firewall and deploy file. A service says where it runs in `on`; nothing else says it.
+
+org {
+  name {
+    value = "Heron Books"
+  }
+  # Names the folder in /etc with the environment files.
+  id {
+    value = "heron"
+  }
+  domain {
+    value = "example.org"
+  }
+  # A folder for each domain, with fullchain.pem and privkey.pem. They are put there by hand, never by the model.
+  certificates {
+    value = "/etc/ssl/sites"
+  }
+}
+kinds {
+  # A server. Make a new one a kind of a role in roles, not of this.
+  host {
+    address {
+      form-help = "its IPv4 address, in 192.0.2.0/24"
+      form-required = "yes"
+    }
+    ssh_port {
+      form-max = 65535
+      form-min = 1
+      form-type = "int"
+      value = "22"
+    }
+    fqdn {
+      value = "$(this#name).$(org.domain)"
+    }
+  }
+  # Something that runs on hosts. Use kinds.site, kinds.program, kinds.server or kinds.database.
+  service {
+    # The only place that says where a service runs. The empty list here is on purpose: it makes what is set below it a list too, so ["hosts.web1"] works without --type list.
+    on {
+      form-help = "a JSON list of hosts (hosts.web1) or roles (roles.web, all hosts of it)"
+      form-kind = "kinds.host"
+      form-required = "yes"
+      value = []
+    }
+    description {
+      form-help = "one line, for the inventory and systemd"
+      form-required = "yes"
+    }
+  }
+  # Static files served by nginx, with an API behind part of it.
+  site {
+    isa = "kinds.service"
+    domain {
+      form-help = "the name that it answers to"
+      form-required = "yes"
+    }
+    root {
+      value = "/var/www/$(this#name)"
+    }
+    api {
+      form-help = "the service that requests under api_path go to; leave it out if there is none"
+      form-kind = "kinds.server"
+    }
+    api_path {
+      value = "/api/"
+    }
+  }
+  # A program that systemd starts, without a port of its own.
+  program {
+    isa = "kinds.service"
+    exec {
+      value = "/opt/$(this#name)/bin/$(this#name)"
+    }
+    user {
+      value = "$(this#name)"
+    }
+    database {
+      form-help = "the database that it connects to; leave it out if there is none"
+      form-kind = "kinds.database"
+    }
+  }
+  # A program that listens on a port. Its port is open only to hosts that have a site in front of it.
+  server {
+    isa = "kinds.program"
+    port {
+      form-help = "has to differ from the other ports on the same host; no rule can check that"
+      form-max = 65535
+      form-min = 1024
+      form-required = "yes"
+      form-type = "int"
+    }
+    domain {
+      form-help = "set it only if it also has a site of its own"
+    }
+  }
+  # A PostgreSQL cluster with one database. Passwords are put on the hosts by hand.
+  database {
+    isa = "kinds.service"
+    port {
+      form-max = 65535
+      form-min = 1024
+      form-type = "int"
+      value = "5432"
+    }
+    version {
+      value = "16"
+    }
+    on {
+      form-help = "a list of exactly one host, by name: clients are given one address"
+    }
+    database_name {
+      form-required = "yes"
+    }
+    database_user {
+      form-required = "yes"
+    }
+  }
+}
+# Sorts of hosts. They are here and not in kinds, because form-kind does not accept a node in kinds as a value, and `on` of a service has to be able to name a role.
+roles {
+  # Everything placed on roles.web runs on every host of this role, so a new web host needs only isa and address. Hosts have to be of it directly: a host of a kind of roles.web gets nothing.
+  web {
+    isa = "kinds.host"
+  }
+  # A database is placed on one host by name, not on this role: a second host here must not get a second, empty database.
+  database {
+    isa = "kinds.host"
+  }
+}
+hosts {
+  web1 {
+    isa = "roles.web"
+    address {
+      value = "192.0.2.11"
+    }
+  }
+  web2 {
+    isa = "roles.web"
+    address {
+      value = "192.0.2.12"
+    }
+  }
+  db1 {
+    isa = "roles.database"
+    address {
+      value = "192.0.2.21"
+    }
+  }
+}
+services {
+  shopdb {
+    isa = "kinds.database"
+    description {
+      value = "Orders and stock"
+    }
+    on {
+      value = ["hosts.db1"]
+    }
+    database_name {
+      value = "shop"
+    }
+    database_user {
+      value = "shop"
+    }
+  }
+  shopapi {
+    isa = "kinds.server"
+    description {
+      value = "API of the shop"
+    }
+    on {
+      value = ["roles.web"]
+    }
+    port {
+      value = 8080
+    }
+    domain {
+      value = "api.$(org.domain)"
+    }
+    database {
+      value = "services.shopdb"
+    }
+  }
+  mailer {
+    isa = "kinds.program"
+    description {
+      value = "Sends order mail in the background"
+    }
+    # On one host only: two of them would send every mail twice.
+    on {
+      value = ["hosts.web1"]
+    }
+    database {
+      value = "services.shopdb"
+    }
+  }
+  www {
+    isa = "kinds.site"
+    description {
+      value = "Public website"
+    }
+    on {
+      value = ["roles.web"]
+    }
+    domain {
+      value = "www.$(org.domain)"
+    }
+    api {
+      value = "services.shopapi"
+    }
+  }
+}

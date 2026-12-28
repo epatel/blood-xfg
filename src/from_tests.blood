@@ -46,3 +46,13 @@ test "what made a line is told, and what to do next" {
         }
     }
 }
+
+test "a variable is made of what is in it, not of what decided that it is set" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["db { on { value = \"yes\" } address { value = \"10.0.0.1\" } }"])?
+        put_template(Template { name: "t", body: "%ifeq:db.on=yes%\n%set:HOST=$$(db.address)%\n%endif%\n%file:f%\nhost $$(HOST)\n%endfile%\n", entry: true })?
+        let told = from_line("f:1", .None)?
+        assert told.contains("  10.0.0.1  db.address = 10.0.0.1  (by way of db.on)\n") && told.contains("xfg try set db.address VALUE")
+    }
+}

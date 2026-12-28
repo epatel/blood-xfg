@@ -46,5 +46,10 @@ test "a value is told to be wrong when it is set, also in a kind" {
         set(parse_ref("k.base.port#form-type"), "integer")?
         assert (wrong_with(load()?, parse_ref("k.base.port#form-type"))? ?? "").contains("'integer' is not one of int, ")
         assert wrong_with(load()?, parse_ref("x.nothing"))? == .None
+        set(parse_ref("#note"), "About $$(this).")?
+        assert wrong_with(load()?, parse_ref("#note"))? == .None
+        set(parse_ref("x.port#form-choices"), "a, b")?
+        set(parse_ref("x.port"), "[\"a\"]")?
+        assert (wrong_with(load()?, parse_ref("x.port"))? ?? "").ends_with("; this is text, and only a list with --type list")
     }
 }

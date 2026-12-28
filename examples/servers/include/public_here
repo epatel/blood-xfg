@@ -1,0 +1,11 @@
+%note% Asks if host $(H) has a service with a domain, so that nginx runs there, and answers in $(PUBLIC). Changes S and RUNS.
+%set:PUBLIC=no%
+%block:services%
+%set:S=$(this#path)%
+%ifdef:$(S).domain#value%
+%include:runs_here%
+%ifeq:RUNS=yes%
+%set:PUBLIC=yes%
+%endif%
+%endif%
+%endblock%

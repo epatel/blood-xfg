@@ -1,0 +1,17 @@
+%note% Asks if anything on host $(H) connects to service $(T), and answers in $(CLIENT), yes or no. Changes S, RUNS and BACK.
+%set:CLIENT=no%
+%block:services%
+%set:S=$(this#path)%
+%include:runs_here%
+%ifeq:RUNS=yes%
+%ifdef:$(S).database#value%
+%ifeq:$(S).database=$(T)%
+%set:CLIENT=yes%
+%endif%
+%endif%
+%include:proxied%
+%ifeq:BACK=$(T)%
+%set:CLIENT=yes%
+%endif%
+%endif%
+%endblock%

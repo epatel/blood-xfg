@@ -383,6 +383,9 @@ other have no such order, and the C compiler refuses what comes out.
 
 ## A Flutter app
 
+[`examples/servers`](examples/servers) is the setup of three servers, where one changed fact has to be followed on several
+hosts: nginx, systemd, firewalls, PostgreSQL and deploy scripts.
+
 [`examples/astros`](examples/astros) is an app that shows who is in space. Its data, provider and screens are
 described in `xfg/model.xfg`, and `sh examples/astros/generate.sh` writes `lib/` from that. The rest of the
 folder is an ordinary Flutter project.

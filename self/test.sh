@@ -51,6 +51,13 @@ else
     echo "ok: cards/xfg.md is up to date"
 fi
 
+# What the card says to do from nothing has to work as it says.
+mkdir "$work/nothing"
+sed -n '/^## From nothing/,/^This makes/p' "$work/card.md" | sed -n '/^```sh/,/^```$/p' | sed '1d;$d' > "$work/nothing/do.sh"
+(cd "$work/nothing" && PATH="$work/bin:$PATH" && mkdir "$work/bin" && cp "$work/xfg2" "$work/bin/xfg" && sh do.sh > /dev/null)
+[ "$(cat "$work/nothing/out/shop/port.conf" "$work/nothing/out/blog/port.conf" | paste -s -d ' ' -)" = "listen 80; listen 8080;" ]
+echo "ok: the card's start from nothing works"
+
 # What is only tried is told, and leaves everything as it was, the changes and what can be redone too.
 cd "$work/two"
 everything() { # DIR

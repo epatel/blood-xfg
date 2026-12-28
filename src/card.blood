@@ -57,6 +57,36 @@ To add a new sort of something, find the kind that is closest. Make the new one 
 it, and otherwise a kind of what the closest is a kind of: `xfg isa kinds.NEW BASE`. Set what those of it have in common, and give what is new a rule. `xfg set 'kinds.NEW.columns#form-help'
 '…'` is enough to say that there is a `columns`. See with `xfg template show NAME` how templates use such kinds.
 
+## From nothing
+
+```sh
+xfg init
+xfg do <<'END'
+set 'kinds.site.port#form-type' int
+set kinds.site.port 80
+isa sites.shop kinds.site
+isa sites.blog kinds.site
+set sites.blog.port 8080
+END
+cat > ports.txt <<'END'
+%block:sites%
+%file:$$(this#name)/port.conf%
+listen $$(port);
+%endfile%
+%endblock%
+END
+xfg template put ports ports.txt --entry
+xfg gen out
+```
+
+This makes `out/shop/port.conf` with `listen 80;`, and one for the blog with 8080.
+
+## Lists
+
+`xfg set services.api.on '["hosts.web1", "hosts.web2"]' --type list` makes a list. Without `--type list` it is text, unless
+the value is a list already, also in its kind: an empty one there, `[]`, saves everyone from saying it. Commas alone don't
+make a list. `--type` can also be `text`, `number` or `bool`. A rule such as `#form-kind` goes for each of the items.
+
 ## Commands
 
 | Command | Does |
@@ -91,6 +121,8 @@ const CARD_END: str = """
 | `$$(dart:path)` | quoted for that language; also `c`, `json`, `blood`, `sh`, `sql` and `xml` |
 | `$$(calc:$$(n)+1)` `$$(format:04d,$$(n))` `$$(substr:0,2,$$(s))` | work on text |
 
+`\\$$(` is a plain `$$(`, as a shell script needs: `cd "\\$$(dirname "$$0")"`. A `$$` without `(` is only that.
+
 In a value, `this` is the node that the value is in: `$$(port)` in `shop.url` is the port of the shop, also when `url` is
 inherited from a kind.
 
@@ -105,9 +137,11 @@ A tag has a line to itself. `gen` runs the templates that are stored with `--ent
 | `%block:PATH%` … `%endblock%` | once for each node in PATH, or each item of a list, as `this` |
 | `%include:TEMPLATE%` | runs another template here |
 | `%local:PATH%` … `%endlocal%` | makes another node `this` |
-| `%set:NAME=VALUE%` | a variable, read as `$$(NAME)` |
+| `%set:NAME=VALUE%` | a variable, read as `$$(NAME)`. It holds from there on, also after the loop or the included template that it is set in |
 | `%ifdef:PATH%` `%ifndef:PATH%` `%ifeq:PATH=VALUE%` `%ifneq:PATH=VALUE%` `%iflast%` `%ifnlast%` | chooses, with `%else%` and `%endif%` |
 
+In `%ifeq:PATH=VALUE%` the left side is a path and the right side is text, so to compare with another value it is
+`%ifeq:this=$$(other)%`. It fails if there is nothing at PATH; ask that with `%ifdef:PATH#value%` around it.
 `%ifdef:this.icon#value%` asks if `icon` has a value. Without `#value`, a rule for `icon` in its kind is enough.
 A `\\` at the end of a line joins it to the next.
 """

@@ -415,7 +415,9 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
         }
         let value = expand_value(t, r.vars, p.scope, tag.arg[eq + 1..tag.arg.len()].clone())?
         let name = expand(t, r.vars, p.scope, tag.arg[0..eq].clone())?
-        let by = because(p, origins_of(t, r.vars, r.traces, p.scope, tag.arg[eq + 1..tag.arg.len()].clone(), false))
+        // What its text is from comes before what decided that it is set.
+        let by = origins_of(t, r.vars, r.traces, p.scope, tag.arg[eq + 1..tag.arg.len()].clone(), false)
+        join_origins(mut by, p.because)
         if name.contains("#") {
             // `x#value` and `x` read the same, so the last one set has to win.
             let key = place_key(t, p, name)?
