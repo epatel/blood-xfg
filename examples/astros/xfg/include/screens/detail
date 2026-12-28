@@ -20,9 +20,9 @@ class $(class) extends StatelessWidget {
               style: Theme.of(context).textTheme.headlineMedium,
             ),
           ),
-%set:headline=$(headline)%
+%set:temp.shown=$(headline)%
 %block:$(data).fields%
-%ifneq:this#name=$(headline)%
+%ifneq:this#name=$(temp.shown)%
           ListTile(
             title: const Text($(dart:label)),
             subtitle: Text(item.$(this#name)$(show)),

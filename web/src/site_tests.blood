@@ -340,3 +340,86 @@ test "files and templates are listed in folders" {
         assert send("/template", [("name", "screens"), ("known", ""), ("value", "x\n")]).contains("because &#39;screens/")
     }
 }
+
+/// A model that describes pages for itself: lists in lists, kinds to choose from, and choices that
+/// follow from other values.
+fn with_pages() -> () needs { sql.Db } fails { sql.Error, xfg.Error } {
+    xfg.create()?
+    xfg.read_texts(["""
+kinds {
+  text { }
+  type { class { form-required = "yes" } fields { } }
+  shape { color { value = "red" form-help = "Any will do." } secret { value = "x" form-readonly = "yes" } }
+  round { isa = "kinds.shape" size { form-type = "int" form-max = "9" form-required = "yes" } }
+  square { isa = "kinds.shape" of { form-label = "Made of" form-kind = "kinds.type" } side { form-choices = "$$($$(^.of).fields#subitems)" } }
+}
+types { }
+shapes { param { } }
+ui {
+  title { value = "Shapes & more" }
+  groups { of { value = "groups" } new { value = "plain" } order { value = "yes" } }
+  types { of { value = "types" } new { value = "kinds.type" } inside { fields { of { value = "fields" } new { value = "kinds.text" } } } }
+  shapes { of { value = "shapes" } new { value = "kinds.shape" } naming { value = "letters" } show { value = "color, of" } skip { value = "param" } }
+}
+"""])?
+}
+
+test "pages described in the model are drawn, and used without paths" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+        sample()?
+        assert !get("/").contains("Overview")
+    }
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+        with_pages()?
+        let home = get("/")
+        assert home.contains("<h1>Shapes &amp; more</h1>") && home.contains(">Types</a>") && home.contains("None yet.")
+        assert home.contains("<option value=\"kinds.round\">Round</option><option value=\"kinds.square\">Square</option>")
+        assert !home.contains(">param<") && !home.contains("kinds.shape\"")
+        // Named by letters, and only as one of the kinds offered.
+        let add = [("view", "ui.shapes"), ("holder", ""), ("kind", "kinds.square")]
+        assert send("/ui/new", add) == "303 /ui?view=ui.shapes&item=shapes.squareA"
+        assert send("/ui/new", add) == "303 /ui?view=ui.shapes&item=shapes.squareB"
+        assert send("/ui/new", [("view", "ui.shapes"), ("holder", ""), ("kind", "kinds.type")]).starts_with("409 ")
+        let page = get("/ui?view=ui.shapes&item=shapes.squareA")
+        assert page.contains("There is nothing to choose from yet.") && page.contains("follows from the others")
+        assert page.contains(">Made of</label>") && page.contains("Any will do.") && !page.contains("Secret")
+        // A list in a list.
+        assert send("/ui/new", [("view", "ui.types"), ("holder", ""), ("kind", "kinds.type"), ("name", "wood")]) == "303 /ui?view=ui.types&item=types.wood"
+        assert get("/").contains("1 to fill in")
+        assert send("/ui/new", [("view", "ui.types.inside.fields"), ("holder", "types.wood"), ("kind", "kinds.text"), ("name", "oak")]) == "303 /ui?view=ui.types.inside.fields&item=types.wood.fields.oak"
+        assert get("/ui?view=ui.types.inside.fields&item=types.wood.fields.oak").contains("<a href=\"/\">Overview</a> / <a href=\"/ui?view=ui.types\">Types</a> / <a href=\"/ui?view=ui.types&amp;item=types.wood\">wood</a>")
+        // Several values are one change.
+        let save = [("view", "ui.shapes"), ("place", "shapes.squareA"), ("at", "/ui?view=ui.shapes&item=shapes.squareA"), ("was.color", "red"), ("from.color", "kinds.shape.color"), ("value.color", "blue"), ("was.of", ""), ("from.of", ""), ("value.of", "types.wood")]
+        let shown = send("/preview/ui/save", save)
+        assert shown.contains("- Color: red") && shown.contains("+ Made of: wood") && shown.contains("name=\"value.color\" value=\"blue\"")
+        assert value("shapes.squareA.color")? == "red"
+        assert send("/ui/save", save) == "303 /ui?view=ui.shapes&item=shapes.squareA"
+        assert value("shapes.squareA.of")? == "types.wood"
+        assert send("/ui/save", save).contains("changed by someone else meanwhile")
+        assert get("/ui?view=ui.shapes&item=shapes.squareA").contains("<option value=\"oak\">oak</option>")
+        assert get("/").contains("<td>blue</td><td>wood</td>")
+        assert send("/undo", [("id", undo_id()?), ("at", "/ui?view=ui.shapes&item=shapes.squareA")]).starts_with("303 /ui?view=ui.shapes&item=shapes.squareA&did=")
+        assert value("shapes.squareA.color")? == "red"
+        // What breaks a rule is refused as a whole.
+        assert send("/ui/new", [("view", "ui.shapes"), ("holder", ""), ("kind", "kinds.round")]) == "303 /ui?view=ui.shapes&item=shapes.roundA"
+        assert send("/ui/save", [("view", "ui.shapes"), ("place", "shapes.roundA"), ("was.color", "red"), ("from.color", "kinds.shape.color"), ("value.color", "blue"), ("was.size", ""), ("from.size", ""), ("value.size", "12")]).contains("at most 9")
+        assert value("shapes.roundA.color")? == "red"
+        // Without a kind, and in an order that can be changed.
+        for n in ["one", "two"] {
+            let name = n.clone()
+            assert send("/ui/new", [("view", "ui.groups"), ("holder", ""), ("kind", ""), ("name", n.clone())]) == "303 /ui?view=ui.groups&item=groups.$name"
+        }
+        assert get("/ui?view=ui.groups&item=groups.two").contains("Comes before")
+        assert send("/move", [("place", "groups.two"), ("at", "/ui?view=ui.groups&item=groups.two"), ("was", ""), ("value", "one")]) == "303 /ui?view=ui.groups&item=groups.two"
+        assert xfg.child_names(xfg.load()?, ["groups"]) == ["two", "one"]
+        for _i in 0..3 {
+            let _ = send("/undo", [("id", undo_id()?), ("at", "/")])
+        }
+        // Taking back the node leads to its list, and the pages only show what is in their level.
+        assert send("/undo", [("id", undo_id()?), ("at", "/ui?view=ui.shapes&item=shapes.roundA")]).starts_with("303 /ui?view=ui.shapes&item=shapes.roundA&did=")
+        assert (http.call(.Get, "/ui?view=ui.shapes&item=shapes.roundA", OURS).header("Location") ?? "") == "/ui?view=ui.shapes"
+        for bad in ["view=ui.shapes&item=types.wood", "view=ui.shapes&item=shapes.param", "view=kinds.round", "view=ui.types.inside.fields", "view=ui.types.inside.fields&item=kinds.type.fields"] {
+            assert get("/ui?$bad").starts_with("404 ")
+        }
+    }
+}

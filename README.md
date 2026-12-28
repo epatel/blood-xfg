@@ -91,6 +91,25 @@ saved until "Save", and the browser never writes the files themselves; that is f
 A file is shown in colours when its name ends with something [highlight.js](https://highlightjs.org) knows.
 That script is part of `xfg-web`; `sh web/highlight.sh VERSION` fetches another version of it.
 
+The model can also describe pages for those who shouldn't have to know it, in a node called `ui`. The front
+page then shows those, and the model itself is under "Model". Each node in `ui` is a list of what is in a place:
+
+```
+ui {
+  title { value = "Astros app" }
+  screens {
+    title { value = "Screens" }
+    of { value = "screens" }                    # the place
+    new { value = "kinds.screen" }              # its variants are what Add offers
+    show { value = "title, source, icon" }      # columns
+  }
+}
+```
+
+Each node in the list has a page with a form for its values, where the `form-` rules say what they are called and
+what there is to choose from. `form-kind = "kinds.source"` gives a choice of the nodes of that kind. Lists within
+each one go in `inside`. `web/src/ui.blood` starts with all that can be said, and `examples/astros` uses most of it.
+
 "Change this node" on a node's page renames it, sets its kind, moves it among the nodes beside it, or
 deletes it with all that is in it. Renaming and deleting always show first what follows and which files change.
 
@@ -105,6 +124,8 @@ rule on a kind covers every node of that kind:
 | `form-type` | `int`, `node` (the path of a node) or `lines` (text of several lines) |
 | `form-min`, `form-max` | limits for an `int` |
 | `form-choices` | what it can be, separated by commas or lines; `$(databases#subitems)` offers the names below a node |
+| `form-kind` | the path of a kind: it has to name a node of that kind, and forms offer those there are |
+| `form-label` | what to call it, instead of its name |
 | `form-required` | `yes`: it has to be set |
 | `form-readonly` | `yes`: it can't be changed in the browser |
 

@@ -3,9 +3,11 @@ namespace xfg
 // A value can say how it is to be filled in, with attributes that are inherited like all others:
 //
 //   form-help      what it is for
+//   form-label     what to call it, instead of its name
 //   form-type      int, node (the path of a node) or lines (text of several lines)
 //   form-min, form-max   limits for an int
 //   form-choices   what it can be, separated by commas or lines; $(path#subitems) gives the names below a node
+//   form-kind      it has to be the path of a node that is a kind of this one
 //   form-required  yes: it has to be set
 //   form-readonly  yes: it can't be changed in a form
 //
@@ -16,10 +18,15 @@ pub struct Rule {
     /// Whether anything is said about it at all.
     pub any: bool
     pub help: str
+    pub label: str
     pub kind: str
     pub min: Option<i64>
     pub max: Option<i64>
     pub choices: Vec<str>
+    /// The kind that the node it names has to be of, or empty.
+    pub of: str
+    /// The choices follow from another value that isn't set yet.
+    pub waits: bool
     pub required: bool
     pub readonly: bool
     /// What is wrong with the rule itself, or empty.
@@ -27,11 +34,11 @@ pub struct Rule {
 }
 
 pub fn rule_names() -> Vec<str> {
-    ["form-help", "form-type", "form-min", "form-max", "form-choices", "form-required", "form-readonly"]
+    ["form-help", "form-label", "form-type", "form-min", "form-max", "form-choices", "form-kind", "form-required", "form-readonly"]
 }
 
 fn no_rule() -> Rule {
-    Rule { any: false, help: "", kind: "", min: .None, max: .None, choices: [], required: false, readonly: false, broken: "" }
+    Rule { any: false, help: "", label: "", kind: "", min: .None, max: .None, choices: [], of: "", waits: false, required: false, readonly: false, broken: "" }
 }
 
 fn split_choices(text: str) -> Vec<str> {
@@ -42,6 +49,50 @@ fn split_choices(text: str) -> Vec<str> {
 fn parse_int(text: str) -> Option<i64> {
     let n: Option<i64> = try std.num.parse_i64(text)
     n
+}
+
+fn is_kind_of(t: Tree, node: u64, base: u64) -> bool {
+    let at = t.nodes[node].isa
+    while at is .Some(next) {
+        if next == base {
+            return true
+        }
+        at = t.nodes[next].isa
+    }
+    false
+}
+
+/// The stored nodes that are of a kind, by way of other kinds too. The kinds beside it are left out:
+/// they are variants of it.
+pub fn of_kind(t: Tree, path: str) -> Vec<str> fails { Error } {
+    let base = kind_node(t, path)?
+    [path_of(t, i) for i in 1..t.nodes.len() if t.nodes[i].parent != t.nodes[base].parent && is_kind_of(t, i, base)]
+}
+
+/// The kinds to choose from for something new: those beside `path` that are a kind of it and that no
+/// other builds on, or the kind itself if there are none.
+pub fn variants(t: Tree, path: str) -> Vec<str> fails { Error } {
+    let base = kind_node(t, path)?
+    let beside: Vec<u64> = [c for c in t.nodes[t.nodes[base].parent].children]
+    let out: Vec<str> = []
+    for c in beside {
+        let built_on = false
+        for other in beside {
+            built_on = built_on || is_kind_of(t, other, c)
+        }
+        if is_kind_of(t, c, base) && !built_on {
+            out.push(path_of(t, c))
+        }
+    }
+    if out.is_empty() { [path_of(t, base)] } else { out }
+}
+
+fn kind_node(t: Tree, path: str) -> u64 fails { Error } {
+    let from = sources(t, split_path(path)?)
+    if from.is_empty() || path.is_empty() {
+        fail error(.NotFound, "'$path'")
+    }
+    from[0]
 }
 
 /// The rule for the value at a path.
@@ -57,12 +108,24 @@ pub fn rule_of(t: Tree, path: str) -> Rule fails { Error } {
             value_of(t, Ref { path: path.clone(), attr: name.clone() })?
         } catch {
             e => {
+                rule.waits = rule.waits || name == "form-choices"
                 rule.broken = "its $name can't be worked out: ${describe(e)}"
                 continue
             }
         }
         if name == "form-help" {
             rule.help = text
+        } else if name == "form-label" {
+            rule.label = text
+        } else if name == "form-kind" {
+            rule.of = text.trim().clone()
+            rule.kind = "node"
+            let found: Option<Vec<str>> = try of_kind(t, rule.of)
+            if found is .Some(list) {
+                rule.choices = list.clone()
+            } else {
+                rule.broken = "its form-kind is '$text', which is not a node"
+            }
         } else if name == "form-type" {
             rule.kind = text.trim().clone()
             if rule.kind != "int" && rule.kind != "node" && rule.kind != "lines" {
@@ -100,6 +163,9 @@ pub fn attribute_rule(attr: str) -> Rule {
 
 /// What is expected, in words; empty when anything goes.
 pub fn expects(r: Rule) -> str {
+    if !r.of.is_empty() && r.choices.is_empty() {
+        return "a ${r.of}, and there are none yet"
+    }
     if !r.choices.is_empty() {
         return "one of ${std.text.join(r.choices, ", ")}"
     }
@@ -121,11 +187,14 @@ pub fn expects(r: Rule) -> str {
 /// What is wrong with the value of `r` under a rule. A value that can't be worked out is let through:
 /// it may depend on what a template sets.
 pub fn complaint(t: Tree, r: Ref, rule: Rule) -> Option<str> fails { Error } {
+    let found = lookup(t, split_path(r.path)?, r.attr)
+    let raw = if found is .Some(f) { f.value.clone() } else { "" }
+    if rule.waits && raw.is_empty() {
+        return if rule.required { .Some("it has to be set") } else { .None }
+    }
     if !rule.broken.is_empty() {
         return .Some(rule.broken.clone())
     }
-    let found = lookup(t, split_path(r.path)?, r.attr)
-    let raw = if found is .Some(f) { f.value.clone() } else { "" }
     if raw.is_empty() {
         return if rule.required { .Some("it has to be set") } else { .None }
     }
@@ -134,7 +203,7 @@ pub fn complaint(t: Tree, r: Ref, rule: Rule) -> Option<str> fails { Error } {
         return .None
     }
     let fits = true
-    if !rule.choices.is_empty() {
+    if !rule.choices.is_empty() || !rule.of.is_empty() {
         fits = rule.choices.contains(value)
     } else if rule.kind == "node" {
         let parts: Option<Vec<str>> = try split_path(value)

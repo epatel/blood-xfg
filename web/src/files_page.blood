@@ -159,13 +159,15 @@ struct Plan {
 fn preview_page(f: Frame, plan: Plan, form: Vec<(str, str)>, before: Made, after: Made) -> html.Html fails { xfg.Error } {
     let b = html.Buffer.new()
     begin(mut b, f)
-    crumbs(mut b, plan.path)
+    if !f.at.starts_with("/ui?") {
+        crumbs(mut b, plan.path)
+    }
     b.element("h1", [], if plan.action == "/remove" { "Not deleted yet" } else if plan.action == "/rename" { "Not renamed yet" } else { "Not saved yet" })
     b.element("p", [("class", "kind")], text_in(form, "place"))
     show_lines(mut b, plan.lines)
     b.open("form", [("method", "post"), ("action", plan.action.clone()), ("class", "add")])
-    for name in ["place", "was", "from", "at", "id", "value"] {
-        hidden(mut b, name, text_in(form, name))
+    for pair in form {
+        hidden(mut b, pair.0, pair.1)
     }
     b.element("button", [], plan.button)
     b.element("a", [("href", link(f.at))], if plan.action == "/remove" { "Keep it" } else if plan.action == "/rename" { "Keep the old name" } else { "Don't save" })

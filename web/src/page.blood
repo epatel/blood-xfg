@@ -12,6 +12,8 @@ struct Frame {
     editor: bool = false
     /// Shows a file, which is given colours.
     code: bool = false
+    /// The model describes pages of its own.
+    ui: bool = false
     /// The change that was just undone or redone, and how things are after it.
     did: Option<xfg.Change> = .None
     outcome: Vec<str> = []
@@ -25,7 +27,7 @@ fn with_path(page: str, path: str) -> str {
 
 /// The page for a node, or for `at` as it is when it is one of the pages about files.
 fn link(path: str) -> str {
-    if path == "/files" || path.starts_with("/template?") {
+    if path == "/" || path == "/files" || path.starts_with("/template?") || path.starts_with("/ui?") {
         return path.clone()
     }
     if path.is_empty() { "/node" } else { with_path("/node", path) }
@@ -88,13 +90,16 @@ fn begin(mut b: html.Buffer, f: Frame) -> () {
     b.close("head")
     b.open("body", [("class", if f.editor { "editor" } else { "" })])
     b.open("header", [])
-    b.element("a", [("href", "/node"), ("class", "home")], "xfg")
+    b.element("a", [("href", "/"), ("class", "home")], "xfg")
     b.open("form", [("action", "/find"), ("role", "search")])
     b.void_element("input", [("type", "search"), ("name", "q"), ("value", f.query.clone()), ("placeholder", "Find a path or value"), ("aria-label", "Find a path or value")])
     b.close("form")
     b.open("nav", [("aria-label", "Pages")])
     step_button(mut b, "/undo", "Undo", f.undo, f.at)
     step_button(mut b, "/redo", "Redo", f.redo, f.at)
+    if f.ui {
+        b.element("a", [("href", "/")], "Overview")
+    }
     b.element("a", [("href", "/node")], "Model")
     b.element("a", [("href", "/files")], "Files")
     b.element("a", [("href", "/problems")], "To fix")
@@ -233,6 +238,32 @@ fn add_form(mut b: html.Buffer, at: str) -> () {
     b.close("form")
 }
 
+/// Puts a node before another one beside it, if that can be done.
+fn move_form(mut b: html.Buffer, order: Order, path: str, at: str, skip: Vec<str>) -> () {
+    if order.others.is_empty() || order.fixed {
+        return
+    }
+    b.open("form", [("method", "post"), ("action", "/move"), ("class", "add")])
+    hidden(mut b, "place", path)
+    hidden(mut b, "at", at)
+    hidden(mut b, "was", order.next)
+    b.element("label", [("for", "before")], "Comes before")
+    b.element_with("select", { mut tag =>
+        tag.attr("id", "before")
+        tag.attr("name", "value")
+    }, { mut b =>
+        for name in order.others {
+            if name == order.next || !skip.contains(name) {
+                choice(mut b, name, name, name == order.next)
+            }
+        }
+        choice(mut b, "", "nothing: it is last", order.next.is_empty())
+    })
+    b.element("button", [], "Move")
+    b.element("button", [("formaction", "/preview/move")], "Preview")
+    b.close("form")
+}
+
 /// Kind, order and removal. `f.undo` is the latest change, which a removal checks is still the latest.
 fn change_forms(mut b: html.Buffer, t: xfg.Tree, f: Frame, path: str) -> () fails { xfg.Error } {
     b.open("details", [("class", "change")])
@@ -268,25 +299,7 @@ fn change_forms(mut b: html.Buffer, t: xfg.Tree, f: Frame, path: str) -> () fail
     b.element("span", [], "Shows what follows first.")
     b.close("form")
     let order = order_of(t, id)
-    if !order.others.is_empty() && !order.fixed {
-        b.open("form", [("method", "post"), ("action", "/move"), ("class", "add")])
-        hidden(mut b, "place", path)
-        hidden(mut b, "at", path)
-        hidden(mut b, "was", order.next)
-        b.element("label", [("for", "before")], "Comes before")
-        b.element_with("select", { mut tag =>
-            tag.attr("id", "before")
-            tag.attr("name", "value")
-        }, { mut b =>
-            for name in order.others {
-                choice(mut b, name, name, name == order.next)
-            }
-            choice(mut b, "", "nothing: it is last", order.next.is_empty())
-        })
-        b.element("button", [], "Move")
-        b.element("button", [("formaction", "/preview/move")], "Preview")
-        b.close("form")
-    }
+    move_form(mut b, order, path, path, [])
     b.open("form", [("method", "post"), ("action", "/preview/remove"), ("class", "add")])
     hidden(mut b, "place", path)
     hidden(mut b, "at", path)

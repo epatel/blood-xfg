@@ -29,6 +29,7 @@ fn frame(title: str, query: str, at: str, did: i64 = 0) -> Frame needs { sql.Db 
     if f.did is .Some(c) {
         f.outcome = xfg.outcome(c)?
     }
+    f.ui = xfg.child_id(0, UI)?.is_some()
     f
 }
 
@@ -38,6 +39,20 @@ fn show_node(path: str, did: i64) -> http.Response needs { sql.Db } fails { sql.
         fail xfg.error(.NotFound, "'$path'")
     }
     http.Response.html(200, node_page(t, frame(if path.is_empty() { "Model" } else { path }, "", path, did)?, path, if path.is_empty() { xfg.templates()? } else { [] })?)
+}
+
+/// What an undo took away leads to the page it was on.
+fn show_ui(view: str, item: str, did: i64) -> http.Response needs { sql.Db } fails { sql.Error, xfg.Error } {
+    let t = xfg.load()?
+    let here = ui_link(view, item)
+    if item.is_empty() {
+        return http.Response.html(200, level_page(t, frame(view, "", here, did)?, view)?)
+    }
+    let near = nearest(t, view, item)?
+    if near != here {
+        return http.Response.empty(303).with_header("Location", with_did(near, if did == 0 { "" } else { "$did" }))
+    }
+    http.Response.html(200, item_page(t, frame(last_name(item), "", here, did)?, view, item)?)
 }
 
 fn find_one(lib: Vec<xfg.Template>, name: str) -> Option<xfg.Template> {
@@ -149,6 +164,7 @@ fn plan_of(t: xfg.Tree, lib: Vec<xfg.Template>, id: u32, form: Vec<(str, str)>) 
             let r = xfg.plan_rename(t, lib, place, value.trim())?
             Plan { path: place, lines: told_renaming(r, value.trim()), action: "/rename", button: "Rename", look: r.look.clone() }
         }
+        30 => Plan { path: place, lines: told_edits(t, form)?, action: "/ui/save", button: "Save" }
         22 => Plan { path: place, lines: compare("$place\n${xfg.show_tree(t, place)?}", ""), action: "/remove", button: "Delete" }
         _ => Plan { path: xfg.parse_ref(place).path, lines: compare("$was\n", "$value\n"), action: "/set", button: "Save" }
     }
@@ -195,6 +211,11 @@ fn show(id: u32, query: Vec<(str, str)>) -> http.Response needs { sql.Db } fails
             fail xfg.error(.NotFound, if made.wrong.is_empty() { "file '$name'" } else { "file '$name'; the files can't be made: ${made.wrong}" })
         }
         8 => show_template(text_in(query, "name"), did_in(query))?
+        0 => {
+            let t = xfg.load()?
+            if levels_in(t, UI)?.is_empty() { show_node("", did_in(query))? } else { http.Response.html(200, home_page(t, frame("Overview", "", "/", did_in(query))?, xfg.templates()?)?) }
+        }
+        29 => show_ui(text_in(query, "view"), text_in(query, "item"), did_in(query))?
         _ => show_node(text_in(query, "path"), did_in(query))?
     }
 }
@@ -350,6 +371,10 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock } 
             let _ = xfg.rename(place, name)?
             let _ = xfg.close_change()?
         }
+        30 => save_item(xfg.load()?, form)?
+        31 => {
+            return add_item(xfg.load()?, form)?
+        }
         22 => {
             check_change(xfg.next_undo()?, form)?
             xfg.open_change("web: rm $place")?
@@ -394,6 +419,9 @@ fn change(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.s
     if id == 26 {
         at = with_name(text_in(form, "place"), text_in(form, "value").trim())
     }
+    if id == 31 {
+        return http.Response.empty(303).with_header("Location", mark)
+    }
     let did = if id == 13 || id == 14 { text_in(form, "id") } else { "" }
     if link(at) == at {
         return http.Response.empty(303).with_header("Location", with_did(at, did))
@@ -436,6 +464,8 @@ fn answer(req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock } {
             preview(22, form)?
         } else if req.route_id() == 27 {
             preview(26, form)?
+        } else if req.route_id() == 32 {
+            preview(30, form)?
         } else if req.route_id() == 21 {
             sql.tx { mut tx => provide { sql.InTx(tx.id()) } { preview_template(form)? } }?
         } else if post {
@@ -488,6 +518,10 @@ pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock } {
         b.add(.Post, "/preview/remove", 25)?
         b.add(.Post, "/rename", 26)?
         b.add(.Post, "/preview/rename", 27)?
+        b.add(.Get, "/ui", 29)?
+        b.add(.Post, "/ui/save", 30)?
+        b.add(.Post, "/ui/new", 31)?
+        b.add(.Post, "/preview/ui/save", 32)?
         b.add(.Post, "/undo", 13)?
         b.add(.Post, "/redo", 14)?
     }

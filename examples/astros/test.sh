@@ -32,6 +32,7 @@ export XFG_DB="$work/changed.db"
 "$XFG" init
 "$XFG" import "$here/xfg"
 "$XFG" isa data.astros.fields.message kinds.text
+"$XFG" isa data.crew kinds.type
 "$XFG" set data.crew.class Crew
 "$XFG" isa data.crew.fields.members kinds.list
 "$XFG" set data.crew.fields.members.of data.astronaut

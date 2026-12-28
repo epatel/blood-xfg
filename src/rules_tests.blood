@@ -67,3 +67,18 @@ test "rules reach places that are only inherited" {
         assert listed()? == "m.port: it has to be set; m.deep.port: it has to be set"
     }
 }
+
+test "a value can have to be of a kind" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["k { a { } b { isa = \"k.a\" } c { isa = \"k.b\" } d { isa = \"k.a\" } }\nuse { one { form-kind = \"k.a\" value = \"k.b\" } }\n"])?
+        assert variants(load()?, "k.a")? == ["k.c", "k.d"]
+        assert variants(load()?, "k.c")? == ["k.c"]
+        assert problems(load()?)?[0].what == "'k.b' is not a k.a, and there are none yet"
+        set_isa("x.y", "k.c")?
+        assert of_kind(load()?, "k.a")? == ["x.y"]
+        assert problems(load()?)?[0].what == "'k.b' is not one of x.y"
+        set(parse_ref("use.one"), "x.y")?
+        assert problems(load()?)?.is_empty()
+    }
+}
