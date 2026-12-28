@@ -4,7 +4,8 @@ namespace xfg
 //
 //   form-help      what it is for
 //   form-label     what to call it, instead of its name
-//   form-type      int, number (which can have decimals), node (the path of a node), lines (text of several lines) or color
+//   form-type      int, number (which can have decimals), node (the path of a node), lines (text of several lines), color,
+//                  or file (its path from the folder of the database)
 //   form-min, form-max   limits for an int or a number
 //   form-step      how far a slider or knob moves at a time
 //   form-look      slider or knob, beside an int or a number that has both limits
@@ -139,8 +140,8 @@ pub fn rule_of(t: Tree, path: str) -> Rule fails { Error } {
             }
         } else if name == "form-type" {
             rule.kind = text.trim().clone()
-            if rule.kind != "int" && rule.kind != "number" && rule.kind != "node" && rule.kind != "lines" && rule.kind != "color" {
-                rule.broken = "its form-type is '$text', not int, number, node, lines or color"
+            if rule.kind != "int" && rule.kind != "number" && rule.kind != "node" && rule.kind != "lines" && rule.kind != "color" && rule.kind != "file" {
+                rule.broken = "its form-type is '$text', not int, number, node, lines, color or file"
             }
         } else if name == "form-min" {
             rule.min = .Some(text.trim().clone())
@@ -236,7 +237,7 @@ pub fn rule_at(t: Tree, r: Ref) -> Rule fails { Error } {
 pub fn attribute_rule(attr: str) -> Rule {
     let rule = no_rule()
     if attr == "form-type" {
-        rule.choices = ["int", "number", "node", "lines", "color"]
+        rule.choices = ["int", "number", "node", "lines", "color", "file"]
     } else if attr == "form-look" {
         rule.choices = ["slider", "knob"]
     } else if attr == "form-required" || attr == "form-readonly" {
@@ -260,6 +261,9 @@ pub fn expects(r: Rule) -> str {
     }
     if r.kind == "color" {
         return "a colour, such as #2f5d8c or 0xFF2F5D8C"
+    }
+    if r.kind == "file" {
+        return "the path of a file, from the folder of the database"
     }
     if r.kind != "int" && r.kind != "number" {
         return ""
@@ -338,6 +342,8 @@ fn misfit(t: Tree, rule: Rule, value: str) -> Option<str> {
     } else if rule.kind == "node" {
         let parts: Option<Vec<str>> = try split_path(value)
         fits = if parts is .Some(p) { !p.is_empty() && !sources(t, p).is_empty() } else { false }
+    } else if rule.kind == "file" {
+        fits = if t.reached.get_view(value) is .Some(f) { f.there } else { !t.looked && is_inside(value) }
     } else if rule.kind == "color" {
         fits = is_color(value)
     } else if rule.kind == "int" || rule.kind == "number" {

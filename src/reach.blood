@@ -1,0 +1,149 @@
+namespace xfg
+
+// Files that a value can point at. A value with form-type `file` holds the path of one, from the folder
+// that the database is in, and `$(logo#content)` is the text in it. Expanding reads no files itself:
+// `load_with_files` reads those that the model points at beforehand, and no others.
+
+/// What is longer can be pointed at, but not used as text.
+const MAX_CONTENT: u64 = 1048576
+
+/// A file that a value points at.
+pub struct Reached {
+    pub there: bool
+    pub text: str
+    /// Why there is no text, or empty.
+    pub wrong: str
+}
+
+/// Where the files are that values point at.
+pub service Home {
+    fn folder() -> str
+}
+
+/// The folder that the database file `db` is in.
+pub layer Beside(db: str): Home {
+    fn folder() -> str {
+        let found = std.path.parent(db) ?? "."
+        if found.is_empty() { "." } else { found }
+    }
+}
+
+/// Whether a path stays in the folder it starts from.
+pub fn is_inside(path: str) -> bool {
+    for part in path.split("/") {
+        if part.is_empty() || part == "." || part == ".." || part.contains("\\") || part.contains("\0") {
+            return false
+        }
+    }
+    true
+}
+
+/// `content` is made from the value, unless the node has an attribute with that name itself.
+fn read_as(t: Tree, path: Vec<str>, attr: str) -> str {
+    if attr == "content" && lookup(t, path, attr).is_none() { "value" } else { attr.clone() }
+}
+
+/// The text of the file that the value at `path` points at.
+fn content_at(t: Tree, vars: Map<str, Value>, path: Vec<str>) -> Option<str> fails { Error } {
+    if t.reached.len() == 0 || path.is_empty() || read_as(t, path, "content") != "value" {
+        return .None
+    }
+    // An item of a list is only a variable, with a name that no path can have.
+    let item = vars.get_cloned(set_key(path, "value"))
+    let held: Option<Value> = if item.is_some() { item } else { try refer(t, vars, [], "${std.text.join(path, ".")}#value", 0) }
+    let .Some(v) = held else {
+        return .None
+    }
+    if v.kind == .List {
+        return .None
+    }
+    let .Some(f) = t.reached.get_view(v.text) else {
+        return .None
+    }
+    if !f.wrong.is_empty() {
+        fail error(.Refused, "'${v.text}' ${f.wrong}")
+    }
+    .Some(f.text.clone())
+}
+
+fn read_reached(folder: str, path: str) -> Reached needs { std.sys.Fs } {
+    if !is_inside(path) {
+        return Reached { there: false, text: "", wrong: "is not a path in the folder of the database" }
+    }
+    let full = std.path.join(folder, path)
+    let known: Option<std.sys.Stat> = try std.sys.Fs.stat(full)
+    let .Some(s) = known else {
+        return Reached { there: false, text: "", wrong: "is not there" }
+    }
+    if s.kind != .File {
+        return Reached { there: false, text: "", wrong: "is not a file" }
+    }
+    if s.len > MAX_CONTENT {
+        return Reached { there: true, text: "", wrong: "is too long to use as text" }
+    }
+    try {
+        let text = std.sys.Fs.read_text(full)?
+        // The line that it is put in has an end of its own.
+        let end = if text.ends_with("\r\n") { text.len() - 2 } else if text.ends_with("\n") { text.len() - 1 } else { text.len() }
+        Reached { there: true, text: text[0..end].clone(), wrong: "" }
+    } catch {
+        std.Malformed => Reached { there: true, text: "", wrong: "is not text" }
+        e => Reached { there: true, text: "", wrong: "can't be read: $e" }
+    }
+}
+
+/// Adds what the values at `path` and below it point at.
+fn pointed(t: Tree, path: Vec<str>, mut above: Vec<u64>, mut out: Set<str>) -> () fails { Error } {
+    let from = sources(t, path)
+    // A node inside itself by way of its kind would go on forever.
+    if from.is_empty() || above.contains(from[0]) {
+        return
+    }
+    let place = std.text.join(path, ".")
+    if !path.is_empty() && lookup(t, path, "form-type").is_some() {
+        let type: Option<str> = try value_of(t, Ref { path: place.clone(), attr: "form-type" })
+        let held: Option<Value> = try typed_value_of(t, Ref { path: place.clone(), attr: "value" })
+        if (type ?? "").trim() == "file" && held is .Some(v) {
+            let one: Vec<Value> = [v.clone()]
+            for item in if v.kind == .List { items_of(v)? } else { one } {
+                if !item.text.is_empty() {
+                    let _ = out.insert(item.text.clone())
+                }
+            }
+        }
+    }
+    above.push(from[0])
+    for name in child_names(t, path) {
+        let next = path.clone()
+        next.push(name.clone())
+        pointed(t, next, mut above, mut out)?
+    }
+    let _ = above.pop() ?? 0
+}
+
+/// Reads the files that the values of a model point at, from `folder`.
+pub fn reach_files(mut t: Tree, folder: str) -> () needs { std.sys.Fs } fails { Error } {
+    t.looked = true
+    let any = false
+    for n in t.nodes {
+        if n.attrs.get_view("form-type") is .Some(v) {
+            any = any || v.text.trim() == "file" || v.text.contains("$$(")
+        }
+    }
+    if !any {
+        return
+    }
+    let paths = Set.new<str>()
+    let above: Vec<u64> = []
+    pointed(t, [], mut above, mut paths)?
+    for path in paths.items_view() {
+        t.reached.insert(path.clone(), read_reached(folder, path))
+    }
+}
+
+/// As [[xfg.load]], with the files that the values point at.
+pub fn load_with_files() -> Tree needs { Home, sql.Db, std.sys.Fs } fails { sql.Error, Error } {
+    let t = load()?
+    reach_files(mut t, Home.folder())?
+    t
+}

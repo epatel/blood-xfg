@@ -67,7 +67,8 @@ fn origins_at(t: Tree, vars: Map<str, Value>, traces: Traces, scope: Vec<str>, r
         tries.push(relative_path([], r.path)?)
     }
     for path in tries {
-        let key = set_key(path, r.attr)
+        let attr = read_as(t, path, r.attr)
+        let key = set_key(path, attr)
         if vars.contains(key) {
             return traces.made.get_cloned(key) ?? []
         }
@@ -76,11 +77,11 @@ fn origins_at(t: Tree, vars: Map<str, Value>, traces: Traces, scope: Vec<str>, r
             continue
         }
         let name = std.text.join(path, ".")
-        let place = if r.attr == "value" { name.clone() } else { "$name#${r.attr}" }
+        let place = if attr == "value" { name.clone() } else { "$name#$attr" }
         if is_builtin(r.attr) && builtin(t, path, r.attr).is_some() {
             return [Origin { place, stored: path_of(t, from[0]) }]
         }
-        if lookup(t, path, r.attr) is .Some(f) {
+        if lookup(t, path, attr) is .Some(f) {
             return [Origin { place, stored: path_of(t, f.node) }]
         }
     }

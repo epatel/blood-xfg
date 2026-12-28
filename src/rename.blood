@@ -199,7 +199,7 @@ fn watch_ref(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str, base: u
         if start.is_none() && tried.0 is .Some(p) {
             let there = !sources(t, p).is_empty()
             if there && use == .Value {
-                there = vars.contains(set_key(p, ref.attr)) || is_builtin(ref.attr) || lookup(t, p, ref.attr).is_some()
+                there = vars.contains(set_key(p, ref.attr)) || is_builtin(ref.attr) || lookup(t, p, read_as(t, p, ref.attr)).is_some()
             }
             if there {
                 start = .Some(tried.1.clone())
@@ -211,8 +211,9 @@ fn watch_ref(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str, base: u
     if start.is_none() || use == .Place || is_builtin(ref.attr) || vars.contains(set_key(place, ref.attr)) {
         return
     }
-    if lookup(t, place, ref.attr) is .Some(f) {
-        watch_value(t, vars, place, ref.attr, f, depth + 1, mut w)
+    let attr = read_as(t, place, ref.attr)
+    if lookup(t, place, attr) is .Some(f) {
+        watch_value(t, vars, place, attr, f, depth + 1, mut w)
     }
 }
 

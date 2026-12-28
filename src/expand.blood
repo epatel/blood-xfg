@@ -17,6 +17,9 @@ fn set_key(path: Vec<str>, attr: str) -> str {
 }
 
 fn missing(r: Ref) -> Error {
+    if r.attr == "content" {
+        return error(.NotFound, "${r.path}#content, which needs a value with form-type file")
+    }
     if r.attr == "value" { error(.NotFound, r.path) } else { error(.NotFound, "${r.path}#${r.attr}") }
 }
 
@@ -63,6 +66,11 @@ pub fn fetch(t: Tree, vars: Map<str, Value>, scope: Vec<str>, r: Ref) -> Option<
         // Before looking whether the place is there, since an item of a list is only a variable.
         if vars.get_view(set_key(path, r.attr)) is .Some(text) {
             return .Some(Scoped { text: text.text.clone(), kind: text.kind, scope: path.clone(), done: true })
+        }
+        if r.attr == "content" {
+            if content_at(t, vars, path)? is .Some(text) {
+                return .Some(Scoped { text: text.clone(), kind: .Text, scope: path.clone(), done: true })
+            }
         }
         if sources(t, path).is_empty() {
             continue

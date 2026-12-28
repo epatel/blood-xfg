@@ -41,6 +41,7 @@ if (form && wanted) {
   area.scrollTop = (wanted - 1) * parseFloat(getComputedStyle(area).lineHeight) - area.clientHeight / 2;
 }
 document.querySelectorAll('input[data-color]').forEach(addPicker);
+document.querySelectorAll('[data-pick]').forEach(addFiles);
 const sheet = document.querySelector('form.sheet');
 const edits = [...document.querySelectorAll('form.edit')];
 const others = [...document.querySelectorAll('main form.add')];
@@ -60,11 +61,11 @@ const add = (data, form, start) => ['place', 'was', 'from', 'value'].forEach(k =
 const mark = () => {
   const count = edits.filter(typed).length;
   for (const form of edits) {
-    const mine = typed(form), save = form.querySelector('button');
+    const mine = typed(form), save = form.querySelector('button:not([type])');
     save.dataset.text ??= save.textContent;
     save.textContent = mine && count > 1 ? 'Save all ' + count : save.dataset.text;
     form.classList.toggle('changed', mine);
-    form.querySelectorAll('button').forEach(b => { b.disabled = count > 0 && !mine; });
+    form.querySelectorAll('button:not([type])').forEach(b => { b.disabled = count > 0 && !mine; });
   }
 };
 for (const form of edits) form.addEventListener('formdata', e => {
@@ -93,7 +94,7 @@ const follow = (row, next) => {
   else if ('placeholder' in other) mine.placeholder = other.placeholder;
   if (had || ticks) renewTicks(field(row), had, ticks);
   row.querySelectorAll('.wrong, .result').forEach(e => e.remove());
-  (row.querySelector('.colour, .dial, .ticks') ?? field(row)).after(...next.querySelectorAll('.wrong, .result'));
+  (row.querySelector('.colour, .dial, .files, .ticks') ?? field(row)).after(...next.querySelectorAll('.wrong, .result'));
   row.className = next.className;
   if (row.matches('.lacks')) row.closest('details')?.setAttribute('open', '');
 };

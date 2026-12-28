@@ -4,7 +4,7 @@ fn serve(db: str, port: u16) -> () needs { std.sys.Clock, std.sys.Fs, std.sys.Ne
     if !std.sys.Fs.exists(db)? {
         fail xfg.error(.NotFound, "database '$db'; make one with 'xfg init'")
     }
-    provide { sql.sqlite.Open(db, .{}), Site(port) } {
+    provide { sql.sqlite.Open(db, .{}), xfg.Beside(db), Site(port) } {
         let had = xfg.upgrade()?
         if had != xfg.VERSION {
             std.sys.Stdio.eprintln("xfg-web: upgraded '$db' from version $had to ${xfg.VERSION}")

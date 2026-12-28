@@ -420,13 +420,13 @@ fn ticks_in(t: xfg.Tree, form: Vec<(str, str)>) -> Vec<Ticks> fails { xfg.Error 
     out
 }
 
-fn save_ticks(x: Ticks) -> () needs { sql.Db } fails { sql.Error, xfg.Error } {
+fn save_ticks(x: Ticks) -> () needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
     for p in x.changed {
         if !p.node.is_empty() {
             xfg.remove(p.node)?
         }
     }
-    let names = xfg.child_names(xfg.load()?, xfg.split_path(x.place)?)
+    let names = xfg.child_names(xfg.load_with_files()?, xfg.split_path(x.place)?)
     for p in x.changed {
         if !p.node.is_empty() {
             continue
@@ -878,7 +878,7 @@ fn edits_in(t: xfg.Tree, form: Vec<(str, str)>) -> Vec<Edit> fails { xfg.Error }
 }
 
 /// Stores the values and boxes that were changed on a page, whatever the rules say of them.
-fn put_item(t: xfg.Tree, form: Vec<(str, str)>, edits: Vec<Edit>, ticks: Vec<Ticks>) -> () needs { sql.Db } fails { sql.Error, xfg.Error } {
+fn put_item(t: xfg.Tree, form: Vec<(str, str)>, edits: Vec<Edit>, ticks: Vec<Ticks>) -> () needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
     for e in edits {
         let r = xfg.parse_ref(e.row.place)
         check_seen(t, [("was", text_in(form, "was.${e.row.label}")), ("from", text_in(form, "from.${e.row.label}"))], r)?
@@ -894,7 +894,7 @@ fn put_item(t: xfg.Tree, form: Vec<(str, str)>, edits: Vec<Edit>, ticks: Vec<Tic
 }
 
 /// Saves the values and boxes that were changed on a page, as one change.
-fn save_item(t: xfg.Tree, form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error } {
+fn save_item(t: xfg.Tree, form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
     let edits = edits_in(t, form)?
     let ticks = ticks_in(t, form)?
     let told = ["${e.row.label}=${e.value}" for e in edits]
@@ -909,7 +909,7 @@ fn save_item(t: xfg.Tree, form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.C
     let item = if ticks.is_empty() || !edits.is_empty() || ticks.len() > 1 { text_in(form, "place") } else { ticks[0].place.clone() }
     xfg.open_change("web: set $item ${std.text.join(told, ", ")}")?
     put_item(t, form, edits, ticks)?
-    let after = xfg.load()?
+    let after = xfg.load_with_files()?
     for e in edits {
         let r = xfg.parse_ref(e.row.place)
         let wrong = xfg.complaint(after, r, xfg.rule_of(after, r.path)?)?
@@ -928,16 +928,16 @@ struct Supposed {
 }
 
 /// Always fails, with the model as it is once the form is stored.
-fn suppose(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error, Supposed } {
-    let t = xfg.load()?
+fn suppose(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error, Supposed } {
+    let t = xfg.load_with_files()?
     xfg.open_change("web: suppose")?
     put_item(t, form, edits_in(t, form)?, ticks_in(t, form)?)?
-    fail Supposed { tree: xfg.load()? }
+    fail Supposed { tree: xfg.load_with_files()? }
 }
 
 /// The page as it is once its form is stored, for what there is to choose from then. Stores nothing.
-fn supposed_page(form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error } {
-    let t = xfg.load()?
+fn supposed_page(form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    let t = xfg.load_with_files()?
     try {
         sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { suppose(form)? } }?
     } catch {

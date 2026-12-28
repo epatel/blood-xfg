@@ -175,7 +175,7 @@ rule on a kind covers every node of that kind:
 | attribute | says |
 |---|---|
 | `form-help` | what the value is for |
-| `form-type` | `int`, `number` (which can have decimals), `node` (the path of a node), `lines` (text of several lines) or `color` (`#2f5d8c` or `0xFF2F5D8C`, with a picker beside it) |
+| `form-type` | `int`, `number` (which can have decimals), `node` (the path of a node), `lines` (text of several lines), `color` (`#2f5d8c` or `0xFF2F5D8C`, with a picker beside it) or `file` (see [Files that values point at](#files-that-values-point-at)) |
 | `form-min`, `form-max` | limits for an `int` or a `number` |
 | `form-step` | how far a slider or knob moves at a time, such as `0.05`; it doesn't limit what is typed |
 | `form-look` | `slider` or `knob`, beside an `int` or a `number` with both limits. Drag a knob up or down, with Shift for small steps; double-click for what it was |
@@ -198,6 +198,24 @@ The browser makes a fitting field of it, refuses a value that breaks its rule, a
 "To fix". `xfg set` and `xfg gen` don't refuse what breaks a rule; run `xfg check` first to have a script stop. What a
 kind itself lacks is not listed, since that is for the nodes of the kind to fill in. A value that can't be
 worked out without a template is let through.
+
+## Files that values point at
+
+A value with `form-type` `file` holds the path of a file, from the folder that the database is in. In the
+browser, "Choose…" beside it lists what is there. A template can use the path, and the text of the file:
+
+```sh
+xfg set 'page.body#form-type' file
+xfg set page.body texts/welcome.html
+```
+
+`$(page.body)` is `texts/welcome.html`, and `$(page.body#content)` is what is in it, without the last end of line.
+References in the file are not followed. `$(json:page.body#content)` writes it for a language, as with any
+other value. A list can have files too, and `%block:page.parts%` then gives `$(this#content)` of each.
+
+Only files that such a value points at are read, up to 1 MB each, and never any outside the folder by way of `..` or a full
+path. `xfg check` and "To fix" list those that aren't there. The files are not part of the database: an
+export doesn't have them, and undo doesn't bring back what was in them.
 
 ## History
 

@@ -33,8 +33,8 @@ fn frame(title: str, query: str, at: str, did: i64 = 0) -> Frame needs { sql.Db 
     f
 }
 
-fn show_node(path: str, did: i64) -> http.Response needs { sql.Db } fails { sql.Error, xfg.Error } {
-    let t = xfg.load()?
+fn show_node(path: str, did: i64) -> http.Response needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    let t = xfg.load_with_files()?
     if xfg.sources(t, xfg.split_path(path)?).is_empty() {
         fail xfg.error(.NotFound, "'$path'")
     }
@@ -42,8 +42,8 @@ fn show_node(path: str, did: i64) -> http.Response needs { sql.Db } fails { sql.
 }
 
 /// What an undo took away leads to the page it was on.
-fn show_ui(view: str, item: str, did: i64) -> http.Response needs { sql.Db } fails { sql.Error, xfg.Error } {
-    let t = xfg.load()?
+fn show_ui(view: str, item: str, did: i64) -> http.Response needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    let t = xfg.load_with_files()?
     let here = ui_link(view, item)
     if item.is_empty() {
         return http.Response.html(200, level_page(t, frame(view, "", here, did)?, view)?)
@@ -64,14 +64,14 @@ fn find_one(lib: Vec<xfg.Template>, name: str) -> Option<xfg.Template> {
     .None
 }
 
-fn show_template(name: str, did: i64) -> http.Response needs { sql.Db } fails { sql.Error, xfg.Error } {
+fn show_template(name: str, did: i64) -> http.Response needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
     xfg.check_template_name(name)?
     let lib = xfg.templates()?
     let stored = find_one(lib, name)
     let typed = stored.clone() ?? xfg.Template { name: name.clone(), body: "%file:$name%\n\n%endfile%\n", entry: true }
     let f = frame(name, "", template_link(name), did)?
     f.editor = true
-    let made = make(xfg.load()?, lib)
+    let made = make(xfg.load_with_files()?, lib)
     http.Response.html(200, template_page(f, typed, stored, made, made)?)
 }
 
@@ -95,10 +95,10 @@ fn typed_template(lib: Vec<xfg.Template>, form: Vec<(str, str)>) -> xfg.Template
 }
 
 /// Shows what a template would do, without storing it.
-fn preview_template(form: Vec<(str, str)>) -> http.Response needs { sql.Db } fails { sql.Error, xfg.Error } {
+fn preview_template(form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
     let lib = xfg.templates()?
     let typed = typed_template(lib, form)?
-    let t = xfg.load()?
+    let t = xfg.load_with_files()?
     let before = make(t, lib)
     // In order of name, which is the order they run in.
     let next: Vec<xfg.Template> = [x.clone() for x in lib if x.name < typed.name]
@@ -120,10 +120,10 @@ struct Tried {
 }
 
 /// Always fails, with the files before and after when the change itself can be made.
-fn try_change(id: u32, form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error, Tried } {
-    let before = make(xfg.load()?, xfg.templates()?)
+fn try_change(id: u32, form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error, Tried } {
+    let before = make(xfg.load_with_files()?, xfg.templates()?)
     let _ = apply(id, form)?
-    fail Tried { before, after: make(xfg.load()?, xfg.templates()?) }
+    fail Tried { before, after: make(xfg.load_with_files()?, xfg.templates()?) }
 }
 
 /// How a change is told before it is made.
@@ -181,7 +181,7 @@ fn plan_of(t: xfg.Tree, lib: Vec<xfg.Template>, id: u32, form: Vec<(str, str)>) 
     }
 }
 
-fn preview(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error } {
+fn preview(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
     let before = Made { files: [], wrong: "", at: "" }
     let after = before.clone()
     try {
@@ -193,27 +193,27 @@ fn preview(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.
         }
         e => fail e
     }
-    let plan = plan_of(xfg.load()?, xfg.templates()?, id, form)?
+    let plan = plan_of(xfg.load_with_files()?, xfg.templates()?, id, form)?
     let f = frame("Preview", "", text_in(form, "at"))?
     f.code = true
     http.Response.html(200, preview_page(f, plan, form, before, after)?)
 }
 
-fn show(id: u32, query: Vec<(str, str)>) -> http.Response needs { sql.Db } fails { sql.Error, xfg.Error } {
+fn show(id: u32, query: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
     match id {
-        1 => http.Response.html(200, find_page(xfg.load()?, frame("Find", text_in(query, "q"), "")?)?)
+        1 => http.Response.html(200, find_page(xfg.load_with_files()?, frame("Find", text_in(query, "q"), "")?)?)
         2 => {
             let path = text_in(query, "path")
             http.Response.html(200, log_page(frame("History", "", path)?, path, xfg.show_log(path)?)?)
         }
-        5 => http.Response.html(200, problems_page(frame("To fix", "", "")?, xfg.problems(xfg.load()?)?)?)
+        5 => http.Response.html(200, problems_page(frame("To fix", "", "")?, xfg.problems(xfg.load_with_files()?)?)?)
         6 => {
             let lib = xfg.templates()?
-            http.Response.html(200, files_page(frame("Files", "", "/files", did_in(query))?, make(xfg.load()?, lib), lib)?)
+            http.Response.html(200, files_page(frame("Files", "", "/files", did_in(query))?, make(xfg.load_with_files()?, lib), lib)?)
         }
         7 => {
             let name = text_in(query, "name")
-            let t = xfg.load()?
+            let t = xfg.load_with_files()?
             let lib = xfg.templates()?
             let made = trace(t, lib)
             let part: Option<u64> = try std.num.parse_u64(text_in(query, "part"))
@@ -229,13 +229,14 @@ fn show(id: u32, query: Vec<(str, str)>) -> http.Response needs { sql.Db } fails
         }
         8 => show_template(text_in(query, "name"), did_in(query))?
         0 => {
-            let t = xfg.load()?
+            let t = xfg.load_with_files()?
             if levels_in(t, UI)?.is_empty() { show_node("", did_in(query))? } else { http.Response.html(200, home_page(t, frame("Overview", "", "/", did_in(query))?, xfg.templates()?)?) }
         }
+        36 => http.Response.html(200, picks(text_in(query, "in"))?)
         35 => {
             let of = text_in(query, "of")
             let path = xfg.parse_ref(of).path
-            let t = xfg.load()?
+            let t = xfg.load_with_files()?
             if path.is_empty() || xfg.sources(t, xfg.split_path(path)?).is_empty() {
                 fail xfg.error(.NotFound, "'$of'")
             }
@@ -269,9 +270,9 @@ fn check_writable(t: xfg.Tree, r: xfg.Ref) -> () fails { xfg.Error } {
 }
 
 /// Sets a value and refuses it if it breaks its rule. The transaction then takes it back.
-fn set_checked(r: xfg.Ref, value: str) -> () needs { sql.Db } fails { sql.Error, xfg.Error } {
-    xfg.assign(r, xfg.draft_for(xfg.load()?, r, value)?)?
-    let t = xfg.load()?
+fn set_checked(r: xfg.Ref, value: str) -> () needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    xfg.assign(r, xfg.draft_for(xfg.load_with_files()?, r, value)?)?
+    let t = xfg.load_with_files()?
     let wrong = xfg.complaint(t, r, xfg.rule_at(t, r)?)?
     if wrong is .Some(what) {
         fail xfg.error(.Refused, "${r.path}: $what")
@@ -345,15 +346,15 @@ fn told_typed(form: Vec<(str, str)>) -> str {
 }
 
 /// Always fails, with the model as it is once the values are stored.
-fn suppose_typed(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error, Supposed } {
+fn suppose_typed(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error, Supposed } {
     xfg.open_change("web: suppose")?
-    put_typed(xfg.load()?, typed_in(form))?
-    fail Supposed { tree: xfg.load()? }
+    put_typed(xfg.load_with_files()?, typed_in(form))?
+    fail Supposed { tree: xfg.load_with_files()? }
 }
 
 /// A node's page as it is once what is typed on it is stored. Stores nothing.
-fn supposed_node(form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error } {
-    let t = xfg.load()?
+fn supposed_node(form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    let t = xfg.load_with_files()?
     try {
         sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { suppose_typed(form)? } }?
     } catch {
@@ -367,13 +368,13 @@ fn supposed_node(form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys
 }
 
 /// Makes one change. Gives the place on the page to go back to.
-fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error } {
+fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
     let place = text_in(form, "place")
     let value = text_in(form, "value")
     let r = xfg.parse_ref(place)
     match id {
         10 => {
-            let t = xfg.load()?
+            let t = xfg.load_with_files()?
             check_seen(t, form, r)?
             check_writable(t, r)?
             let list = typed_in(form)
@@ -381,7 +382,7 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock } 
                 xfg.open_change("web: set ${std.text.join(["${x.place} ${x.value}" for x in list], ", ")}")?
                 put_typed(t, list)?
                 // Only now, since what one can be may follow from another.
-                let after = xfg.load()?
+                let after = xfg.load_with_files()?
                 for x in list {
                     let one = xfg.parse_ref(x.place)
                     let wrong = xfg.complaint(after, one, xfg.rule_at(after, one)?)?
@@ -393,7 +394,7 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock } 
             }
         }
         11 => {
-            let t = xfg.load()?
+            let t = xfg.load_with_files()?
             check_seen(t, form, r)?
             check_writable(t, r)?
             xfg.open_change("web: reset $place")?
@@ -404,7 +405,7 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock } 
             let name = text_in(form, "name").trim().clone()
             let path = join(text_in(form, "at"), name)
             let parts = xfg.split_path(path)?
-            let t = xfg.load()?
+            let t = xfg.load_with_files()?
             if name.is_empty() {
                 fail xfg.error(.Refused, "a new place needs a name")
             }
@@ -427,7 +428,7 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock } 
             if path.is_empty() || !xfg.rule_names().contains(name) {
                 fail xfg.error(.Refused, "'$name' is not a rule for a value")
             }
-            let had = xfg.lookup(xfg.load()?, xfg.split_path(path)?, name)
+            let had = xfg.lookup(xfg.load_with_files()?, xfg.split_path(path)?, name)
             if had is .Some(f) {
                 fail xfg.error(.Refused, "$path has a $name already, '${f.value}'; change it on its page")
             }
@@ -453,7 +454,7 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock } 
             let _ = xfg.close_change()?
         }
         18 => {
-            if own_kind(xfg.load()?, place)? != text_in(form, "was") {
+            if own_kind(xfg.load_with_files()?, place)? != text_in(form, "was") {
                 fail xfg.error(.Refused, "the kind of $place was changed by someone else meanwhile")
             }
             if value.trim() != text_in(form, "was") {
@@ -464,7 +465,7 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock } 
             }
         }
         19 => {
-            let t = xfg.load()?
+            let t = xfg.load_with_files()?
             let here = node_at(t, place)?
             let .Some(node) = here else {
                 fail xfg.error(.NotFound, "'$place' is not stored here")
@@ -485,9 +486,9 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock } 
             let _ = xfg.rename(place, name)?
             let _ = xfg.close_change()?
         }
-        30 => save_item(xfg.load()?, form)?
+        30 => save_item(xfg.load_with_files()?, form)?
         31 => {
-            return add_item(xfg.load()?, form)?
+            return add_item(xfg.load_with_files()?, form)?
         }
         22 => {
             check_change(xfg.next_undo()?, form)?
@@ -521,7 +522,7 @@ fn with_did(page: str, did: str) -> str {
     out
 }
 
-fn change(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error } {
+fn change(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
     let mark = sql.tx_write { mut tx =>
         provide { sql.InTx(tx.id()) } { apply(id, form)? }
     }?
@@ -540,7 +541,7 @@ fn change(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.s
     if link(at) == at {
         return http.Response.empty(303).with_header("Location", with_did(at, did))
     }
-    let t = xfg.load()?
+    let t = xfg.load_with_files()?
     while !at.is_empty() && xfg.sources(t, xfg.split_path(at)?).is_empty() {
         let parts = at.split(".")
         at = std.text.join([parts[i].clone() for i in 0..parts.len() - 1], ".")
@@ -564,7 +565,7 @@ fn trouble(status: u16, what: str, form: Vec<(str, str)>) -> http.Response needs
     }
 }
 
-fn answer(req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock } {
+fn answer(req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } {
     let post = req.method() == .Post
     let form = http.Form.parse(std.text.from_utf8_slice(if post { req.body_bytes() } else { req.query() }) ?? "")
     try {
@@ -607,7 +608,7 @@ fn answer(req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock } {
 }
 
 /// The editor as an app. `port` is the one it is reached at.
-pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock } {
+pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/", 0)?
         b.add(.Get, "/node", 4)?
@@ -622,6 +623,7 @@ pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock } {
         b.add(.Get, "/files", 6)?
         b.add(.Get, "/file", 7)?
         b.add(.Get, "/reach", 35)?
+        b.add(.Get, "/pick", 36)?
         b.add(.Get, "/template", 8)?
         b.add(.Get, "/live.js", 9)?
         b.add(.Get, "/highlight.js", 28)?
@@ -658,7 +660,7 @@ pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock } {
             return http.Response.text(200, STYLE.clone()).with_content_type("text/css; charset=utf-8")
         }
         if req.route_id() == 9 {
-            return http.Response.text(200, "$COLOUR$LENS$DIAL$LIVE").with_content_type("text/javascript; charset=utf-8")
+            return http.Response.text(200, "$COLOUR$LENS$DIAL$PICK$LIVE").with_content_type("text/javascript; charset=utf-8")
         }
         if req.route_id() == 28 {
             return http.Response.text(200, HIGHLIGHT.clone()).with_content_type("text/javascript; charset=utf-8")

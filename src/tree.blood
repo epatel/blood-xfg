@@ -15,6 +15,9 @@ pub struct Node {
 /// own but no row: `site.shop.port` is a place even when only `kinds.web.port` is stored.
 pub struct Tree {
     pub nodes: Vec<Node>
+    /// The files that values point at, by path, once `looked` is set; see [[xfg.reach_files]].
+    pub reached: Map<str, Reached> = Map.new<str, Reached>()
+    pub looked: bool = false
 }
 
 /// A path with the attribute it ends in: `a.b#isa`, or `a.b` for `a.b#value`.

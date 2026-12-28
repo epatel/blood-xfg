@@ -147,6 +147,9 @@ fn list_field(mut b: html.Buffer, r: Row, names: Vec<(str, str)>, short: bool) -
     attrs.push(("rows", "${std.num.min(r.raw.split("\n").len() + 1, 20)}"))
     attrs.push(("spellcheck", "false"))
     attrs.push(("placeholder", if each.is_empty() { "one on each line" } else { "one on each line, each $each" }))
+    if r.rule.kind == "file" {
+        attrs.push(("data-pick", ""))
+    }
     b.element("textarea", attrs, "\n${r.raw}")
     if r.rule.choices.is_empty() {
         return
@@ -165,6 +168,9 @@ fn list_field(mut b: html.Buffer, r: Row, names: Vec<(str, str)>, short: bool) -
 fn beside(rule: xfg.Rule) -> Vec<(str, str)> {
     if rule.kind == "color" {
         return [("data-color", "")]
+    }
+    if rule.kind == "file" {
+        return [("data-pick", "")]
     }
     if rule.look.is_empty() || !rule.broken.is_empty() {
         return []
@@ -189,7 +195,7 @@ fn field(mut b: html.Buffer, r: Row) -> () {
                 choice(mut b, c, c, c == r.raw)
             }
         })
-    } else if r.rule.kind == "lines" || r.raw.contains("\n") || r.raw.len() > 70 {
+    } else if r.rule.kind == "lines" || r.raw.contains("\n") || (r.raw.len() > 70 && r.rule.kind != "file") {
         // The browser drops a newline right after the tag.
         let rows = std.num.min(std.num.max(r.raw.split("\n").len(), r.raw.len() / 60 + if r.rule.kind == "lines" { 3 } else { 1 }), 20)
         b.element("textarea", [("name", "value"), ("rows", "$rows"), ("aria-label", label), ("spellcheck", "false")], "\n${r.raw}")

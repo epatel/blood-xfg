@@ -1,0 +1,117 @@
+namespace xfg.web
+
+/// How many names of one folder are listed.
+const MAX_PICKS: u64 = 500
+
+/// What is in a folder below that of the database, for the list beside a field. Names that start with a dot
+/// are left out, and so are links and the database itself.
+fn picks(folder: str) -> html.Html needs { std.sys.Fs, xfg.Home } fails { xfg.Error } {
+    let home = xfg.Home.folder()
+    if !folder.is_empty() && !xfg.is_inside(folder) {
+        fail xfg.error(.Refused, "'$folder' is not a folder below that of the database")
+    }
+    let read: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(if folder.is_empty() { home } else { std.path.join(home, folder) })
+    let .Some(all) = read else {
+        fail xfg.error(.NotFound, "folder '$folder'")
+    }
+    let list: Vec<std.sys.DirEntry> = [e.clone() for e in all if !e.name.starts_with(".") && !is_database(e.name) && (e.kind == .Dir || e.kind == .File)]
+    list.sort_by { x, y => std.text.cmp(x.name, y.name) }
+    let b = html.Buffer.new()
+    b.open("div", [("class", "pick")])
+    b.element("p", [], if folder.is_empty() { "In the folder of the database" } else { "In $folder" })
+    if !folder.is_empty() {
+        let parts = folder.split("/")
+        let _ = parts.pop() ?? ""
+        b.element("button", [("type", "button"), ("data-folder", std.text.join(parts, "/"))], "../")
+    }
+    let shown: u64 = 0
+    for kind in [std.sys.FileKind.Dir, std.sys.FileKind.File] {
+        for e in list {
+            if e.kind != kind || shown == MAX_PICKS {
+                continue
+            }
+            shown += 1
+            let path = if folder.is_empty() { e.name.clone() } else { "$folder/${e.name}" }
+            if kind == .Dir {
+                b.element("button", [("type", "button"), ("data-folder", path)], "${e.name}/")
+            } else {
+                b.element("button", [("type", "button"), ("data-file", path)], e.name)
+            }
+        }
+    }
+    if list.is_empty() {
+        b.element("p", [], "Nothing here.")
+    } else if list.len() > shown {
+        b.element("p", [], "and ${list.len() - shown} more, which can be typed")
+    }
+    b.close("div")
+    try { b.finish_strict()? } catch { e => fail xfg.error(.Refused, "this list could not be written: $e") }
+}
+
+fn is_database(name: str) -> bool {
+    name.ends_with(".db") || name.ends_with(".db-wal") || name.ends_with(".db-shm") || name.ends_with(".db-journal")
+}
+
+/// Puts a button beside a field for a file, which opens a list to choose from.
+const PICK: str = """
+const addFiles = field => {
+  const box = document.createElement('div'), open = document.createElement('button');
+  let list = null, asked = 0;
+  box.className = 'files';
+  open.type = 'button';
+  open.textContent = 'Choose…';
+  open.setAttribute('aria-expanded', 'false');
+  field.before(box);
+  box.append(field, open);
+  const close = () => {
+    asked++;
+    list?.remove();
+    list = null;
+    open.setAttribute('aria-expanded', 'false');
+  };
+  const show = async folder => {
+    const mine = ++asked;
+    let next = null;
+    try {
+      const answer = await fetch('/pick?in=' + encodeURIComponent(folder));
+      if (answer.ok) next = new DOMParser().parseFromString(await answer.text(), 'text/html').querySelector('.pick');
+    } catch {}
+    if (mine !== asked) return;
+    if (!next && folder) return show('');
+    if (!next) {
+      next = document.createElement('div');
+      next.className = 'pick';
+      next.textContent = 'The files can\\'t be listed now.';
+    }
+    list?.remove();
+    list = next;
+    box.append(list);
+    open.setAttribute('aria-expanded', 'true');
+    const now = [...list.querySelectorAll('[data-file]')].find(b => b.dataset.file === field.value);
+    now?.setAttribute('aria-current', 'true');
+    (now ?? list.querySelector('button'))?.focus();
+  };
+  // Focus shows the buttons of the row, which would move this one before the press is over.
+  open.addEventListener('mousedown', e => e.preventDefault());
+  open.addEventListener('click', () => list ? close() : show(field.tagName === 'TEXTAREA' ? '' : field.value.split('/').slice(0, -1).join('/')));
+  box.addEventListener('click', e => {
+    const at = e.target.closest('.pick button');
+    if (!at) return;
+    if (at.dataset.folder !== undefined) return show(at.dataset.folder);
+    // A list has one on each line.
+    const had = field.value.trimEnd();
+    field.value = field.tagName === 'TEXTAREA' && had ? had + '\\n' + at.dataset.file : at.dataset.file;
+    close();
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+    field.focus();
+  });
+  box.addEventListener('keydown', e => {
+    if (!list) return;
+    if (e.key === 'Escape') { close(); open.focus(); e.preventDefault(); }
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key], all = [...list.querySelectorAll('button')], at = all.indexOf(document.activeElement);
+    if (step && at >= 0) { all[at + step]?.focus(); e.preventDefault(); }
+  });
+  addEventListener('click', e => { if (list && !e.composedPath().includes(box)) close(); });
+};
+"""

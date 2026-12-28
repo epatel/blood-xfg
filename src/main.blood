@@ -68,7 +68,7 @@ fn run_template(c: TemplateCommand) -> () needs { sql.Db, std.sys.Clock, std.sys
     }
 }
 
-fn run_command(c: Xfg) -> () needs { sql.Db, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { sql.Error, std.sys.IoError, std.Malformed, Error } {
+fn run_command(c: Xfg) -> () needs { Home, sql.Db, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { sql.Error, std.sys.IoError, std.Malformed, Error } {
     match c {
         .Init => create()?
         .Set { path, value, type } => {
@@ -79,8 +79,8 @@ fn run_command(c: Xfg) -> () needs { sql.Db, std.sys.Clock, std.sys.Env, std.sys
         .Isa { path, base } => {
             if base is .Some(b) { set_isa(path, b)? } else { clear_isa(path)? }
         }
-        .Get { path } => std.sys.Stdio.write_out("${value_of(load()?, parse_ref(path))?}\n")?
-        .Explain { path } => std.sys.Stdio.write_out(explain(load()?, path)?)?
+        .Get { path } => std.sys.Stdio.write_out("${value_of(load_with_files()?, parse_ref(path))?}\n")?
+        .Explain { path } => std.sys.Stdio.write_out(explain(load_with_files()?, path)?)?
         .Tree { path } => std.sys.Stdio.write_out(show_tree(load()?, path ?? "")?)?
         .Rm { path } => remove(path)?
         .Rename { path, name } => tell_renaming(rename(path, name)?)?
@@ -90,7 +90,7 @@ fn run_command(c: Xfg) -> () needs { sql.Db, std.sys.Clock, std.sys.Env, std.sys
         .Redo => tell(redo()?)?
         .Log { path } => std.sys.Stdio.write_out(show_log(path ?? "")?)?
         .Check => {
-            let found = problems(load()?)?
+            let found = problems(load_with_files()?)?
             for p in found {
                 std.sys.Stdio.write_out("${p.path}: ${p.what}\n")?
             }
@@ -99,7 +99,7 @@ fn run_command(c: Xfg) -> () needs { sql.Db, std.sys.Clock, std.sys.Env, std.sys
             }
         }
         .Gen { dir } => {
-            let files = generate(load()?, templates()?)?
+            let files = generate(load_with_files()?, templates()?)?
             write_out(files, dir)?
             std.sys.Stdio.write_out("${files.len()} files in $dir\n")?
         }
@@ -138,7 +138,7 @@ fn run_in(db: str, c: Xfg, what: str) -> () needs { std.sys.Clock, std.sys.Env, 
     } else if !there {
         fail error(.NotFound, "database '$db'; make one with 'xfg init'")
     }
-    provide { sql.sqlite.Open(db, .{}) } {
+    provide { sql.sqlite.Open(db, .{}), Beside(db) } {
         if !(c is .Init) {
             let had = upgrade()?
             if had != VERSION {

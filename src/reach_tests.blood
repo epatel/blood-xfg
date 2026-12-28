@@ -1,0 +1,54 @@
+namespace xfg
+
+fn made_from(body: str) -> str needs { Home, sql.Db, std.sys.Fs } fails { sql.Error, Error } {
+    let lib: Vec<Template> = [Template { name: "t", body: "%file:f%\n$body%endfile%\n", entry: true }]
+    let t = load_with_files()?
+    let files = generate(t, lib)?
+    assert generate_traced(t, lib)?[0].text == files[0].text
+    files[0].text.clone()
+}
+
+fn refusal(body: str) -> str needs { Home, sql.Db, std.sys.Fs } fails { sql.Error } {
+    try { made_from(body)? } catch {
+        Error { kind, what, at } => describe(Error { kind, what: what.clone(), at: at.clone() })
+        e => fail e
+    }
+}
+
+test "a template can use the text of a file that a value points at" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, Beside("x.db") } {
+        std.sys.Fs.make_dir_all("./parts")?
+        std.sys.write_text("./parts/a.txt", "one\ntwo \"$$(x)\"\n")?
+        std.sys.write_text("./b.txt", "bee")?
+        std.sys.write_text("./secret.txt", "hidden")?
+        std.sys.Fs.write("./logo.png", std.bytes.of_str("x"))?
+        create()?
+        read_texts(["kinds { page { body { value = \"b.txt\" form-type = \"file\" } } } home { isa = \"kinds.page\" body { value = \"parts/a.txt\" } } other { isa = \"kinds.page\" } all { value = [\"b.txt\", \"parts/a.txt\"] form-type = \"file\" } plain { value = \"secret.txt\" } own { value = \"b.txt\" form-type = \"file\" content = \"mine\" }"])?
+        assert made_from("$$(home.body): <$$(home.body#content)>\n$$(other.body#content)\n")? == "parts/a.txt: <one\ntwo \"$$(x)\">\nbee\n"
+        assert made_from("$$(json:home.body#content)\n%block:all%\n$$(this#content)\n%endblock%\n")? == "\"one\\ntwo \\\"$$(x)\\\"\"\nbee\none\ntwo \"$$(x)\"\n"
+        assert made_from("$$(own#content)\n")? == "mine\n"
+        // Only what a rule says is a file is read.
+        assert refusal("$$(plain#content)\n")?.contains("plain#content")
+        assert problems(load_with_files()?)?.is_empty()
+        for bad in ["../b.txt", "/etc/hosts", "parts", "gone.txt", "parts//a.txt"] {
+            set(parse_ref("home.body"), bad)?
+            assert problems(load_with_files()?)?.len() == 1
+            assert refusal("$$(home.body#content)\n")?.contains("'$bad' is not")
+        }
+    }
+}
+
+test "tracing and renaming follow the content of a file" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, Beside("x.db") } {
+        std.sys.write_text("./b.txt", "bee")?
+        create()?
+        read_texts(["a { body { value = \"b.txt\" form-type = \"file\" } }"])?
+        let body = "%file:f%\n$$(a.body#content)\n%endfile%\n"
+        put_template(Template { name: "t", body, entry: true })?
+        let f = generate_traced(load_with_files()?, templates()?)?
+        assert f[0].marks[0].by == [Origin { place: "a.body", stored: "a.body" }]
+        let _ = rename("a.body", "text")?
+        assert template("t")?.body.contains("$$(a.text#content)")
+        assert generate(load_with_files()?, templates()?)?[0].text == "bee\n"
+    }
+}

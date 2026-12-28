@@ -43,7 +43,7 @@ fn undo_id() -> str needs { sql.Db } fails { sql.Error } {
 }
 
 test "a page shows what is set here and what is inherited" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
         sample()?
         let page = get("/node?path=site.shop")
         assert page.starts_with("200 ")
@@ -59,7 +59,7 @@ test "a page shows what is set here and what is inherited" {
 }
 
 test "a value is overridden, put back and undone" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
         sample()?
         let to = send("/set", [("place", "site.shop.port"), ("was", "80"), ("from", "kinds.web.port"), ("at", "site.shop"), ("value", "8080")])
         assert to == "303 /node?path=site.shop#v-port"
@@ -79,7 +79,7 @@ test "a value is overridden, put back and undone" {
 }
 
 test "nothing is overwritten that the page didn't show" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
         sample()?
         xfg.set(xfg.parse_ref("kinds.web.port"), "81")?
         let answer = send("/set", [("place", "site.shop.port"), ("was", "80"), ("from", "kinds.web.port"), ("at", "site.shop"), ("value", "typed")])
@@ -100,7 +100,7 @@ test "nothing is overwritten that the page didn't show" {
 }
 
 test "undoing a new node leads to the nearest one left" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
         sample()?
         assert send("/add", [("at", "site"), ("name", "new.deep"), ("value", "")]).starts_with("303 ")
         assert send("/undo", [("id", undo_id()?), ("at", "site.new.deep")]) == "303 /node?path=site&did=1"
@@ -108,7 +108,7 @@ test "undoing a new node leads to the nearest one left" {
 }
 
 test "other sites can't send forms or read pages" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
         sample()?
         let form = "at=site&name=x&value=1"
         for headers in ["Host: localhost:8391", "Host: localhost:8391\r\nOrigin: http://evil.example", "Host: localhost:8391\r\nOrigin: null", "Host: evil.example:8391\r\nOrigin: http://evil.example:8391"] {
@@ -120,7 +120,7 @@ test "other sites can't send forms or read pages" {
 }
 
 test "a form follows the rules in the model" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
         sample()?
         for rule in [("form-type", "int"), ("form-max", "65535"), ("form-help", "Where it listens")] {
             assert send("/rule", [("at", "kinds.web.port"), ("name", rule.0.clone()), ("value", rule.1.clone())]) == "303 /node?path=kinds.web.port"
@@ -169,7 +169,7 @@ fn stored() -> str needs { sql.Db } fails { sql.Error, xfg.Error } {
 }
 
 test "a value's preview shows the files as saving makes them, and saves nothing" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
         with_files()?
         let was = stored()?
         let form = [("place", "site.shop.port"), ("was", "80"), ("from", "kinds.web.port"), ("at", "site.shop"), ("value", "8080")]
@@ -186,7 +186,7 @@ test "a value's preview shows the files as saving makes them, and saves nothing"
 }
 
 test "a template is previewed, saved, undone and deleted" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
         with_files()?
         let was = stored()?
         assert get("/template?name=ports").contains("It writes to 1 file")
@@ -211,7 +211,7 @@ test "a template is previewed, saved, undone and deleted" {
 }
 
 test "a new template is written and shows up among the files" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
         sample()?
         assert get("/").contains("there are none yet")
         assert get("/template?name=motd").contains("%file:motd%")
@@ -240,7 +240,7 @@ test "lines are compared" {
 }
 
 test "a node's kind is previewed and changed" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
         with_files()?
         xfg.set(xfg.parse_ref("kinds.slow.port"), "81")?
         let was = stored()?
@@ -262,7 +262,7 @@ test "a node's kind is previewed and changed" {
 }
 
 test "a node is moved" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
         sample()?
         // site has host and then shop.
         let form = [("place", "site.shop"), ("at", "site.shop"), ("was", ""), ("value", "host")]
@@ -280,7 +280,7 @@ test "a node is moved" {
 }
 
 test "a node is deleted only after showing what goes away" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
         with_files()?
         assert send("/add", [("at", "site"), ("name", "old.port"), ("value", "9")]).starts_with("303 ")
         let was = stored()?
@@ -301,7 +301,7 @@ test "a node is deleted only after showing what goes away" {
 }
 
 test "a node is renamed after showing what follows" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
         with_files()?
         assert send("/add", [("at", "site"), ("name", "x"), ("value", "9")]).starts_with("303 ")
         let was = stored()?
@@ -323,7 +323,7 @@ test "a node is renamed after showing what follows" {
 }
 
 test "files and templates are listed in folders" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
         sample()?
         xfg.put_template(xfg.Template { name: "screens/all", entry: true, body: "%file:lib/a/x.dart%\n%include:screens/list%\n%endfile%\n%file:lib/b.dart%\n%endfile%\n%file:lib-2%\n%endfile%\n%file:lib/a/w.dart%\n%endfile%\n" })?
         xfg.put_template(xfg.Template { name: "screens/list", entry: false, body: "hi\n" })?
@@ -369,11 +369,11 @@ ui {
 }
 
 test "pages described in the model are drawn, and used without paths" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
         sample()?
         assert !get("/").contains("Overview")
     }
-    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
         with_pages()?
         let home = get("/")
         assert home.contains("<h1>Shapes &amp; more</h1>") && home.contains(">Types</a>") && home.contains("None yet.")
@@ -448,7 +448,7 @@ ui {
 }
 
 test "nodes and values are ticked in a list" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
         with_teams()?
         let at = "/ui?view=ui.all&item=teams.x.one"
         let page = get(at)
@@ -492,7 +492,7 @@ test "nodes and values are ticked in a list" {
 }
 
 test "choices follow what is filled in, before it is saved" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
         xfg.create()?
         xfg.read_texts(["""
 kinds { visit {
@@ -531,7 +531,7 @@ ui { visits { of { value = "visits" } } }
 }
 
 test "values changed on a node's page are saved together" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
         xfg.create()?
         xfg.read_texts(["""
 kinds { visit {
@@ -572,7 +572,7 @@ visits { a { isa = "kinds.visit" town { value = "x" } who { value = "ann" } } }
 }
 
 test "columns lead from one node to another" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
         with_teams()?
         let page = get("/node?path=teams.x.one")
         assert page.contains("<h2>Model</h2>") && page.contains("<h2>teams</h2>") && page.contains("<h2>x</h2>") && page.contains("<h2>one</h2>")
@@ -596,7 +596,7 @@ test "columns lead from one node to another" {
 }
 
 test "a number stays one in the browser, and true or false can be chosen" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
         sample()?
         assert send("/add", [("at", "site"), ("name", "size"), ("value", "12"), ("type", "number")]).starts_with("303 ")
         assert send("/add", [("at", "site"), ("name", "on"), ("value", "true"), ("type", "bool")]).starts_with("303 ")
@@ -613,7 +613,7 @@ test "a number stays one in the browser, and true or false can be chosen" {
 }
 
 test "a list is written with an item on each line" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
         sample()?
         assert send("/add", [("at", "site"), ("name", "hosts"), ("value", ""), ("type", "list")]).starts_with("303 ")
         assert get("/node?path=site").contains(">\n[]</textarea>")
@@ -631,7 +631,7 @@ test "a list is written with an item on each line" {
 }
 
 test "a list with choices has boxes, and a look its limits" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
         sample()?
         xfg.read_texts(["mix { fx { value = [\"echo\"] form-choices = [\"echo\", \"[x]\"] } gain { value = 3 form-type = \"int\" form-min = -5 form-max = 10 form-look = \"knob\" } plain { value = [1] } }"])?
         let page = get("/node?path=mix")
@@ -642,7 +642,7 @@ test "a list with choices has boxes, and a look its limits" {
 }
 
 test "a file leads to what made it, and a place to where it ends up" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
         sample()?
         xfg.put_template(xfg.Template { name: "conf", body: "%file:conf%\nlisten <$$(site.shop.port)>\nurl $$(site.shop.url)\n%endfile%\n", entry: true })?
         let page = get("/file?name=conf")
@@ -661,5 +661,30 @@ test "a file leads to what made it, and a place to where it ends up" {
         assert reach.contains("<i>1</i>") && reach.contains("<i>2</i>")
         assert get("/reach?of=nowhere").starts_with("4")
         assert get("/node?path=site.shop").contains("<a href=\"/reach?of=site.shop\">Where it ends up</a>")
+    }
+}
+
+test "a file is picked from the folder of the database" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
+        std.sys.Fs.make_dir_all("./parts/<b>")?
+        std.sys.write_text("./parts/a.txt", "hello")?
+        std.sys.write_text("./.env", "secret")?
+        xfg.create()?
+        xfg.set(xfg.parse_ref("page.body#form-type"), "file")?
+        xfg.set(xfg.parse_ref("page.body"), "gone.txt")?
+        assert get("/node?path=page").contains("data-pick=\"\"")
+        assert get("/node?path=page").contains("is not the path of a file")
+        let top = get("/pick?in=")
+        assert top.contains("<button type=\"button\" data-folder=\"parts\">parts/</button>") && !top.contains(".env")
+        let inside = get("/pick?in=parts")
+        assert inside.contains("data-folder=\"\"") && inside.contains("data-folder=\"parts/&lt;b&gt;\"")
+        assert inside.contains("<button type=\"button\" data-file=\"parts/a.txt\">a.txt</button>")
+        for bad in ["..", "/", "parts/..", "parts/a.txt", "gone"] {
+            assert get("/pick?in=$bad").starts_with("4")
+        }
+        xfg.set(xfg.parse_ref("page.body"), "parts/a.txt")?
+        assert !get("/node?path=page").contains("is not the path of a file")
+        xfg.put_template(xfg.Template { name: "t", body: "%file:f%\n$$(page.body#content)!\n%endfile%\n", entry: true })?
+        assert get("/file?name=f").contains(">hello</a>")
     }
 }

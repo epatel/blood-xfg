@@ -46,8 +46,8 @@ ul { list-style: none; margin: 0; padding: 0; }
 .inherited .name { font-weight: 400; }
 .values form { margin: 0; }
 .edit { display: flex; gap: 8px; align-items: start; }
-.edit button { display: none; }
-.edit:focus-within button, .edit.changed button { display: block; }
+.edit button:not([type]) { display: none; }
+.edit:focus-within button:not([type]), .edit.changed button:not([type]) { display: block; }
 .inherited .edit:not(.changed) :is(input, textarea, select):not(:focus) { color: var(--soft); background: transparent; border-style: dashed; }
 .source { grid-row: 1 / span 2; grid-column: 3; padding-top: 6px; font-size: 13px; color: var(--soft); overflow-wrap: anywhere; }
 .source form { display: inline; }
@@ -143,6 +143,12 @@ h3 { margin: 16px 0 6px; font: 600 13.5px/1.5 var(--mono); overflow-wrap: anywhe
 .colour { display: flex; flex: 1; gap: 8px; min-width: 0; }
 .colour [type=color] { flex: none; width: 46px; height: auto; min-height: 32px; padding: 3px; border-style: solid !important; cursor: pointer; }
 .colour .unknown { opacity: .4; }
+.files { position: relative; display: flex; flex: 1; gap: 8px; min-width: 0; align-items: flex-start; }
+.files > [name] { flex: 1; min-width: 0; }
+.pick { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; right: 0; max-height: 320px; overflow-y: auto; padding: 6px; background: var(--raised); border: 1px solid var(--line); border-radius: 5px; box-shadow: 0 6px 20px rgb(0 0 0 / .18); }
+.pick p { margin: 4px 8px; color: var(--soft); }
+.pick button { display: block; width: 100%; padding: 4px 8px; text-align: left; font: 13.5px/1.5 var(--mono); background: none; border: 0; border-radius: 3px; overflow-wrap: anywhere; }
+.pick button:hover, .pick button:focus-visible, .pick button[aria-current] { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .dial { display: flex; flex: 1; gap: 10px; align-items: center; min-width: 0; }
 .dial > [name] { flex: 0 0 84px; width: 84px; text-align: right; }
 .dial [type=range] { flex: 1; padding: 0; border: 0; background: none; accent-color: var(--accent); cursor: pointer; }
@@ -193,6 +199,6 @@ dd { margin: 0; font-size: 13px; }
   .below { grid-column: 1; }
   #origin { order: -1; max-height: 45vh; }
   .values .source { grid-row: auto; grid-column: 1; }
-  .edit button { display: block; }
+  .edit button:not([type]) { display: block; }
 }
 """
