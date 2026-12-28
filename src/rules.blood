@@ -243,6 +243,20 @@ pub struct Problem {
     pub what: str
 }
 
+/// Adds the kinds that are offered for something new, or asked for by a rule. They may have no nodes yet.
+fn offered(t: Tree, mut out: Set<u64>) -> () fails { Error } {
+    for i in 1..t.nodes.len() {
+        let named = if t.nodes[i].name == "new" && path_of(t, i).starts_with("ui.") { t.nodes[i].attrs.get_cloned("value") ?? "" } else { t.nodes[i].attrs.get_cloned("form-kind") ?? "" }
+        if named.is_empty() {
+            continue
+        }
+        let kinds: Option<Vec<str>> = try variants(t, named)
+        for kind in kinds ?? [] {
+            let _ = out.insert(kind_node(t, kind)?)
+        }
+    }
+}
+
 /// Every place whose value breaks its rule, inherited places too. Nodes that others are a kind of are
 /// left out with all that is in them, since what they lack is for those others to fill in.
 pub fn problems(t: Tree) -> Vec<Problem> fails { Error } {
@@ -252,6 +266,7 @@ pub fn problems(t: Tree) -> Vec<Problem> fails { Error } {
             let _ = bases.insert(base)
         }
     }
+    offered(t, mut bases)?
     let out: Vec<Problem> = []
     let above: Vec<u64> = []
     visit(t, bases, "", [0], true, mut above, mut out)?

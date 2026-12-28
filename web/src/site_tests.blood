@@ -423,3 +423,62 @@ test "pages described in the model are drawn, and used without paths" {
         }
     }
 }
+
+/// Teams of people from the same town, with tags from a shared list.
+fn with_teams() -> () needs { sql.Db } fails { sql.Error, xfg.Error } {
+    xfg.create()?
+    xfg.read_texts(["""
+kinds { team { tags { old { } } } plain { } }
+tags { old { } red { } blue { } }
+towns { x { ann { } bob { } } y { cid { } } }
+teams { x { one { isa = "kinds.team" members { A { value = "towns.x.ann" } } } two { isa = "kinds.plain" } } y { } }
+ui {
+  towns { of { value = "towns" } inside { people { of { value = "this" } } } }
+  all { of { value = "teams.x" } inside {
+    tags { title { value = "Tags" } of { value = "tags" } pick { value = "tags" } for { value = "kinds.team" } }
+    members { title { value = "Members" } of { value = "members" } pick_level { value = "ui.towns.inside.people" } for { value = "kinds.team" } }
+    notes { of { value = "notes" } new { value = "plain" } naming { value = "letter" } }
+  } }
+}
+"""])?
+}
+
+test "nodes and values are ticked in a list" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+        with_teams()?
+        let at = "/ui?view=ui.all&item=teams.x.one"
+        let page = get(at)
+        assert page.contains("value=\"old\" checked=\"\" disabled=\"\"> old</label><span>from its kind</span>")
+        assert page.contains("value=\"red\"> red</label>")
+        assert page.contains("value=\"towns.x.ann\" checked=\"\"> x / ann</label>") && page.contains("value=\"towns.y.cid\"> y / cid</label>")
+        assert !get("/ui?view=ui.all&item=teams.x.two").contains("checkbox")
+        // Tags are nodes with the same name.
+        let tags = [("view", "ui.all.inside.tags"), ("place", "teams.x.one"), ("at", at.clone()), ("had", ""), ("pick", "red"), ("pick", "blue")]
+        let shown = send("/preview/ui/pick", tags)
+        assert shown.contains("+ Tags: red") && shown.contains("+ Tags: blue")
+        assert shown.contains("name=\"pick\" value=\"red\"") && shown.contains("name=\"pick\" value=\"blue\"")
+        assert xfg.child_names(xfg.load()?, xfg.split_path("teams.x.one.tags")?) == ["old"]
+        assert send("/ui/pick", tags) == "303 $at"
+        assert xfg.child_names(xfg.load()?, xfg.split_path("teams.x.one.tags")?) == ["old", "red", "blue"]
+        assert send("/ui/pick", tags).contains("changed by someone else meanwhile")
+        // Members are values, and the name of one that is taken away is free again.
+        let who = [("view", "ui.all.inside.members"), ("place", "teams.x.one"), ("at", at.clone()), ("had", "towns.x.ann"), ("pick", "towns.y.cid"), ("pick", "towns.x.bob"), ("pick", "kinds.team")]
+        assert send("/ui/pick", who) == "303 $at"
+        assert value("teams.x.one.members.A")? == "towns.x.bob"
+        assert value("teams.x.one.members.B")? == "towns.y.cid"
+        assert xfg.child_names(xfg.load()?, xfg.split_path("teams.x.one.members")?).len() == 2
+        assert send("/undo", [("id", undo_id()?), ("at", at.clone())]).starts_with("303 ")
+        assert value("teams.x.one.members.A")? == "towns.x.ann"
+        // Only what the level has, where it has it.
+        assert send("/ui/pick", [("view", "ui.all.inside.tags"), ("place", "teams.x.two"), ("had", ""), ("pick", "red")]).starts_with("404 ")
+        assert send("/ui/pick", [("view", "ui.all.inside.notes"), ("place", "teams.x.two"), ("had", ""), ("pick", "red")]).starts_with("404 ")
+        assert send("/ui/new", [("view", "ui.all.inside.notes"), ("holder", "teams.x.two"), ("kind", "")]).contains("item=teams.x.two.notes.A")
+        // Only those in the same one of an outer level.
+        xfg.set(xfg.parse_ref("ui.all.of"), "towns")?
+        xfg.set(xfg.parse_ref("ui.towns.inside.people.inside.friends.of"), "friends")?
+        xfg.set(xfg.parse_ref("ui.towns.inside.people.inside.friends.pick_level"), "ui.towns.inside.people")?
+        xfg.set(xfg.parse_ref("ui.towns.inside.people.inside.friends.pick_within"), "ui.towns")?
+        let ann = get("/ui?view=ui.towns.inside.people&item=towns.x.ann")
+        assert ann.contains("> bob</label>") && !ann.contains("cid") && !ann.contains("> ann</label>")
+    }
+}

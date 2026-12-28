@@ -68,6 +68,18 @@ test "rules reach places that are only inherited" {
     }
 }
 
+test "a kind that is offered but not used yet has nothing to fix" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        set(parse_ref("k.a.size#form-required"), "yes")?
+        assert problems(load()?)?.len() == 1
+        set(parse_ref("ui.things.new"), "k.a")?
+        assert problems(load()?)?.is_empty()
+        set_isa("thing", "k.a")?
+        assert problems(load()?)?[0].path == "thing.size"
+    }
+}
+
 test "a value can have to be of a kind" {
     provide { std.sys.Clock.Live, sql.sqlite.Memory } {
         create()?

@@ -6,7 +6,13 @@ namespace xfg.web
 //   of             the place whose nodes it lists; `at` instead for a page about that one place
 //   new            the kind that something new gets, or its variants to choose from; `plain` for no kind
 //   new_from       instead of `new`: a node whose nodes are the kinds; `new_inside` is a path in those
-//   naming         letters: named after its kind with A, B and so on; kind: as its kind; otherwise asked
+//   naming         letters: named after its kind with A, B and so on; letter: only that letter; kind: as
+//                  its kind; otherwise asked
+//   pick           instead of `new`: a node whose nodes can be ticked; each ticked one is a node in `of`
+//                  with the same name
+//   pick_level     or a level whose nodes can be ticked; each is then a value, with a letter as its name.
+//                  `pick_within` is an outer level: only those in the same one of that are offered
+//   for            within others: only for those of these kinds, separated by commas
 //   name_help      what to write as the name
 //   heading        the value to call each one by, instead of its name
 //   show           values to show in the list, separated by commas
@@ -34,6 +40,9 @@ struct Level {
     skip: Vec<str>
     fields: Vec<str>
     order: bool
+    pick: str
+    pick_level: str
+    pick_within: str
 }
 
 /// A kind to choose for something new, and what to call it.
@@ -147,6 +156,9 @@ fn level_at(t: xfg.Tree, view: str) -> Level fails { xfg.Error } {
         skip: ui_list(t, view, "skip")?
         fields: ui_list(t, view, "fields")?
         order: ui_text(t, view, "order")? == "yes"
+        pick: ui_text(t, view, "pick")?
+        pick_level: ui_text(t, view, "pick_level")?
+        pick_within: ui_text(t, view, "pick_within")?
     }
 }
 
@@ -184,10 +196,228 @@ fn check_item(t: xfg.Tree, l: Level, item: str) -> () fails { xfg.Error } {
     if !fits {
         fail xfg.error(.NotFound, "'$item' in ${l.title}")
     }
+    check_holder(t, l, holder)?
+}
+
+/// Fails unless the level is one that `holder` has, and `holder` is one of the outer level.
+fn check_holder(t: xfg.Tree, l: Level, holder: str) -> () fails { xfg.Error } {
     let up = outer(l.view)
-    if !up.is_empty() {
-        check_item(t, level_at(t, up)?, holder)?
+    if up.is_empty() {
+        return
     }
+    if !has_level(t, l.view, holder)? {
+        fail xfg.error(.NotFound, "${l.title} in '$holder'")
+    }
+    check_item(t, level_at(t, up)?, holder)?
+}
+
+/// Whether a level within others is for this one of them.
+fn has_level(t: xfg.Tree, view: str, holder: str) -> bool fails { xfg.Error } {
+    let kinds = ui_list(t, view, "for")?
+    if kinds.is_empty() {
+        return true
+    }
+    for id in xfg.sources(t, xfg.split_path(holder)?) {
+        if kinds.contains(xfg.path_of(t, id)) {
+            return true
+        }
+    }
+    false
+}
+
+/// Every node of a level, in all of the outer ones.
+fn items_of(t: xfg.Tree, l: Level) -> Vec<str> fails { xfg.Error } {
+    let up = outer(l.view)
+    let holders: Vec<str> = if up.is_empty() { [""] } else { items_of(t, level_at(t, up)?)? }
+    let out: Vec<str> = []
+    for h in holders {
+        let place = place_in(l, h)
+        if !up.is_empty() && !has_level(t, l.view, h)? {
+            continue
+        }
+        if l.one {
+            out.push(place)
+            continue
+        }
+        for name in xfg.child_names(t, xfg.split_path(place)?) {
+            if !l.skip.contains(name) {
+                out.push(join(place, name))
+            }
+        }
+    }
+    out
+}
+
+/// The node of the level `want` that `item` is in, or is; nothing if that isn't an outer level of its.
+fn item_at(t: xfg.Tree, view: str, item: str, want: str) -> str fails { xfg.Error } {
+    let at = view.clone()
+    let node = item.clone()
+    while at != want {
+        if outer(at).is_empty() {
+            return ""
+        }
+        node = holder_of(level_at(t, at)?, node)
+        at = outer(at)
+    }
+    node
+}
+
+/// Something that can be ticked.
+struct Pick {
+    /// The name or path that is stored.
+    what: str
+    name: str
+    /// The node that says it is ticked, or empty.
+    node: str
+    /// That node is inherited, so it can't be taken away here.
+    fixed: bool
+}
+
+fn picks_of(t: xfg.Tree, l: Level, holder: str) -> Vec<Pick> fails { xfg.Error } {
+    let place = place_in(l, holder)
+    let out: Vec<Pick> = []
+    if !l.pick.is_empty() {
+        for name in xfg.child_names(t, xfg.split_path(l.pick)?) {
+            if !l.skip.contains(name) {
+                let node = join(place, name)
+                let there = !xfg.sources(t, xfg.split_path(node)?).is_empty()
+                out.push(Pick { what: name.clone(), name: name.clone(), node: if there { node.clone() } else { "" }, fixed: there && node_at(t, node)?.is_none() })
+            }
+        }
+        return out
+    }
+    let ticked = Map.new<str, str>()
+    for name in xfg.child_names(t, xfg.split_path(place)?) {
+        let node = join(place, name)
+        let value: Option<str> = try xfg.value_of(t, xfg.Ref { path: node.clone(), attr: "value" })
+        if value is .Some(v) {
+            if !l.skip.contains(name) {
+                ticked.insert(v.clone(), node.clone())
+            }
+        }
+    }
+    let from = level_at(t, l.pick_level)?
+    let up = outer(l.view)
+    let shared = if l.pick_within.is_empty() { "" } else { item_at(t, up, holder, l.pick_within)? }
+    for item in items_of(t, from)? {
+        if !shared.is_empty() && item_at(t, from.view, item, l.pick_within)? != shared {
+            continue
+        }
+        // Not what it is part of itself.
+        if within(holder, item) {
+            continue
+        }
+        let node = ticked.get_cloned(item) ?? ""
+        out.push(Pick { what: item.clone(), name: pick_name(t, from, item, l.pick_within)?, node: node.clone(), fixed: !node.is_empty() && node_at(t, node)?.is_none() })
+    }
+    out
+}
+
+/// What to call one from another level: with the outer ones it is in, up to the shared one.
+fn pick_name(t: xfg.Tree, from: Level, item: str, shared: str) -> str fails { xfg.Error } {
+    let name = called(t, from, item)
+    let up = outer(from.view)
+    if up.is_empty() || up == shared {
+        return name
+    }
+    let level = level_at(t, up)?
+    "${pick_name(t, level, holder_of(from, item), shared)?} / $name"
+}
+
+fn pick_form(mut b: html.Buffer, t: xfg.Tree, l: Level, holder: str) -> () fails { xfg.Error } {
+    let list = picks_of(t, l, holder)?
+    if list.is_empty() {
+        b.element("p", [("class", "lead")], "There is nothing to choose from yet.")
+        return
+    }
+    b.open("form", [("method", "post"), ("action", "/ui/pick"), ("class", "picks")])
+    hidden(mut b, "view", l.view)
+    hidden(mut b, "place", holder)
+    hidden(mut b, "at", if holder.is_empty() { ui_link(l.view, "") } else { ui_link(outer(l.view), holder) })
+    hidden(mut b, "had", ticked_in(list))
+    b.open("ul", [])
+    for p in list {
+        b.open("li", [])
+        b.open("label", [])
+        let attrs: Vec<(str, str)> = [("type", "checkbox"), ("name", "pick"), ("value", p.what.clone())]
+        if !p.node.is_empty() {
+            attrs.push(("checked", ""))
+        }
+        if p.fixed {
+            attrs.push(("disabled", ""))
+        }
+        b.void_element("input", attrs)
+        b.text(" ${p.name}")
+        b.close("label")
+        if p.fixed {
+            b.element("span", [], "from its kind")
+        }
+        b.close("li")
+    }
+    b.close("ul")
+    b.element("button", [], "Save")
+    b.element("button", [("formaction", "/preview/ui/pick")], "Preview")
+    b.close("form")
+}
+
+/// What is ticked here, to tell whether that changed after the page was shown.
+fn ticked_in(list: Vec<Pick>) -> str {
+    std.text.join([p.what.clone() for p in list if !p.node.is_empty() && !p.fixed], ",")
+}
+
+/// The boxes in a sent form that differ from what is stored.
+fn ticks_in(t: xfg.Tree, l: Level, form: Vec<(str, str)>) -> Vec<Pick> fails { xfg.Error } {
+    let holder = text_in(form, "place")
+    if l.pick.is_empty() && l.pick_level.is_empty() {
+        fail xfg.error(.NotFound, "something to tick in ${l.title}")
+    }
+    check_holder(t, l, holder)?
+    let list = picks_of(t, l, holder)?
+    if ticked_in(list) != text_in(form, "had") {
+        fail xfg.error(.Refused, "${l.title} was changed by someone else meanwhile")
+    }
+    let sent = Set.new<str>()
+    for pair in form {
+        if pair.0 == "pick" {
+            let _ = sent.insert(pair.1.clone())
+        }
+    }
+    [p.clone() for p in list if !p.fixed && sent.contains(p.what) != !p.node.is_empty()]
+}
+
+fn save_picks(t: xfg.Tree, form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error } {
+    let l = level_at(t, text_in(form, "view"))?
+    let changed = ticks_in(t, l, form)?
+    if changed.is_empty() {
+        return
+    }
+    let place = place_in(l, text_in(form, "place"))
+    let told = std.text.join(["${if p.node.is_empty() { "+" } else { "-" }}${p.name}" for p in changed], " ")
+    xfg.open_change("web: pick $place $told")?
+    for p in changed {
+        if !p.node.is_empty() {
+            xfg.remove(p.node)?
+        }
+    }
+    let names = xfg.child_names(xfg.load()?, xfg.split_path(place)?)
+    for p in changed {
+        if !p.node.is_empty() {
+            continue
+        }
+        if !l.pick.is_empty() {
+            let _ = xfg.ensure_path(join(place, p.what))?
+        } else {
+            let name = free_letter(names, "")?
+            xfg.set(xfg.Ref { path: join(place, name), attr: "value" }, p.what)?
+            names.push(name)
+        }
+    }
+    let _ = xfg.close_change()?
+}
+
+fn told_picks(t: xfg.Tree, form: Vec<(str, str)>) -> Vec<Line> fails { xfg.Error } {
+    let l = level_at(t, text_in(form, "view"))?
+    [Line { mark: if p.node.is_empty() { "+" } else { "-" }, text: "${l.title}: ${p.name}" } for p in ticks_in(t, l, form)?]
 }
 
 fn called(t: xfg.Tree, l: Level, item: str) -> str {
@@ -283,6 +513,10 @@ fn level_list(mut b: html.Buffer, t: xfg.Tree, l: Level, holder: str, wrong: Vec
     if !l.help.is_empty() {
         b.element("p", [("class", "lead")], l.help)
     }
+    if !l.pick.is_empty() || !l.pick_level.is_empty() {
+        pick_form(mut b, t, l, holder)?
+        return
+    }
     let place = place_in(l, holder)
     let names = [n.clone() for n in xfg.child_names(t, xfg.split_path(place)?) if !l.skip.contains(n)]
     if names.is_empty() {
@@ -309,7 +543,7 @@ fn level_list(mut b: html.Buffer, t: xfg.Tree, l: Level, holder: str, wrong: Vec
             }
         })
     }
-    if l.naming != "letters" && l.naming != "kind" {
+    if l.naming != "letters" && l.naming != "letter" && l.naming != "kind" {
         let hint = if l.name_help.is_empty() { "name" } else { "name, ${l.name_help}" }
         b.void_element("input", [("name", "name"), ("placeholder", hint), ("aria-label", "Name of the new one in ${l.title}"), ("required", ""), ("autocomplete", "off"), ("spellcheck", "false")])
     }
@@ -492,6 +726,9 @@ fn item_page(t: xfg.Tree, f: Frame, view: str, item: str) -> html.Html fails { x
         b.close("form")
     }
     for inner in levels_in(t, join(view, "inside"))? {
+        if !has_level(t, inner, item)? {
+            continue
+        }
         let deeper = level_at(t, inner)?
         if deeper.one {
             b.open("h2", [])
@@ -649,10 +886,7 @@ fn told_edits(t: xfg.Tree, form: Vec<(str, str)>) -> Vec<Line> fails { xfg.Error
 fn add_item(t: xfg.Tree, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error } {
     let l = level_at(t, text_in(form, "view"))?
     let holder = text_in(form, "holder")
-    let up = outer(l.view)
-    if !up.is_empty() {
-        check_item(t, level_at(t, up)?, holder)?
-    }
+    check_holder(t, l, holder)?
     let place = place_in(l, holder)
     let kind = text_in(form, "kind")
     let chosen: Option<New> = .None
@@ -664,7 +898,8 @@ fn add_item(t: xfg.Tree, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.C
     let .Some(what) = chosen else {
         fail xfg.error(.Refused, "'$kind' can't be added to ${l.title}")
     }
-    let name = if l.naming == "letters" { next_letter(t, place, what.name)? } else if l.naming == "kind" { what.name.clone() } else { text_in(form, "name").trim().clone() }
+    let taken = xfg.child_names(t, xfg.split_path(place)?)
+    let name = if l.naming == "letters" { free_letter(taken, what.name)? } else if l.naming == "letter" { free_letter(taken, "")? } else if l.naming == "kind" { what.name.clone() } else { text_in(form, "name").trim().clone() }
     xfg.check_name(name)?
     let path = join(place, name)
     if l.skip.contains(name) || !xfg.sources(t, xfg.split_path(path)?).is_empty() {
@@ -679,15 +914,16 @@ fn add_item(t: xfg.Tree, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.C
     ui_link(l.view, path)
 }
 
-/// The kind's name and the first letter that is free.
-fn next_letter(t: xfg.Tree, place: str, name: str) -> str fails { xfg.Error } {
-    let taken = xfg.child_names(t, xfg.split_path(place)?)
-    for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ".chars() {
-        let next = name.clone()
-        std.text.push_char(mut next, c)
+/// `name` and the first of A to Z, then AA to ZZ, that isn't taken.
+fn free_letter(taken: Vec<str>, name: str) -> str fails { xfg.Error } {
+    let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    for i in 0..27 * 26 {
+        let first = if i < 26 { "" } else { letters[i / 26 - 1..i / 26].clone() }
+        let last = letters[i % 26..i % 26 + 1].clone()
+        let next = "$name$first$last"
         if !taken.contains(next) {
             return next
         }
     }
-    fail xfg.error(.Refused, "all names from ${name}A to ${name}Z are taken")
+    fail xfg.error(.Refused, "all names from ${name}A to ${name}ZZ are taken")
 }

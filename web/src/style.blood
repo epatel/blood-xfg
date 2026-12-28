@@ -82,6 +82,11 @@ td:first-child { font-weight: 600; }
 .sheet .fixed { padding: 6px 0; font: inherit; color: var(--soft); }
 .sheet ~ .add, .scroll + .add, .lead + .add { max-width: 560px; margin-top: 14px; }
 .sheet ~ .add label { padding-top: 5px; }
+.picks ul { columns: 220px; column-gap: 24px; margin: 10px 0 12px; }
+.picks li { padding: 3px 0; break-inside: avoid; }
+.picks span { margin-left: 8px; color: var(--soft); font-size: 13px; }
+.picks [type=checkbox] { width: auto; accent-color: var(--accent); }
+.picks button { margin-right: 8px; }
 .actions { display: flex; gap: 8px; margin: 12px 0 0 12px; }
 .foot { display: flex; gap: 16px; align-items: center; margin-top: 36px; padding-top: 14px; border-top: 1px solid var(--line); }
 .foot form { margin: 0; }

@@ -165,6 +165,7 @@ fn plan_of(t: xfg.Tree, lib: Vec<xfg.Template>, id: u32, form: Vec<(str, str)>) 
             Plan { path: place, lines: told_renaming(r, value.trim()), action: "/rename", button: "Rename", look: r.look.clone() }
         }
         30 => Plan { path: place, lines: told_edits(t, form)?, action: "/ui/save", button: "Save" }
+        33 => Plan { path: place, lines: told_picks(t, form)?, action: "/ui/pick", button: "Save" }
         22 => Plan { path: place, lines: compare("$place\n${xfg.show_tree(t, place)?}", ""), action: "/remove", button: "Delete" }
         _ => Plan { path: xfg.parse_ref(place).path, lines: compare("$was\n", "$value\n"), action: "/set", button: "Save" }
     }
@@ -372,6 +373,7 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock } 
             let _ = xfg.close_change()?
         }
         30 => save_item(xfg.load()?, form)?
+        33 => save_picks(xfg.load()?, form)?
         31 => {
             return add_item(xfg.load()?, form)?
         }
@@ -466,6 +468,8 @@ fn answer(req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock } {
             preview(26, form)?
         } else if req.route_id() == 32 {
             preview(30, form)?
+        } else if req.route_id() == 34 {
+            preview(33, form)?
         } else if req.route_id() == 21 {
             sql.tx { mut tx => provide { sql.InTx(tx.id()) } { preview_template(form)? } }?
         } else if post {
@@ -522,6 +526,8 @@ pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock } {
         b.add(.Post, "/ui/save", 30)?
         b.add(.Post, "/ui/new", 31)?
         b.add(.Post, "/preview/ui/save", 32)?
+        b.add(.Post, "/ui/pick", 33)?
+        b.add(.Post, "/preview/ui/pick", 34)?
         b.add(.Post, "/undo", 13)?
         b.add(.Post, "/redo", 14)?
     }
