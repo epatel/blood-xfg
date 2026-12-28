@@ -1,7 +1,8 @@
 namespace xfg.web
 
 /// Refreshes what a template's change does while it is being written, and remembers which folders are
-/// open. The pages work without it, the first with the Preview button.
+/// open. It also gives a file colours, if highlight.js knows what its name ends with. The pages work
+/// without it, the first with the Preview button.
 const LIVE: str = """
 const form = document.querySelector('form.template');
 let timer, latest = 0;
@@ -25,6 +26,11 @@ const refresh = async () => {
   }
 };
 form?.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(refresh, 300); });
+const code = document.querySelector('pre[data-file]');
+if (code && window.hljs) {
+  const language = code.dataset.file.split(/[./]/).pop().toLowerCase();
+  if (hljs.getLanguage(language)) code.innerHTML = hljs.highlight(code.textContent, { language, ignoreIllegals: true }).value;
+}
 for (const folder of document.querySelectorAll('details[data-folder]')) {
   const key = 'folder ' + folder.dataset.folder;
   const was = sessionStorage.getItem(key);

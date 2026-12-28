@@ -74,6 +74,18 @@ ul { list-style: none; margin: 0; padding: 0; }
 .add select { flex: 0 1 180px; width: auto; }
 .add input { flex: 1 1 180px; width: auto; }
 pre { overflow-x: auto; padding: 12px; background: var(--raised); border: 1px solid var(--line); border-radius: 5px; }
+:root {
+  --keyword: light-dark(#8a2f7b, #e29ad5);
+  --string: light-dark(#8a4b08, #e3b067);
+  --type: light-dark(#0b6b5c, #5fcab5);
+  --number: light-dark(#2456a6, #8fb6f2);
+}
+.hljs-comment, .hljs-quote, .hljs-meta { color: var(--soft); }
+.hljs-keyword, .hljs-literal, .hljs-selector-tag, .hljs-section, .hljs-tag { color: var(--keyword); }
+.hljs-string, .hljs-regexp, .hljs-symbol { color: var(--string); }
+.hljs-title, .hljs-type, .hljs-built_in, .hljs-name { color: var(--type); }
+.hljs-number, .hljs-attr, .hljs-attribute, .hljs-property, .hljs-variable, .hljs-template-variable { color: var(--number); }
+.hljs-subst { color: var(--ink); }
 .lead { max-width: 70ch; margin: 8px 0 0; color: var(--soft); }
 .notice { margin-bottom: 20px; padding: 10px 14px; background: var(--raised); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 5px; overflow-wrap: anywhere; }
 .notice li { font: 13.5px/1.5 var(--mono); }

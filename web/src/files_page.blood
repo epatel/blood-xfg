@@ -140,7 +140,7 @@ fn file_page(f: Frame, file: xfg.OutFile) -> html.Html fails { xfg.Error } {
     b.open("p", [("class", "kind")])
     sources_of(mut b, file.from)
     b.close("p")
-    b.element("pre", [], "\n${file.text}")
+    b.element("pre", [("class", "code"), ("data-file", file.path.clone())], "\n${file.text}")
     end(move b)?
 }
 

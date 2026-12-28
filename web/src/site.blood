@@ -187,7 +187,9 @@ fn show(id: u32, query: Vec<(str, str)>) -> http.Response needs { sql.Db } fails
             let made = make(xfg.load()?, xfg.templates()?)
             for f in made.files {
                 if f.path == name {
-                    return http.Response.html(200, file_page(frame(name, "", "/files")?, f)?)
+                    let page = frame(name, "", "/files")?
+                    page.code = true
+                    return http.Response.html(200, file_page(page, f)?)
                 }
             }
             fail xfg.error(.NotFound, if made.wrong.is_empty() { "file '$name'" } else { "file '$name'; the files can't be made: ${made.wrong}" })
@@ -473,6 +475,7 @@ pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock } {
         b.add(.Get, "/file", 7)?
         b.add(.Get, "/template", 8)?
         b.add(.Get, "/live.js", 9)?
+        b.add(.Get, "/highlight.js", 28)?
         b.add(.Post, "/template", 16)?
         b.add(.Post, "/template/remove", 17)?
         b.add(.Post, "/preview/set", 20)?
@@ -501,6 +504,9 @@ pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock } {
         }
         if req.route_id() == 9 {
             return http.Response.text(200, LIVE.clone()).with_content_type("text/javascript; charset=utf-8")
+        }
+        if req.route_id() == 28 {
+            return http.Response.text(200, HIGHLIGHT.clone()).with_content_type("text/javascript; charset=utf-8")
         }
         // Not `no-referrer`: with that, browsers hide the Origin that is checked above.
         answer(req).with_header("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'").with_header("Referrer-Policy", "same-origin").with_header("X-Content-Type-Options", "nosniff").with_header("Cache-Control", "no-store")

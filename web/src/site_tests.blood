@@ -332,7 +332,10 @@ test "files and templates are listed in folders" {
         assert page.contains(">w.dart</a>") && page.contains(">b.dart</a>") && page.contains(">lib-2</a>")
         assert page.contains("<details data-folder=\"templates:screens/\"><summary>screens/<span>2</span></summary>")
         assert page.contains("href=\"/template?name=screens%2Flist\">list</a><span>only included by others</span>")
-        assert get("/file?name=lib%2Fa%2Fx.dart").contains("hi")
+        let file = get("/file?name=lib%2Fa%2Fx.dart")
+        assert file.contains("<pre class=\"code\" data-file=\"lib/a/x.dart\">\nhi\n</pre>")
+        assert file.contains("src=\"/highlight.js\"") && !page.contains("/highlight.js")
+        assert get("/highlight.js").contains("registerLanguage(\"dart\"")
         assert get("/template?name=screens%2Flist").starts_with("200 ")
         assert send("/template", [("name", "screens"), ("known", ""), ("value", "x\n")]).contains("because &#39;screens/")
     }

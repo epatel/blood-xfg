@@ -10,6 +10,8 @@ struct Frame {
     at: str
     /// Uses the full width and the script of the template editor.
     editor: bool = false
+    /// Shows a file, which is given colours.
+    code: bool = false
     /// The change that was just undone or redone, and how things are after it.
     did: Option<xfg.Change> = .None
     outcome: Vec<str> = []
@@ -77,6 +79,9 @@ fn begin(mut b: html.Buffer, f: Frame) -> () {
     b.void_element("meta", [("name", "viewport"), ("content", "width=device-width, initial-scale=1")])
     b.element("title", [], "${f.title} · xfg")
     b.void_element("link", [("rel", "stylesheet"), ("href", "/style.css")])
+    if f.code {
+        b.script_src(html.Url.raw_trusted("/highlight.js"), html.Attrs.new().flag("defer"))
+    }
     if f.editor || f.at == "/files" {
         b.script_src(html.Url.raw_trusted("/live.js"), html.Attrs.new().flag("defer"))
     }

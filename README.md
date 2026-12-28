@@ -88,6 +88,9 @@ and what the files become is shown while you type. "Preview" next to a value doe
 makes the change, generates everything, shows the lines that differ, and takes the change back. Nothing is
 saved until "Save", and the browser never writes the files themselves; that is for `xfg gen`.
 
+A file is shown in colours when its name ends with something [highlight.js](https://highlightjs.org) knows.
+That script is part of `xfg-web`; `sh web/highlight.sh VERSION` fetches another version of it.
+
 "Change this node" on a node's page renames it, sets its kind, moves it among the nodes beside it, or
 deletes it with all that is in it. Renaming and deleting always show first what follows and which files change.
 
