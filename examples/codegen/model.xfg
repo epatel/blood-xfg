@@ -59,7 +59,7 @@ fleet {
 
 # How to build it.
 builds {
-  release { cc { value = "cc" } flags { value = "-std=c99 -Wall -Wextra -Werror -O2" } }
-  debug { isa = "builds.release" flags { value = "$(builds.release.flags) -O0 -g" } }
+  release { cc { value = "cc" } flags { value = ["-std=c99", "-Wall", "-Wextra", "-Werror", "-O2"] } }
+  debug { isa = "builds.release" flags { value = ["$(builds.release.flags)", "-O0", "-g"] } }
 }
 build { isa = "builds.release" banner { value = "Let's build: \"$HOME\" stays as it is" } }

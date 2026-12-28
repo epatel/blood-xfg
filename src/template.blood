@@ -239,6 +239,46 @@ fn place_key(t: Tree, p: Place, name: str) -> str fails { Error } {
     set_key(path, r.attr)
 }
 
+/// A list that a block goes through. Its items are inside `path`, as the children of a node are.
+struct Listed {
+    path: Vec<str>
+    items: Vec<Value>
+}
+
+/// The list in a variable, a value or an attribute, or nothing when `text` isn't one.
+fn list_at(t: Tree, r: Render, p: Place, text: str) -> Option<Listed> fails { Error } {
+    if r.vars.get_view(text) is .Some(v) {
+        if v.kind == .List {
+            let path = p.scope.clone()
+            path.push(text.clone())
+            return .Some(Listed { path, items: items_of(Value { text: v.text.clone(), kind: .List })? })
+        }
+    }
+    let ref = parse_ref(text)
+    let place = resolve(t, p.scope, ref.path)?
+    let .Some(path) = place else {
+        return .None
+    }
+    if path.is_empty() {
+        return .None
+    }
+    let name = "${std.text.join(path, ".")}#${ref.attr}"
+    let sure = if lookup(t, path, ref.attr) is .Some(f) { f.kind == .List } else { false }
+    let read: Option<Value> = try refer(t, r.vars, [], name, 0)
+    if read is .Some(v) {
+        if v.kind == .List {
+            return .Some(Listed { path, items: items_of(Value { text: v.text.clone(), kind: .List })? })
+        }
+    } else if sure {
+        // Says what is wrong with it.
+        let _ = refer(t, r.vars, [], name, 0)?
+    }
+    if text.contains("#") {
+        fail error(.Refused, "'$text' is not a list")
+    }
+    .None
+}
+
 /// Handles the line at `i` and returns the next line to do.
 fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i: u64, to: u64) -> u64 fails { Error } {
     watch_line(t, r.vars, p.scope, p.name, lines[i], i, mut r.watch)
@@ -297,6 +337,21 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
         }
     } else {
         let text = expand(t, r.vars, p.scope, tag.arg)?
+        if closer == "endblock" {
+            let held = list_at(t, r, p, text)?
+            if held is .Some(list) {
+                for n in 0..list.items.len() {
+                    // No node can have a name like this, so it hides none.
+                    let scope = list.path.clone()
+                    scope.push("(${n + 1})")
+                    let key = set_key(scope, "value")
+                    r.vars.insert(key.clone(), list.items[n].clone())
+                    run(t, lib, mut r, Place { name: p.name.clone(), scope, last: n + 1 == list.items.len() }, lines, i + 1, end)?
+                    let _ = r.vars.shift_remove(key)
+                }
+                return end + 1
+            }
+        }
         let base = resolve(t, p.scope, text)?
         let .Some(path) = base else {
             fail error(.NotFound, text)

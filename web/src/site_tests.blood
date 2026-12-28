@@ -611,3 +611,21 @@ test "a number stays one in the browser, and true or false can be chosen" {
         assert text.contains("value = false\n")
     }
 }
+
+test "a list is written with an item on each line" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+        sample()?
+        assert send("/add", [("at", "site"), ("name", "hosts"), ("value", ""), ("type", "list")]).starts_with("303 ")
+        assert get("/node?path=site").contains(">\n[]</textarea>")
+        assert send("/set", [("place", "site.hosts"), ("was", "[]"), ("from", "site.hosts"), ("at", "site"), ("value", "a <b>\r\n80\r\n\"80\"")]).starts_with("303 ")
+        assert xfg.to_text(xfg.load()?).contains("value = [\"a <b>\", 80, \"80\"]\n")
+        let page = get("/node?path=site")
+        assert page.contains(">\na &lt;b&gt;\n80\n\"80\"</textarea>") || page.contains(">\na &lt;b&gt;\n80\n&quot;80&quot;</textarea>")
+        let was = "a <b>\r\n80\r\n\"80\""
+        assert send("/set", [("place", "site.hosts"), ("was", was.clone()), ("from", "site.hosts"), ("at", "site"), ("value", "[\"a\"")]).contains("a list never ends")
+        assert send("/set", [("place", "site.hosts"), ("was", was), ("from", "site.hosts"), ("at", "site"), ("value", "$$(site.shop.port)")]).starts_with("303 ")
+        assert xfg.to_text(xfg.load()?).contains("value = [\"$$(site.shop.port)\"]\n")
+        assert send("/set", [("place", "site.hosts"), ("was", "$$(site.shop.port)"), ("from", "site.hosts"), ("at", "site"), ("value", "")]).starts_with("303 ")
+        assert xfg.to_text(xfg.load()?).contains("value = []\n")
+    }
+}

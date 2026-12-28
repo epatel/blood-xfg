@@ -31,7 +31,7 @@ test "numbers and true or false are read and written without quotes" {
         assert to_text(load()?) == text
         assert explain(load()?, "e")? == "e#value = false\n  from e = false  (bool)\n"
         for bad in ["x = 007", "x = 1.", "x = .5", "x = -", "x = 1e3", "x = True", "x = yes", "x =", "x = }", "x = 0x10"] {
-            assert read_error(bad).contains("expected a value in quotes, a number, true or false for 'x'")
+            assert read_error(bad).contains("expected a value in quotes, a number, true, false or a list for 'x'")
         }
         // No blanks are needed after one.
         read_texts(["f{value=80}g{value=true#note\n}"])?

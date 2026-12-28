@@ -21,7 +21,7 @@ blood build xfg.main -o xfg
 `xfg --help` lists the rest: `unset`, `tree`, `rm`, `rename`, `move`, `template`, `undo`, `redo`, `log`,
 `gen`, `export`, `import`.
 
-## Text, numbers, true and false
+## Text, numbers, true and false, lists
 
 A value in quotes is text. Without quotes it is a number, or `true` or `false`:
 
@@ -35,8 +35,30 @@ That shows when a value is written for a language: `$(json:port)` gives `8080`, 
 `$(port)` is the same for both. A value that is one reference and nothing else is what it refers to; with
 anything around it, it is text. A number is kept as it was written, such as `-5` or `0.50`; one like `007` needs quotes.
 
+A list has any number of those in it:
+
+```
+hosts { value = ["a.example.org", "$(backup.host)", 8080] }
+more  { value = ["$(hosts)", "z.example.org"] }
+```
+
+An item that is a reference to another list stands for all that is in it, so `more` has four. Each language gets a
+list as it writes one:
+
+| Reference | Gives |
+|---|---|
+| `$(json:l)`, `$(dart:l)`, `$(blood:l)` | `["a", 80]` |
+| `$(c:l)` | `{"a", 80}` |
+| `$(sh:l)` | `'a' 80`, words for a command or a `for` |
+| `$(sql:l)` | `'a', 80`, to put in `IN (..)` |
+| `$(l)`, `$(xml:l)` | `a,80` |
+
+`%block:hosts%` repeats for each item, with `$(this)` as the item and `^` as what has the list, and `$(hosts#num)`
+is how many there are. A list can't have a list in it.
+
 `xfg set port 8081` keeps what `port` is, or follows its `form-type`, and is text for a new value. Say it with
-`--type text`, `number` or `bool`: `xfg set port 8080 --type number`.
+`--type text`, `number`, `bool` or `list`: `xfg set port 8080 --type number`, or
+`xfg set hosts '["a", "b"]' --type list`. A list can also be given with an item on each line.
 
 ## References
 
@@ -73,7 +95,7 @@ A tag has a line to itself.
 | Tag | Does |
 |---|---|
 | `%file:NAME%` … `%endfile%` | Writes a file; `%file+:` appends |
-| `%block:PATH%` … `%endblock%` | Repeats for each child, inherited ones too, with `this` set to it |
+| `%block:PATH%` … `%endblock%` | Repeats for each child, inherited ones too, or each item of a list, with `this` set to it |
 | `%include:TEMPLATE%` | Runs another template here |
 | `%local:PATH%` … `%endlocal%` | Sets `this` to another node |
 | `%set:NAME=VALUE%` | Sets a variable, read as `$(NAME)` |
@@ -149,7 +171,7 @@ rule on a kind covers every node of that kind:
 | `form-help` | what the value is for |
 | `form-type` | `int`, `node` (the path of a node), `lines` (text of several lines) or `color` (`#2f5d8c` or `0xFF2F5D8C`, with a picker beside it) |
 | `form-min`, `form-max` | limits for an `int` |
-| `form-choices` | what it can be, separated by commas or lines; `$(databases#subitems)` offers the names below a node |
+| `form-choices` | what it can be, as a list, or separated by commas or lines; `$(databases#subitems)` offers the names below a node |
 | `form-kind` | the path of a kind: it has to name a node of that kind, and forms offer those there are |
 | `form-label` | what to call it, instead of its name |
 | `form-required` | `yes` or `true`: it has to be set |
@@ -161,7 +183,8 @@ xfg set 'kinds.web.port#form-required' yes
 xfg check                                    # lists what breaks its rules, and fails if anything does
 ```
 
-A value that is a number has to stay one, and `true` or `false` is a choice of the two, without a rule.
+A value that is a number has to stay one, and `true` or `false` is a choice of the two, without a rule. In a list each item
+has to follow the rule, and a form has an item on each line.
 
 The browser makes a fitting field of it, refuses a value that breaks its rule, and lists what is left under
 "To fix". `xfg set` and `xfg gen` don't refuse what breaks a rule; run `xfg check` first to have a script stop. What a
@@ -178,7 +201,8 @@ An export has no history.
 ## Upgrades
 
 A database made by any earlier xfg is upgraded when a newer one first opens it: completely, or not at all.
-An older xfg refuses it from then on; to go back, `export` with the new one and `import` with the old, which needs all values in quotes before version 3. The
+An older xfg refuses it from then on; to go back, `export` with the new one and `import` with the old, which can't read what it
+doesn't know: numbers, `true` and `false` without quotes came with version 3, and lists with 4. The
 steps are in `src/migrate.blood`, which says how to add one. New databases go through the same steps, and
 the tests start from every version there has been.
 

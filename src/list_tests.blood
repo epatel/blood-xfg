@@ -1,0 +1,104 @@
+namespace xfg
+
+fn model(text: str) -> () needs { sql.Db } fails { sql.Error, Error } {
+    create()?
+    read_texts([text.clone()])?
+}
+
+fn shows(t: Tree, text: str) -> str fails { Error } {
+    expand(t, Map.new<str, Value>(), [], text)?
+}
+
+fn makes(t: Tree, body: str) -> str {
+    try {
+        generate(t, [Template { name: "t", body: "%file:f%\n$body%endfile%\n", entry: true }])?[0].text.clone()
+    } catch {
+        e => describe(e)
+    }
+}
+
+test "lists are read, written and shown" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["a = [ \"x, y\" , 80,true, # yes\n  \"\\\"]\\\\\", ]b=[]c { value = [-1] }"])?
+        assert to_text(load()?) == "a = [\"x, y\", 80, true, \"\\\"]\\\\\"]\nb = []\nc {\n  value = [-1]\n}\n"
+        for bad in ["[", "[1", "[1 2]", "[a]", "[[1]]", "[,]", "[\"a]", "[007]"] {
+            assert read_error("x = $bad").starts_with("syntax error: line 1: ")
+        }
+    }
+}
+
+test "a list in a form has an item on each line" {
+    let odd = value_as("[\"a b\", \"80\", 80, \"true\", false, \"\", \" x\", \"two\\\\\nlines\", \"[a]\", \"\\\"q\", \"#f\", \"å,b\"]", .List)?
+    let text = shown(odd)
+    assert text.starts_with("a b\n\"80\"\n80\n\"true\"\nfalse\n\"\"\n\" x\"\n\"two\\\\\nlines\"\n\"[a]\"\n")
+    assert text.ends_with("\n#f\nå,b")
+    assert value_as(text, .List)?.text == odd.text
+    assert value_as(text.replace("\n", "\r\n").replace("two\\\\\r", "two\\\\"), .List)?.text == odd.text
+    assert shown(value_as("", .List)?) == "[]"
+    assert value_as("\n one \n\n", .List)?.text == "[\"one\"]"
+}
+
+test "a language gets a list as it writes one" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        model("l { value = [\"it's\", 2, true] } none { value = [] } same { value = \"$$(l)\" } more { value = [\"$$(l)\", \"$$(none)\", \"n$$(n)\", \"$$(n)\"] } n { value = 3 }")?
+        let t = load()?
+        let wants = [("json", "[\"it's\", 2, true]"), ("dart", "[\"it's\", 2, true]"), ("blood", "[\"it's\", 2, true]"), ("c", "{\"it's\", 2, true}"), ("sh", "'it'\\''s' 2 true"), ("sql", "'it''s', 2, true"), ("xml", "it&#39;s,2,true")]
+        for w in wants {
+            assert shows(t, "$$(${w.0}:l)")? == w.1
+            assert shows(t, "$$(${w.0}:same)")? == w.1
+        }
+        assert shows(t, "$$(json:none)$$(c:none)$$(sh:none)")? == "[]{}"
+        assert shows(t, "<$$(l)>")? == "<it's,2,true>"
+        assert shows(t, "$$(json:more)")? == "[\"it's\", 2, true, \"n3\", 3]"
+        assert shows(t, "$$(l#num) $$(same#num) $$(more#num) $$(none#num) $$(n#num)")? == "3 3 5 0 0"
+        assert value_of(t, parse_ref("l"))? == "it's,2,true"
+    }
+}
+
+test "a block goes through the items of a list" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        model("site { port { value = 80 } hosts { value = [\"a\", \"$$(port)\"] } same { value = \"$$(hosts)\" } note = \"x\" tags = [1, 2] } base { l { value = [\"p\"] } } kid { isa = \"base\" l { value = [\"$$(base.l)\", \"q\"] } } bad { value = [\"$$(gone)\"] } none { value = [] } node { l { value = \"v\" } }")?
+        let t = load()?
+        let each = "$$(this)\\\n%ifnlast%\n, \\\n%endif%\n%endblock%\n;\n"
+        assert makes(t, "%block:site.hosts%\n$each") == "a, 80;\n"
+        assert makes(t, "%block:site.same%\n$each") == "a, 80;\n"
+        assert makes(t, "%block:kid.l%\n$each") == "p, q;\n"
+        assert makes(t, "%block:none%\n$each") == ";\n"
+        assert makes(t, "%block:site#tags%\n$each") == "1, 2;\n"
+        assert makes(t, "%set:x=$$(site.hosts)%\n%block:x%\n$each") == "a, 80;\n"
+        assert makes(t, "%local:site%\n%block:hosts%\n$$(json:this) $$(^.^.port)\n%block:^.^.tags2%\n%endblock%\n%endblock%\n%endlocal%\n").starts_with("t:5: not found")
+        assert makes(t, "%local:site%\n%block:hosts%\n$$(json:this) $$(^.^.port)\n%block:^.^#tags%\n<$$(this)$$(^.hosts#num)>\n%endblock%\n%endblock%\n%endlocal%\n") == "\"a\" 80\n<12>\n<22>\n80 80\n<12>\n<22>\n"
+        // A node is gone through as before, whatever its value.
+        assert makes(t, "%block:node%\n$$(this#name)=$$(this)\n%endblock%\n") == "l=v\n"
+        assert makes(t, "%block:bad%\n%endblock%\n") == "t:2: not found: gone"
+        assert makes(t, "%block:site#note%\n%endblock%\n") == "t:2: refused: 'site#note' is not a list"
+    }
+}
+
+test "rules are about each item, and a list stays one" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        model("k { ports { value = [80] form-type = \"int\" form-max = 100 } on { value = [] form-choices = [\"a,b\", \"c\"] form-required = true } } s { isa = \"k\" } one { value = \"a\" form-choices = [\"a\", \"b, c\"] }")?
+        assert assign_text("s.ports", "1\n2") == "list"
+        assert value_of(load()?, parse_ref("s.ports"))? == "1,2"
+        assert problems(load()?)?[0].what == "it has to be set"
+        assert assign_text("s.on", "[\"a,b\"]") == "list"
+        assert problems(load()?)?.is_empty()
+        assert assign_text("s.on", "c\nd") == "list"
+        assert assign_text("s.ports", "$$(k.ports)\n101") == "list"
+        assert [p.what.clone() for p in problems(load()?)?] == ["'101' is not a whole number, at most 100", "'d' is not one of a,b, c"]
+        assert assign_text("s.ports", "[1") == "syntax error: line 1: a list never ends"
+        assert assign_text("s.ports", "") == "list"
+        assert rule_of(load()?, "one")?.choices == ["a", "b, c"]
+    }
+}
+
+test "names in a list are renamed too" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        model("dbs { main { port { value = 1 } } other { } } use { value = [\"dbs.main\", \"$$(dbs.main.port)\", \"main\", 7] } pick { value = [\"main\", \"other\"] form-choices = \"$$(dbs#subitems)\" }")?
+        let _ = rename("dbs.main", "first")?
+        let text = to_text(load()?)
+        assert text.contains("value = [\"dbs.first\", \"$$(dbs.first.port)\", \"main\", 7]\n")
+        assert text.contains("value = [\"first\", \"other\"]\n")
+    }
+}

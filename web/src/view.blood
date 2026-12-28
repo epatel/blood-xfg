@@ -51,10 +51,10 @@ fn row(t: xfg.Tree, label: str, path: str, attr: str) -> Option<Row> fails { xfg
     let from = xfg.path_of(t, has[0])
     let own = from == path
     let hides: Option<str> = if own && has.len() > 1 { .Some(xfg.path_of(t, has[1])) } else { .None }
-    let raw = xfg.text_at(t, has[0], attr) ?? ""
+    let raw = if t.nodes[has[0]].attrs.get_view(attr) is .Some(v) { xfg.shown(v) } else { "" }
     let broken = false
     let result = try {
-        xfg.value_of(t, r)?
+        xfg.shown(xfg.typed_value_of(t, r)?)
     } catch {
         e => {
             broken = true

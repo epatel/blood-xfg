@@ -43,7 +43,7 @@ pub enum Xfg {
         path: str
         @cli.Command(positional: true, allow_hyphen_values: true)
         value: str
-        @cli.Command(help: "text, number or bool; without it, what the rule or the present value says")
+        @cli.Command(help: "text, number, bool or list; without it, what the rule or the present value says")
         type: Option<str>
     }
     @cli.Command(help: "Remove a stored value, so the inherited one shows")

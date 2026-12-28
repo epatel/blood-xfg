@@ -138,9 +138,21 @@ fn choice(mut b: html.Buffer, value: str, text: str, chosen: bool) -> () {
     }
 }
 
+/// A list has an item on each line.
+fn list_field(mut b: html.Buffer, r: Row, names: Vec<(str, str)>) -> () {
+    let attrs = names.clone()
+    let each = xfg.expects(r.rule)
+    attrs.push(("rows", "${std.num.min(r.raw.split("\n").len() + 1, 20)}"))
+    attrs.push(("spellcheck", "false"))
+    attrs.push(("placeholder", if each.is_empty() { "one on each line" } else { "one on each line, each $each" }))
+    b.element("textarea", attrs, "\n${r.raw}")
+}
+
 fn field(mut b: html.Buffer, r: Row) -> () {
     let label = "Value of ${r.place}"
-    if !r.rule.choices.is_empty() {
+    if r.rule.list {
+        list_field(mut b, r, [("name", "value"), ("aria-label", label)])
+    } else if !r.rule.choices.is_empty() {
         b.element_with("select", { mut tag =>
             tag.attr("name", "value")
             tag.attr("aria-label", label)
@@ -243,6 +255,7 @@ fn add_form(mut b: html.Buffer, at: str) -> () {
         choice(mut b, "text", "text", true)
         choice(mut b, "number", "number", false)
         choice(mut b, "bool", "true or false", false)
+        choice(mut b, "list", "list", false)
     })
     b.element("button", [], "Add")
     b.close("form")

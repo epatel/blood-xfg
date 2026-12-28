@@ -38,7 +38,7 @@ enums {
         args {
           path { isa = "kinds.arg" }
           value { isa = "kinds.raw" }
-          type { isa = "kinds.option" help = "text, number or bool; without it, what the rule or the present value says" }
+          type { isa = "kinds.option" help = "text, number, bool or list; without it, what the rule or the present value says" }
         }
       }
       Unset { help = "Remove a stored value, so the inherited one shows" args { path { isa = "kinds.arg" } } }

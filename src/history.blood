@@ -139,14 +139,11 @@ fn named(known: Map<i64, NodeState>, id: Option<i64>) -> str {
 /// The first line of a value from the log, cut to a readable length. Only text is in quotes.
 fn brief(json: str) -> str needs { sql.Db } fails { sql.Error } {
     let state = attr_state(json)?
-    if state.type != "text" {
-        return state.value.clone()
-    }
     let value = state.value.clone()
     let line = value.find("\n") ?? value.len()
     let end = value.floor_char_boundary(std.num.min(line, 60))
     let cut = if end < value.len() { ".." } else { "" }
-    "\"${value[0..end]}$cut\""
+    if state.type == "text" { "\"${value[0..end]}$cut\"" } else { "${value[0..end]}$cut" }
 }
 
 fn describe_edit(known: Map<i64, NodeState>, e: Edit, at: str) -> str needs { sql.Db } fails { sql.Error } {

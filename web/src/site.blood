@@ -237,7 +237,7 @@ fn show(id: u32, query: Vec<(str, str)>) -> http.Response needs { sql.Db } fails
 fn check_seen(t: xfg.Tree, form: Vec<(str, str)>, r: xfg.Ref) -> () fails { xfg.Error } {
     let now = xfg.lookup(t, xfg.split_path(r.path)?, r.attr)
     if now is .Some(f) {
-        if f.value.replace("\r\n", "\n") == text_in(form, "was") && xfg.path_of(t, f.node) == text_in(form, "from") {
+        if xfg.shown(xfg.Value { text: f.value.clone(), kind: f.kind }).replace("\r\n", "\n") == text_in(form, "was") && xfg.path_of(t, f.node) == text_in(form, "from") {
             return
         }
         fail xfg.error(.Refused, "${r.path} was changed by someone else meanwhile, to '${f.value}'")
@@ -398,7 +398,7 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock } 
                 fail xfg.error(.Refused, "'$path' is already there")
             }
             xfg.open_change("web: add $path $value")?
-            if value.is_empty() {
+            if value.is_empty() && text_in(form, "type") != "list" {
                 let _ = xfg.ensure_path(path)?
             } else {
                 let kind = text_in(form, "type")

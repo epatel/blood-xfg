@@ -6,6 +6,7 @@ pub enum Kind {
     Text
     Number
     Bool
+    List
 }
 
 pub struct Value {
@@ -23,6 +24,7 @@ pub fn kind_name(kind: Kind) -> str {
         .Text => "text"
         .Number => "number"
         .Bool => "bool"
+        .List => "list"
     }
 }
 
@@ -36,7 +38,10 @@ pub fn named_kind(name: str) -> Kind fails { Error } {
     if name == "bool" {
         return .Bool
     }
-    fail error(.Refused, "'$name' is not a type; use text, number or bool")
+    if name == "list" {
+        return .List
+    }
+    fail error(.Refused, "'$name' is not a type; use text, number, bool or list")
 }
 
 fn digits(text: str, from: u64) -> u64 {
@@ -70,6 +75,9 @@ pub fn value_as(text: str, kind: Kind) -> Value fails { Error } {
     if kind == .Bool && text != "true" && text != "false" {
         fail error(.Refused, "'$text' is not true or false")
     }
+    if kind == .List {
+        return list_value(parse_list(text)?)
+    }
     Value { text: text.clone(), kind }
 }
 
@@ -94,6 +102,11 @@ fn meant(t: Tree, r: Ref) -> Kind fails { Error } {
 /// `text` as a value of the kind that `r` is meant to hold, even if it isn't one. Only for a form,
 /// which then refuses what [[xfg.complaint]] says of it.
 pub fn draft_for(t: Tree, r: Ref, text: str) -> Value fails { Error } {
+    if meant(t, r)? == .List {
+        // Its items can refer to others too, so that says nothing here.
+        let list: Option<Value> = try value_as(text, .List)
+        return if list is .Some(v) { Value { text: v.text.clone(), kind: .List } } else { Value { text: text.clone(), kind: .List } }
+    }
     if text.is_empty() || text.contains("$(") {
         return text_value(text)
     }

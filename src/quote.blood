@@ -55,8 +55,19 @@ fn double_quoted(text: str, language: str) -> str {
 }
 
 /// A value written for a language: numbers and true or false as they are, text as [[xfg.quote_for]]
-/// has it.
+/// has it, and a list as the language writes one. In `sh` that is words, and in `sql` what goes inside `IN (..)`.
 pub fn quote_value(language: str, value: Value) -> str fails { Error } {
+    if value.kind == .List {
+        let parts = [quote_value(language, v)? for v in items_of(value)?]
+        if language == "sh" {
+            return std.text.join(parts, " ")
+        }
+        if language == "xml" {
+            return std.text.join(parts, ",")
+        }
+        let items = std.text.join(parts, ", ")
+        return if language == "sql" { items } else if language == "c" { "{$items}" } else { "[$items]" }
+    }
     let quoted = quote_for(language, value.text)?
     if value.kind == .Text { quoted } else { value.text.clone() }
 }

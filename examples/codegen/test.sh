@@ -57,7 +57,7 @@ Let's build: "$HOME" stays as it is
 {"label": "shop", "db": {"name": "db1", "zone": "north", "cores": 16}, "web": {"name": "web1", "zone": "north", "cores": 1, "port": 80}, "cache": {"name": "a \"b\" \\ c's\n%d $(x) åäö", "zone": "north", "cores": 1, "port": 80, "megabytes": 64}}
 {"name": "web2", "zone": "north", "cores": 1, "port": 8080}
 X
-grep -q -- '-O0 -g.* cache\.c' out/build.sh
+grep -q -- "'-O2' '-O0' '-g' .* cache\.c" out/build.sh
 echo "ok: the build script has the new file and flags"
 
 # kinds.port has a range, so the generated code checks it.

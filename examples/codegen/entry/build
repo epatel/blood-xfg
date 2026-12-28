@@ -4,7 +4,7 @@
 set -e
 cd "\$(dirname "$0")"
 echo $(sh:build.banner)
-$(build.cc) $(build.flags) -o app main.c print.c\
+$(build.cc) $(sh:build.flags) -o app main.c print.c\
 %block:types%
  $(this#name).c\
 %endblock%

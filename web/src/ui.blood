@@ -488,7 +488,7 @@ fn within(path: str, top: str) -> bool {
 
 /// An inherited value that is worked out. People see what it gives, and an empty field to put another in.
 fn is_usual(r: Row) -> bool {
-    !r.own && r.raw.contains("$$(") && r.rule.choices.is_empty() && r.rule.of.is_empty()
+    !r.own && r.raw.contains("$$(") && r.rule.choices.is_empty() && r.rule.of.is_empty() && !r.rule.list
 }
 
 /// What to call one of the values.
@@ -816,7 +816,9 @@ fn sheet_field(mut b: html.Buffer, r: Row, id: str) -> () {
         b.element("div", [("class", "fixed")], "What there is to choose from follows from the others. Fill them in first.")
         return
     }
-    if !r.rule.choices.is_empty() || !r.rule.of.is_empty() || r.rule.waits {
+    if r.rule.list {
+        list_field(mut b, r, [("id", id.clone()), ("name", name)])
+    } else if !r.rule.choices.is_empty() || !r.rule.of.is_empty() || r.rule.waits {
         if r.rule.choices.is_empty() && r.raw.is_empty() {
             b.element("div", [("class", "fixed")], "There is nothing to choose from yet.")
             return

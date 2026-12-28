@@ -60,11 +60,12 @@ pub fn fetch(t: Tree, vars: Map<str, Value>, scope: Vec<str>, r: Ref) -> Option<
         tries.push(relative_path([], r.path)?)
     }
     for path in tries {
-        if sources(t, path).is_empty() {
-            continue
-        }
+        // Before looking whether the place is there, since an item of a list is only a variable.
         if vars.get_view(set_key(path, r.attr)) is .Some(text) {
             return .Some(Scoped { text: text.text.clone(), kind: text.kind, scope: path.clone(), done: true })
+        }
+        if sources(t, path).is_empty() {
+            continue
         }
         let made = builtin(t, path, r.attr)
         if made is .Some(text) {
@@ -113,10 +114,38 @@ fn refer(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, depth: u64)
     let .Some(s) = hit else {
         fail missing(r)
     }
+    if r.attr == "num" && s.done && !s.scope.is_empty() {
+        // A list has items instead of children.
+        let held: Option<Value> = try refer(t, vars, [], "${std.text.join(s.scope, ".")}#value", depth + 1)
+        if held is .Some(v) {
+            if v.kind == .List {
+                return text_value("${items_of(Value { text: v.text.clone(), kind: .List })?.len()}")
+            }
+        }
+    }
+    if s.kind == .List && !s.done {
+        return expand_list(t, vars, s.scope, Value { text: s.text.clone(), kind: .List }, depth + 1)?
+    }
     if s.done || s.kind != .Text {
         return Value { text: s.text.clone(), kind: s.kind }
     }
     expand_at(t, vars, s.scope, s.text, depth + 1)?
+}
+
+/// The items of a list worked out. One that is a reference to another list stands for all in that.
+fn expand_list(t: Tree, vars: Map<str, Value>, scope: Vec<str>, list: Value, depth: u64) -> Value fails { Error } {
+    let out: Vec<Value> = []
+    for item in items_of(list)? {
+        let v = if item.kind == .Text { expand_at(t, vars, scope, item.text, depth)? } else { item.clone() }
+        if v.kind == .List {
+            for x in items_of(v)? {
+                out.push(x.clone())
+            }
+        } else {
+            out.push(v)
+        }
+    }
+    list_value(out)
 }
 
 /// A text that is one reference and nothing else is what it refers to, so `$(port)` is a number if
@@ -141,14 +170,14 @@ fn expand_at(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str, depth: 
         }
         out.push(text[from..open])
         let close = closing(text, open)?
-        let inner = expand_at(t, vars, scope, text[open + 2..close].clone(), depth + 1)?.text
+        let inner = plain(expand_at(t, vars, scope, text[open + 2..close].clone(), depth + 1)?)?
         let colon = inner.find(":") ?? inner.len()
         if colon == inner.len() {
             let v = refer(t, vars, scope, inner, depth)?
             if open == 0 && close + 1 == text.len() {
                 return v
             }
-            out.push(v.text)
+            out.push(plain(v)?)
         } else {
             let name = inner[0..colon].clone()
             let arg = inner[colon + 1..inner.len()].clone()
@@ -168,7 +197,7 @@ fn expand_at(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str, depth: 
 /// `$(calc:1+2)` and the like work on text; see [[xfg.call_text]]. `vars` are looked at
 /// first.
 pub fn expand(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str) -> str fails { Error } {
-    expand_at(t, vars, scope, text, 0)?.text
+    plain(expand_at(t, vars, scope, text, 0)?)?
 }
 
 /// As [[xfg.expand]], but keeps what kind of value it is.
@@ -178,5 +207,10 @@ fn expand_value(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str) -> V
 
 /// The expanded value of an absolute `path#attr`.
 pub fn value_of(t: Tree, r: Ref) -> str fails { Error } {
-    refer(t, Map.new<str, Value>(), [], "${r.path}#${r.attr}", 0)?.text
+    plain(typed_value_of(t, r)?)?
+}
+
+/// As [[xfg.value_of]], but keeps what kind of value it is.
+pub fn typed_value_of(t: Tree, r: Ref) -> Value fails { Error } {
+    refer(t, Map.new<str, Value>(), [], "${r.path}#${r.attr}", 0)?
 }

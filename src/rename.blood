@@ -11,6 +11,7 @@ pub struct ValueEdit {
     pub attr: str
     pub old: str
     pub new: str
+    kind: Kind
 }
 
 /// A line of a template that has to change. `line` counts from 1.
@@ -456,6 +457,7 @@ pub fn plan_rename(t: Tree, lib: Vec<Template>, path: str, new: str) -> Renaming
         }
     }
 
+    let names = (old.clone(), new.clone())
     let out = Renaming { nodes: [path.clone()], values: [], lines: [], look: w.look.clone() }
     let next = t.clone()
     for i in 0..t.nodes.len() {
@@ -470,27 +472,26 @@ pub fn plan_rename(t: Tree, lib: Vec<Template>, path: str, new: str) -> Renaming
         let at = path_of(t, i)
         for attr in t.nodes[i].attrs.keys_view() {
             let text = text_at(t, i, attr) ?? ""
+            let kind: Kind = if t.nodes[i].attrs.get_view(attr) is .Some(v) { v.kind } else { .Text }
             let changed = ""
             if w.marks.get_cloned("v $i $attr") is .Some(marks) {
                 changed = put_name(text, marks, old, new)
                 if undecided(marks) {
                     out.look.push("$at${if attr == "value" { "" } else { "#$attr" }}: $text")
                 }
-            } else if text.contains(old) && !text.contains("$(") && attr != "form-help" {
-                let rule = if attr == "value" { rule_of(t, at)? } else { attribute_rule(attr) }
-                if text.contains(".") || rule.kind == "node" {
-                    changed = named_path(t, nodes, text, new) ?? ""
-                } else if text == old && rule.choices.contains(old) {
-                    // A choice from the names of nodes, one of which is renamed.
-                    let then = rule_of(next, path_of(next, i))?
-                    if then.choices.contains(new) && !then.choices.contains(old) {
-                        changed = new.clone()
-                    }
+            }
+            if kind == .List {
+                let items: Vec<Value> = []
+                for x in items_of(Value { text: if changed.is_empty() { text.clone() } else { changed.clone() }, kind })? {
+                    items.push(if x.kind == .Text { text_value(renamed_text(t, next, nodes, i, attr, x.text, names)? ?? x.text) } else { x.clone() })
                 }
+                changed = list_value(items).text
+            } else if changed.is_empty() {
+                changed = renamed_text(t, next, nodes, i, attr, text, names)? ?? ""
             }
             if !changed.is_empty() && changed != text {
-                next.nodes[i].attrs.insert(attr.clone(), text_value(changed))
-                out.values.push(ValueEdit { path: at.clone(), attr: attr.clone(), old: text, new: changed })
+                next.nodes[i].attrs.insert(attr.clone(), Value { text: changed.clone(), kind })
+                out.values.push(ValueEdit { path: at.clone(), attr: attr.clone(), old: text, new: changed, kind })
             }
         }
     }
@@ -520,6 +521,28 @@ pub fn plan_rename(t: Tree, lib: Vec<Template>, path: str, new: str) -> Renaming
     out
 }
 
+/// A text without references that is a path through a renamed node, or its name where that is a choice.
+/// `names` are the old and the new one.
+fn renamed_text(t: Tree, next: Tree, nodes: Set<u64>, i: u64, attr: str, text: str, names: (str, str)) -> Option<str> fails { Error } {
+    let old = names.0.clone()
+    let new = names.1.clone()
+    if !text.contains(old) || text.contains("$(") || attr == "form-help" {
+        return .None
+    }
+    let rule = if attr == "value" { rule_of(t, path_of(t, i))? } else { attribute_rule(attr) }
+    if text.contains(".") || rule.kind == "node" {
+        return named_path(t, nodes, text, new)
+    }
+    if text == old && rule.choices.contains(old) {
+        // A choice from the names of nodes, one of which is renamed.
+        let then = rule_of(next, path_of(next, i))?
+        if then.choices.contains(new) && !then.choices.contains(old) {
+            return .Some(new.clone())
+        }
+    }
+    .None
+}
+
 fn with_lines(x: Template, edits: Vec<LineEdit>) -> Template {
     let lines = x.body.split("\n")
     for e in edits {
@@ -539,7 +562,7 @@ pub fn rename(path: str, new: str) -> Renaming needs { sql.Db } fails { sql.Erro
         ids.push(stored_id(p)?)
     }
     for e in plan.values {
-        set_attr(stored_id(e.path)?, e.attr, e.new)?
+        set_value(stored_id(e.path)?, e.attr, Value { text: e.new.clone(), kind: e.kind })?
     }
     for id in ids {
         let node = id
