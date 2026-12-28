@@ -110,7 +110,7 @@ parent. `#name`, `#path`, `#isa`, `#num` and `#subitems` are worked out. Write `
 `$(c:path)` writes the value for C: text as a quoted string, numbers and `true` or `false` as they are. `json`, `dart`, `blood`, `sh` and `sql` do the same for those, and
 `xml` escapes without adding quotes. `$(json:..)` also suits JavaScript, and Python except for `true` and `false`.
 
-`$(calc:$(n)+1)` calculates with `+ - * /` and `!` for the remainder, `$(format:04d,$(n))` pads like
+`$(calc:$(n)+1)` calculates with `+ - * /` and `!` for the remainder, and with parentheses as in `$(calc:($(n)+1)*2)`. `$(format:04d,$(n))` pads like
 printf (`d`, `x`, `s`), and `$(substr:0,2,$(name))` cuts out characters. These three take text, not a path.
 
 `$(item:2,colours)` is what is at 2 in a list, and `$(index:red,colours)` is where `red` is, both counted from 0. For a place with nodes in it instead of a

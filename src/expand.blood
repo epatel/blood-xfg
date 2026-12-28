@@ -91,17 +91,25 @@ pub fn fetch(t: Tree, vars: Map<str, Value>, scope: Vec<str>, r: Ref) -> Option<
     .None
 }
 
-/// The end of the `$(` that starts at `open`: the index of its `)`.
+fn is_sum(text: str, at: u64) -> bool {
+    at + 5 <= text.len() && text.is_char_boundary(at + 5) && text[at..at + 5] == "calc:"
+}
+
+/// The end of the `$(` that starts at `open`: the index of its `)`. In `$(calc:..)` other parentheses come
+/// in pairs too; elsewhere a `(` is only text.
 fn closing(text: str, open: u64) -> u64 fails { Error } {
-    let depth: u64 = 0
+    // What is open, and whether that is in a sum.
+    let sums: Vec<bool> = []
     let i = open
     while i < text.len() {
         if text.byte(i) == '$' && i + 1 < text.len() && text.byte(i + 1) == '(' {
-            depth += 1
             i += 1
+            sums.push(is_sum(text, i + 1))
+        } else if text.byte(i) == '(' && sums[sums.len() - 1] {
+            sums.push(true)
         } else if text.byte(i) == ')' {
-            depth -= 1
-            if depth == 0 {
+            let _ = sums.pop() ?? false
+            if sums.is_empty() {
                 return i
             }
         }

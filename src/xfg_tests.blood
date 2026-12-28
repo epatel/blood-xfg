@@ -221,6 +221,13 @@ fn text_of(text: str) -> str {
 test "functions calculate, format and cut" {
     assert text_of("$(calc:2+3*4) $(calc:10-3-2) $(calc:-7/2) $(calc:7!4) $(calc: 2 - -3 ) $(calc:-3*2)") == "14 5 -3 3 5 -6"
     assert text_of("$(calc:$(calc:1+1)*2)") == "4"
+    assert text_of("$(calc:(1+2)*3) $(calc:2*(3+(4-1))) $(calc:-(2+3)) $(calc: ( 7 ! ( 1 + 3 ) ) ) $(calc:($(calc:(1+1)*2)+1)*2)x)") == "9 12 -5 3 10x)"
+    assert text_of("$(calc:(1+2)*$(substr:2,2,a(3)) $(substr:0,2,a(b)") == "9 a(b"
+    assert text_of("$(calc:2(3))") == "syntax error: can't calculate '2(3)'"
+    assert text_of("$(calc:(1+2)").starts_with("syntax error: unclosed reference")
+    assert text_of("$(calc:()+1)").starts_with("syntax error: can't calculate")
+    assert text_of("$(calc:(1/(2-2)))").contains("divides by zero")
+    assert text_of("$(calc:(2147483647+1)-1)").starts_with("refused: ")
     assert text_of("$(calc:1/0)") == "refused: '1/0' divides by zero"
     assert text_of("$(calc:2147483647*2)").starts_with("refused: ")
     assert text_of("$(calc:1+)").starts_with("syntax error: ")

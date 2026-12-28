@@ -143,8 +143,8 @@ is not listed, since that is for those of the kind to say.
 | `$(dart:path)` | quoted for that language; also `c`, `json`, `blood`, `sh`, `sql` and `xml` |
 | `$(calc:$(n)+1)` `$(format:04d,$(n))` `$(substr:0,2,$(s))` | work on text, see below |
 
-`calc` has whole numbers only: `+ - *`, `/` which drops the rest, and `!` for that rest, so 7!4 is 3. It has no parentheses; use `%set%` for
-the steps. `$(substr:FIRST,LAST,TEXT)` has the characters from FIRST to LAST, both included and counted from 0: `$(substr:0,1,E#2)` is `E#`.
+`calc` has whole numbers only: `+ - *`, `/` which drops the rest, and `!` for that rest, so 7!4 is 3. Parentheses work as
+usual: `$(calc:($(n)+1)*2)`. `$(substr:FIRST,LAST,TEXT)` has the characters from FIRST to LAST, both included and counted from 0: `$(substr:0,1,E#2)` is `E#`.
 `$(item:N,PATH)` is what is at N in the list at PATH, and `$(index:TEXT,PATH)` where TEXT is in it, both counted from 0. If PATH has nodes and
 no list, it is their names: `$(index:$(this#name),sites)` is the place of a site. What isn't there is an error.
 `$(format:04d,7)` is `0007`; also `x` for hexadecimal, and `s`.

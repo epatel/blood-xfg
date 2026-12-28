@@ -7,6 +7,8 @@ const CALC_MAX: i64 = 2147483647
 struct Calc {
     text: str
     at: u64
+    /// How many parentheses it is inside of.
+    depth: u64 = 0
 }
 
 fn bad_calc(c: Calc) -> Error {
@@ -28,6 +30,7 @@ fn in_range(c: Calc, n: i64) -> i64 fails { Error } {
     n
 }
 
+/// A number, or a sum in parentheses, with any signs before it.
 fn number(mut c: Calc) -> i64 fails { Error } {
     let sign: i64 = 1
     while peek(mut c) == '-' || peek(mut c) == '+' {
@@ -35,6 +38,20 @@ fn number(mut c: Calc) -> i64 fails { Error } {
             sign = 0 - sign
         }
         c.at += 1
+    }
+    if peek(mut c) == '(' {
+        c.at += 1
+        c.depth += 1
+        if c.depth > MAX_DEPTH {
+            fail bad_calc(c)
+        }
+        let inner = sum(mut c)?
+        if peek(mut c) != ')' {
+            fail bad_calc(c)
+        }
+        c.at += 1
+        c.depth -= 1
+        return sign * inner
     }
     let start = c.at
     let n: i64 = 0
@@ -69,17 +86,23 @@ fn product(mut c: Calc) -> i64 fails { Error } {
     }
 }
 
-/// Whole numbers with `+ - * /`, and `!` for the remainder, since `%` ends a tag.
+/// Whole numbers with `+ - * /`, `!` for the remainder, since `%` ends a tag, and parentheses.
 fn calc(text: str) -> i64 fails { Error } {
     let c = Calc { text: text.clone(), at: 0 }
+    let n = sum(mut c)?
+    if peek(mut c) != 0 {
+        fail bad_calc(c)
+    }
+    n
+}
+
+/// What is added up from here, to where something else comes.
+fn sum(mut c: Calc) -> i64 fails { Error } {
     let n = product(mut c)?
     loop {
         let op = peek(mut c)
-        if op == 0 {
-            return n
-        }
         if op != '+' && op != '-' {
-            fail bad_calc(c)
+            return n
         }
         c.at += 1
         let m = product(mut c)?
