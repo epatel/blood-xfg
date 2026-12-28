@@ -143,8 +143,10 @@ So can the line of the template that wrote it, which may become several lines or
 is written, since a change to it reaches all of them. A line that the files can't be made with is refused.
 
 "Why it is here" has the loops, conditions and includes that the text is inside of, the outermost first. Open one
-to change it, or to take it away with the line that ends it. A line that a condition leaves out can't be clicked,
-since it isn't in the file; change the condition in the template editor.
+to change it, or to take it away with the line that ends it.
+
+"Show lines that are left out", above a file, puts in what conditions and empty loops leave out, in grey and as the
+template has it. Click one to see what left it out, and to set the value that it waits for.
 
 A loop can be given another node to go through: open it, name the new one and say what kind it is. It asks for what
 that kind requires, and shows what the new one adds to every file. Choices start as they are in the one beside it.

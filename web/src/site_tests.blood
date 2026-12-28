@@ -864,3 +864,44 @@ test "another node without a kind has the values of the one beside it" {
         assert xfg.typed_value_of(xfg.load()?, xfg.parse_ref("list.b.size"))?.kind == .Number && value("list.b.size")? == "3"
     }
 }
+
+test "the list that a loop goes through is changed from a line it wrote" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
+        xfg.create()?
+        xfg.assign(xfg.parse_ref("kinds.k.tags"), xfg.value_as("a\nb", .List)?)?
+        xfg.set_isa("x", "kinds.k")?
+        xfg.put_template(xfg.Template { name: "t", body: "%file:f%\n%block:x%\n%endblock%\n%local:x%\n%block:tags%\n- $$(this)\n%endblock%\n%endlocal%\n%endfile%\n", entry: true })?
+        // The dash is the template's own, so the list is with the loop.
+        let own = get("/file?name=f&part=0")
+        assert own.contains("<summary>Once for each item of x.tags</summary><form method=\"post\" action=\"/set\"")
+        assert own.contains("In kinds.k.tags, for all that inherit it")
+        // The item is made of the list, which is shown as its value already.
+        let item = get("/file?name=f&part=1")
+        assert item.contains("<summary>Once for each item of x.tags</summary><p>") && item.contains("action=\"/set\"")
+        let form: Vec<(str, str)> = [("place", "x.tags"), ("was", "a\nb"), ("from", "kinds.k.tags"), ("at", "/file?name=f&part=0"), ("to", "x.tags"), ("value", "a\nb\nc")]
+        assert send("/preview/set", form).contains("1 of 1 file would change")
+        assert send("/set", form) == "303 /file?name=f&part=0"
+        assert get("/file?name=f").contains(">c</a>") && value("kinds.k.tags")? == "a,b"
+    }
+}
+
+test "what is left out of a file is shown, and brought in" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
+        sample()?
+        xfg.put_template(xfg.Template { name: "t", body: "%file:f%\n%local:site.shop%\na\n%ifdef:this.pic%\npic $$(pic)\n%endif%\n%ifdef:this.pic#value%\n%else%\nb\n%endif%\n%endlocal%\n%endfile%\n", entry: true })?
+        let page = get("/file?name=f")
+        assert page.contains(">Show 1 line that is left out</a>") && !page.contains("data-left")
+        let shown = get("/file?name=f&left=all")
+        assert shown.contains(">a</a>\n<a href=\"/file?name=f&amp;left=0\" class=\"left\" data-left=\"0\" draggable=\"false\" tabindex=\"-1\">pic $$(pic)</a>\n<a ")
+        assert shown.contains("href=\"/file?name=f&amp;part=0&amp;left=all\"") && shown.contains(">Hide what is left out</a>")
+        let why = get("/file?name=f&left=0")
+        assert why.contains("Why it is left out") && why.contains("class=\"around stop\" open=\"\"") && why.contains("Sets site.shop.pic.")
+        let form: Vec<(str, str)> = [("place", "site.shop.pic"), ("was", ""), ("from", ""), ("at", "/file?name=f&left=0"), ("near_name", "t"), ("near_line", "5"), ("scope", "site.shop"), ("value", "p.png")]
+        assert send("/preview/set", form).contains("pic p.png")
+        assert send("/set", form) == "303 /file?name=f&part=1&left=all"
+        // Now it is the other line that is left out.
+        let other = get("/file?name=f&left=0")
+        assert other.contains("<code class=\"chosen\">b</code>") && other.contains("Only if there is no site.shop.pic#value")
+        assert get("/file?name=f&left=9").starts_with("200 ")
+    }
+}

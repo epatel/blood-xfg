@@ -221,10 +221,10 @@ fn show(id: u32, query: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sy
             let part: Option<u64> = try std.num.parse_u64(text_in(query, "part"))
             for i in 0..made.files.len() {
                 if made.files[i].path == name {
-                    let page = frame(name, "", if part is .Some(n) { part_link(name, n) } else { file_link(name) }, did_in(query))?
+                    let page = frame(name, "", look_link(name, part, text_in(query, "left")), did_in(query))?
                     page.code = true
                     page.wide = true
-                    return http.Response.html(200, file_page(page, t, lib, made.files, i, Look { part, of: text_in(query, "of") })?)
+                    return http.Response.html(200, file_page(page, t, lib, made.files, i, Look { part, of: text_in(query, "of"), left: text_in(query, "left") })?)
                 }
             }
             fail xfg.error(.NotFound, if made.wrong.is_empty() { "file '$name'" } else { "file '$name'; the files can't be made: ${made.wrong}" })
@@ -568,7 +568,21 @@ fn change(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.s
         }
         for x in after {
             if x.path == name {
-                to = if id == 37 { part_link(name, part_after(x, form, part ?? 0)) } else if part is .Some(n) { part_link(name, n) } else { file_link(name) }
+                let left = text_in(query, "left")
+                to = look_link(name, part, left)
+                if left.is_empty() || left == "all" {
+                    if id == 37 {
+                        to = look_link(name, .Some(part_after(x, form, part ?? 0) ?? part ?? 0), left)
+                    }
+                } else if !text_in(form, "near_line").is_empty() {
+                    // It may be in the file now.
+                    to = look_link(name, .None, "all")
+                    if part_after(x, form, 0) is .Some(n) {
+                        if x.marks[n].scope == text_in(form, "scope") {
+                            to = look_link(name, .Some(n), "all")
+                        }
+                    }
+                }
             }
         }
         if id == 39 {

@@ -16,6 +16,8 @@ pub struct OutFile {
     /// What made each part of the text, in order, if that was asked for. Ends of lines are left out,
     /// so what is an empty line has nothing in it.
     pub marks: Vec<Span> = []
+    /// The lines that conditions and empty loops left out, in order, if that was asked for.
+    pub left: Vec<Left> = []
     /// The values that its name was made of.
     pub named: Vec<Origin> = []
 }
@@ -64,6 +66,33 @@ fn inside(t: Tree, r: Render, p: Place, tag: Tag, i: u64, word: str, says: str, 
     let out = p.around.clone()
     out.push(Around { word: word.clone(), says: text, other, template: p.name.clone(), line: i + 1, by: by.clone() })
     out
+}
+
+/// Remembers the text in lines `from..to`, which aren't run. The last of `around` is what left them out.
+fn leave_out(mut r: Render, p: Place, around: Vec<Around>, lines: Vec<str>, from: u64, to: u64) -> () fails { Error } {
+    if !r.traces.on || r.open.is_empty() || around.is_empty() {
+        return
+    }
+    let file = r.open[r.open.len() - 1]
+    let at = r.files[file].text.len()
+    let inner = around.clone()
+    let stop = around.len() - 1
+    for i in from..to {
+        let found = parse_tag(lines[i])?
+        if found is .Some(tag) {
+            if !family(tag.word).is_empty() {
+                inner.push(Around { word: tag.word.clone(), says: tag.arg.clone(), other: false, template: p.name.clone(), line: i + 1, by: [], unread: true })
+            } else if tag.word == "else" && inner.len() > around.len() {
+                inner[inner.len() - 1].other = true
+            } else if tag.word.starts_with("end") && inner.len() > around.len() {
+                inner = inner.slice(0, inner.len() - 1)
+            }
+            if tag.word != "include" {
+                continue
+            }
+        }
+        r.files[file].left.push(Left { at, text: lines[i].clone(), template: p.name.clone(), line: i + 1, scope: std.text.join(p.scope, "."), around: inner.clone(), stop })
+    }
 }
 
 /// The line that ends the tag on line `at` of a template, and its `%else%` if it has one. Lines count from 1.
@@ -188,6 +217,7 @@ fn open_file(mut r: Render, name: str, path: str, named: Vec<Origin>, append: bo
                 r.files[i].text = ""
                 r.files[i].from = []
                 r.files[i].marks = []
+                r.files[i].left = []
             }
             note_source(mut r.files[i], name)
             join_origins(mut r.files[i].named, named)
@@ -428,10 +458,15 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
         let yes = holds(t, r, p, tag)?
         let why = reasons(t, r, p, tag)
         let inner = Place { name: p.name.clone(), scope: p.scope.clone(), last: p.last, because: because(p, why), around: inside(t, r, p, tag, i, tag.word, "", !yes, why) }
+        let missed = inside(t, r, p, tag, i, tag.word, "", yes, why)
         if yes {
             run(t, lib, mut r, inner, lines, i + 1, split)?
-        } else if split < end {
-            run(t, lib, mut r, inner, lines, split + 1, end)?
+            leave_out(mut r, p, missed, lines, std.num.min(split + 1, end), end)?
+        } else {
+            leave_out(mut r, p, missed, lines, i + 1, split)?
+            if split < end {
+                run(t, lib, mut r, inner, lines, split + 1, end)?
+            }
         }
     } else {
         let text = expand(t, r.vars, p.scope, tag.arg)?
@@ -442,6 +477,9 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
             if held is .Some(list) {
                 let by = origins_of(t, r.vars, r.traces, p.scope, tag.arg, true)
                 let around = inside(t, r, p, tag, i, "each", std.text.join(list.path, "."), false, by)
+                if list.items.is_empty() {
+                    leave_out(mut r, p, around, lines, i + 1, end)?
+                }
                 for n in 0..list.items.len() {
                     // No node can have a name like this, so it hides none.
                     let scope = list.path.clone()
@@ -465,6 +503,9 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
             return end + 1
         }
         let names = child_names(t, path)
+        if names.is_empty() {
+            leave_out(mut r, p, around, lines, i + 1, end)?
+        }
         for n in 0..names.len() {
             let scope = path.clone()
             scope.push(names[n].clone())

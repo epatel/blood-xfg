@@ -127,6 +127,9 @@ h3 { margin: 16px 0 6px; font: 600 13.5px/1.5 var(--mono); overflow-wrap: anywhe
 .lens pre a, .reach a { color: inherit; text-decoration: none; border-radius: 2px; }
 .lens pre a.from { text-decoration: underline dotted color-mix(in srgb, var(--accent) 75%, transparent); text-underline-offset: 3px; }
 .lens pre a.blank { display: inline-block; width: 100%; height: 1.4em; vertical-align: top; }
+.lens pre a.left { color: var(--soft); opacity: .7; font-style: italic; }
+.lens pre a.left.here { opacity: 1; }
+.switch { margin: 6px 0 0; font-size: 14px; }
 .lens pre a:hover, .reach a:hover { background: color-mix(in srgb, var(--ink) 9%, transparent); }
 .lens pre a.for, .reach a.for { background: color-mix(in srgb, var(--accent) 7%, transparent); }
 .lens pre a.same, .reach a.same { background: color-mix(in srgb, var(--accent) 24%, transparent); }

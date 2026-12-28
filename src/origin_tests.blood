@@ -62,3 +62,12 @@ test "a line says which tags it is inside of" {
         assert tag_end(body, 1)? == .Some((7, .None)) && tag_end(body, 2)? == .Some((6, .Some(4))) && tag_end(body, 3)? == .None
     }
 }
+
+test "lines that are left out are remembered with what left them out" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let f = traced("a { value = 1 } none { }", "x\n%ifdef:b%\nno $$(b)\n%block:b%\ndeep\n%endblock%\n%else%\nyes\n%endif%\n%ifdef:a%\ny\n%else%\nz\n%endif%\n%block:none%\nw\n%endblock%\nend\n")?
+        assert f.text == "x\nyes\ny\nend\n"
+        let said = ["${x.at} ${x.line} ${x.text} ${std.text.join(["${a.word}:${a.says}${if a.other { "!" } else { "" }}${if a.unread { "?" } else { "" }}" for a in x.around], " ")} ${x.stop}" for x in f.left]
+        assert said == ["2 4 no $$(b) file:f ifdef:b 1", "2 6 deep file:f ifdef:b block:b? 1", "8 14 z file:f ifdef:a! 1", "8 17 w file:f block:none 1"]
+    }
+}

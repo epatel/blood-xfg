@@ -43,6 +43,23 @@ pub struct Around {
     pub line: u64
     /// The values that it looked at.
     pub by: Vec<Origin>
+    /// It wasn't come to, so `says` is as the template has it.
+    pub unread: bool = false
+}
+
+/// A line of a template that a file could have had there.
+pub struct Left {
+    /// Where in the text of the file it would be.
+    pub at: u64
+    /// As the template has it.
+    pub text: str
+    pub template: str
+    /// Counts from 1.
+    pub line: u64
+    pub scope: str
+    pub around: Vec<Around>
+    /// Which of `around` it was that left it out.
+    pub stop: u64
 }
 
 struct Piece {
