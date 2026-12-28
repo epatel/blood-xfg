@@ -2,6 +2,7 @@
 %note% For a bass also in NOTE and MIDI with the note, as it is after transposing; for others they are empty and 0.
 %note% All that shows or plays a step asks here, so that a new sort of sound is told of in one place.
 %note% A track says which sound it is of, and a kit that is a kind of another has sounds that are of the sounds there.
+%answers:CELL,NOTE,MIDI%
 %set:CELL=-%
 %set:NOTE=%
 %set:MIDI=0%

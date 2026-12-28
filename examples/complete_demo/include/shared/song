@@ -1,4 +1,5 @@
 %note% The whole song as JSON, for the data file and inside the script of the page.
+%answers%
 {
   "name": $(json:machine.name),
   "motto": $(json:machine.motto),
@@ -76,13 +77,13 @@ $(index:$($(this.into)#name),buses)}\
 %block:patterns%
 %set:PATTERN=$(this#path)%
 %set:LINES=%
-%set:COMMA=%
+%set:SEP=%
     $(json:this#name): {"title": $(json:this.title), "rows": [\
 %block:$(machine.kit).sounds%
 %include:row|SOUND=$(this#path)%
 %ifisa:this=kinds.bass%
-%set:LINES=$(LINES)$(COMMA)$(json:this#name): [$(NOTES)]%
-%set:COMMA=, %
+%set:LINES=$(LINES)$(SEP)$(json:this#name): [$(NOTES)]%
+%set:SEP=, %
 %endif%
 "$(ROW)"\
 %ifnlast%

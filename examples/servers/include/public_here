@@ -1,4 +1,5 @@
 %note% Asks if host HOST has a service with a domain, so that nginx runs there, and answers in PUBLIC.
+%answers:PUBLIC%
 %set:PUBLIC=no%
 %block:services%
 %ifdef:this.domain#value%

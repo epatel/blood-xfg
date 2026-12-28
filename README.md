@@ -168,13 +168,17 @@ A tag has a line to itself.
 | `%local:PATH%` … `%endlocal%` | Sets `this` to another node |
 | `%fail:TEXT%` | Stops everything, so nothing is written, with this message |
 | `%set:NAME=VALUE%` | Sets a variable, read as `$(NAME)` |
+| `%answers:NAME,NAME%` | At the top of a template that others include: of what it sets, only these variables are still set when it is done |
 | `%set:PATH#ATTR=VALUE%` | Sets an attribute for that place, for the rest of this template; the model stays as it is, and so do nodes that inherit from there |
 | `%ifin:PATH=LIST%` `%ifnin:PATH=LIST%` | If the value at PATH is one of those in the list at LIST |
 | `%ifisa:NODE=KIND%` `%ifnisa:NODE=KIND%` | If NODE is KIND, or a kind of it at any distance. If KIND is the path of a list of nodes, it is enough to be of one of them |
 | `%ifdef:PATH%` `%ifndef:PATH%` `%ifeq:PATH=VALUE%` `%ifneq:PATH=VALUE%` `%iflast%` `%ifnlast%` `%ifreal:PATH%` `%ifnreal:PATH%` | Chooses, with `%else%` and `%endif%` |
 
-`%include:TEMPLATE|A=VALUE|B=VALUE%` sets variables that are put back as they were when that template is done. What it
-sets itself stays, so it can answer in a variable.
+`%include:TEMPLATE|A=VALUE|B=VALUE%` sets variables that are put back as they were when that template is done.
+
+What an included template sets itself stays set, unless it begins with `%answers:NAME%`. Then only the variables that are
+named there do, and `%answers%` names none. So it can use any name inside, such as `SEP`, without disturbing who includes
+it, and its first lines tell what it gives back. What it sets on a node, as `PATH#ATTR`, stays in any case.
 
 `%ifreal:` is true for what is stored at that place, and not for what is inherited there.
 

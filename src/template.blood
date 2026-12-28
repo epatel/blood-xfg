@@ -123,7 +123,7 @@ fn because(p: Place, more: Vec<Origin>) -> Vec<Origin> {
 const MAX_INCLUDES: u64 = 50
 
 fn with_arg() -> Vec<str> {
-    ["file", "file+", "include", "block", "local", "set", "fail", "ifdef", "ifndef", "ifreal", "ifnreal", "ifeq", "ifneq", "ifin", "ifnin", "ifisa", "ifnisa"]
+    ["file", "file+", "include", "answers", "block", "local", "set", "fail", "ifdef", "ifndef", "ifreal", "ifnreal", "ifeq", "ifneq", "ifin", "ifnin", "ifisa", "ifnisa"]
 }
 
 fn without_arg() -> Vec<str> {
@@ -156,6 +156,9 @@ fn parse_tag(line: str) -> Option<Tag> fails { Error } {
         if s.byte(end) != '%' {
             fail error(.Syntax, "%$word% takes no argument")
         }
+        return .Some(Tag { word, arg: "" })
+    }
+    if word == "answers" && s.byte(end) == '%' {
         return .Some(Tag { word, arg: "" })
     }
     let close = s.find_from("%", end + 1) ?? s.len()
@@ -386,7 +389,7 @@ fn takes_two(word: str) -> bool {
     word == "ifeq" || word == "ifneq" || word == "ifin" || word == "ifnin" || word == "ifisa" || word == "ifnisa"
 }
 
-/// What `%include:NAME|A=VALUE|B=VALUE%` sets while that template runs, with what is to be put back after it.
+/// A variable that is set for a while, such as by `%include:NAME|A=VALUE%`, with what is to be put back after it.
 struct Given {
     key: str
     had: Option<Value>
@@ -430,6 +433,70 @@ fn take_back(mut r: Render, given: Vec<Given>) -> () {
             r.traces.made.insert(g.key.clone(), by.clone())
         }
     }
+}
+
+/// The line that says what a template answers with, which only notes can come before.
+fn answers_at(lines: Vec<str>) -> Option<u64> fails { Error } {
+    for i in 0..lines.len() {
+        let read = parse_tag(lines[i])?
+        let .Some(tag) = read else {
+            return .None
+        }
+        if tag.word == "answers" {
+            return .Some(i)
+        }
+        if tag.word != "note" {
+            return .None
+        }
+    }
+    .None
+}
+
+/// The variables that a template answers with, or nothing if all that it sets stays set.
+fn answers_of(lines: Vec<str>) -> Option<Vec<str>> fails { Error } {
+    let at = answers_at(lines)?
+    let .Some(i) = at else {
+        return .None
+    }
+    let read = parse_tag(lines[i])?
+    let .Some(tag) = read else {
+        return .None
+    }
+    let out: Vec<str> = []
+    if tag.arg.trim().is_empty() {
+        return .Some(out)
+    }
+    for part in tag.arg.split(",") {
+        let name = part.trim().clone()
+        if name.is_empty() || name.contains("#") || name.contains("$") {
+            fail error(.Syntax, "expected %answers:name,name%")
+        }
+        out.push(name)
+    }
+    .Some(out)
+}
+
+/// Puts the variables back as they were before an included template, but for its answers. What it has set
+/// on nodes stays, since that is about the model and not about the template.
+fn keep_answers(mut r: Render, name: str, names: Vec<str>, move vars: Map<str, Value>, move made: Map<str, Vec<Origin>>) -> () fails { Error } {
+    for x in names {
+        if !r.vars.contains(x) {
+            fail error(.Refused, "template '$name' says that it answers with '$x', but doesn't set it")
+        }
+    }
+    for key in r.vars.keys_view() {
+        if key.contains("#") || names.contains(key) {
+            if r.vars.get_cloned(key) is .Some(v) {
+                vars.insert(key.clone(), v.clone())
+            }
+            let _ = made.remove(key)
+            if r.traces.made.get_cloned(key) is .Some(by) {
+                made.insert(key.clone(), by.clone())
+            }
+        }
+    }
+    r.vars = vars
+    r.traces.made = made
 }
 
 fn find_template(lib: Vec<Template>, name: str) -> u64 fails { Error } {
@@ -539,6 +606,12 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
         }
         return i + 1
     }
+    if tag.word == "answers" {
+        if answers_at(lines)? != .Some(i) {
+            fail error(.Syntax, "%answers% has to be at the top of a template, where only %note% can come before it")
+        }
+        return i + 1
+    }
     if tag.word == "fail" {
         fail error(.Refused, expand(t, r.vars, p.scope, tag.arg)?)
     }
@@ -553,10 +626,17 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
         r.depth += 1
         let by = origins_of(t, r.vars, r.traces, p.scope, parts[0], false)
         let around = inside(t, r, p, tag, i, tag.word, name, false, by)
+        let answers = answers_of(inner)?
+        let vars = if answers.is_some() { r.vars.clone() } else { Map.new<str, Value>() }
+        let made = if answers.is_some() { r.traces.made.clone() } else { Map.new<str, Vec<Origin>>() }
         let given = give(t, mut r, p, parts)?
         run(t, lib, mut r, Place { name, scope: p.scope.clone(), last: p.last, because: because(p, by), around }, inner, 0, inner.len())?
         r.depth -= 1
-        take_back(mut r, given)
+        if answers is .Some(names) {
+            keep_answers(mut r, lib[id].name, names, vars, made)?
+        } else {
+            take_back(mut r, given)
+        }
         return i + 1
     }
     let closer = family(tag.word)
@@ -603,10 +683,12 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
                     let scope = list.path.clone()
                     scope.push("(${n + 1})")
                     let key = set_key(scope, "value")
+                    // The same list may be gone through around this.
+                    let had: Vec<Given> = [Given { key: key.clone(), had: r.vars.get_cloned(key), made: r.traces.made.get_cloned(key) }]
                     r.vars.insert(key.clone(), list.items[n].clone())
                     r.traces.made.insert(key.clone(), by.clone())
                     run(t, lib, mut r, Place { name: p.name.clone(), scope, last: n + 1 == list.items.len(), because: why.clone(), around: around.clone() }, lines, i + 1, end)?
-                    let _ = r.vars.shift_remove(key)
+                    take_back(mut r, had)
                 }
                 return end + 1
             }

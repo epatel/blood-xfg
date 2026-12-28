@@ -230,6 +230,7 @@ fn tag_help(mut b: html.Buffer) -> () {
         ("%include:TEMPLATE%", "runs another template here; with |NAME=VALUE after its name, that is set while it runs"),
         ("%ifdef:PATH% … %else% … %endif%", "if there is such a place; also ifeq:PATH=VALUE, ifin:PATH=LIST, ifisa:NODE=KIND, iflast and ifreal, and with an n as in ifneq the opposite"),
         ("%set:NAME=VALUE%", "a variable, read as $$(NAME)"),
+        ("%answers:NAME%", "at the top of a template that others include: of what it sets, only this is still set when it is done; %answers% if nothing is"),
         ("%local:PATH% … %endlocal%", "makes PATH the current node"),
     ] {
         b.element("dt", [], tag)

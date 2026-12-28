@@ -1,5 +1,6 @@
 %note% Answers in ORDER with the places of the buses, each after those that go into it, starting at the bus BUS.
 %note% It includes itself. The mark that a bus is done is only there while a template runs, and is not in the model.
+%answers:ORDER,SEP%
 %ifndef:$(BUS)#done%
 %set:$(BUS)#done=yes%
 %block:buses%

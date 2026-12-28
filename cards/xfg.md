@@ -165,15 +165,17 @@ A tag has a line to itself. `gen` runs the templates that are stored with `--ent
 | `%block:PATH%` … `%endblock%` | once for each node in PATH, or each item of a list, as `this` |
 | `%include:TEMPLATE%` | runs another template here |
 | `%local:PATH%` … `%endlocal%` | makes another node `this` |
-| `%set:NAME=VALUE%` | a variable, read as `$(NAME)`. It holds from there on, also after the loop or the included template that it is set in |
+| `%set:NAME=VALUE%` | a variable, read as `$(NAME)`. It holds from there on, also after the loop that it is set in |
+| `%answers:NAME,NAME%` | at the top of a template that others include: only these variables are still set when it is done |
 | `%fail:TEXT%` | stops everything with this message, for what no rule can say |
 | `%ifdef:PATH%` `%ifndef:PATH%` `%ifeq:PATH=VALUE%` `%ifneq:PATH=VALUE%` `%iflast%` `%ifnlast%` | chooses, with `%else%` and `%endif%` |
 | `%ifreal:PATH%` `%ifnreal:PATH%` | if PATH is stored right there, and not only inherited |
 | `%ifin:PATH=LIST%` `%ifnin:PATH=LIST%` | if the value at PATH is one of those in the list at LIST |
 | `%ifisa:NODE=KIND%` `%ifnisa:NODE=KIND%` | if NODE is KIND, or a kind of it at any distance. KIND can be the path of a list of nodes: then if it is of one of them |
 
-`%include:TEMPLATE|A=VALUE|B=VALUE%` sets variables that are put back as they were when that template is done. What it
-sets itself stays, so it can answer in a variable.
+`%include:TEMPLATE|A=VALUE|B=VALUE%` sets variables that are put back as they were when that template is done.
+Begin each template that others include with `%answers:NAME%`, or `%answers%` if it only writes text. Then nothing else that it
+sets can disturb who includes it. Without that line all that it sets stays set. It can read what was set before it either way.
 
 In `%ifeq:PATH=VALUE%` the left side is a path and the right side is text, so to compare with another value it is
 `%ifeq:this=$(other)%`. It fails if there is nothing at PATH; ask that with `%ifdef:PATH#value%` around it.

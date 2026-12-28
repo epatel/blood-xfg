@@ -86,3 +86,29 @@ test "a template can stop and say why" {
         assert written_by("%ifeq:s.tag=x%\n%fail:no%\n%endif%\nfine\n")? == "fine\n"
     }
 }
+
+test "a template keeps what it sets to itself, but for its answers" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        hosts()?
+        put_template(Template { name: "sum", body: "%note% Adds.\n%answers: SUM , MORE%\n%set:SEP=x%\n%set:SUM=$$(A)$$(SEP)%\n%set:MORE=$$(MORE)!%\n%set:s#seen=yes%\n", entry: false })?
+        // SEP and A are as they were, B isn't left, and what is set on a node is.
+        assert written_by("%set:SEP=,%\n%set:A=1%\n%set:MORE=m%\n%include:sum|A=2|B=3%\n%include:sum|A=4%\n$$(SEP) $$(A) $$(SUM) $$(MORE) $$(s#seen)\n%ifdef:B%\nleft\n%endif%\n")? == ", 1 4x m!! yes\n"
+        // An answer wins over what was given with the same name.
+        assert written_by("%set:MORE=m%\n%include:sum|A=2|MORE=n%\n$$(MORE)\n")? == "n!\n"
+        assert written_by("%include:sum|A=2%\n")?.ends_with("NotFound: MORE")
+        // It holds for what is included in it too.
+        put_template(Template { name: "outer", body: "%answers%\n%set:MORE=o%\n%include:sum|A=5%\n$$(SUM)$$(MORE)\n", entry: false })?
+        assert written_by("%set:MORE=m%\n%include:outer%\n$$(MORE)\n%ifndef:SUM%\nnone\n%endif%\n")? == "5xo!\nm\nnone\n"
+        for (body, wrong) in [("%answers:NO%\n", "template 'bad' says that it answers with 'NO', but doesn't set it"), ("%set:X=1%\n%answers:X%\n", "has to be at the top"), ("%answers:X,%\n", "expected %answers:name,name%"), ("%answers:s#x%\n", "expected %answers:name,name%")] {
+            put_template(Template { name: "bad", body: body.clone(), entry: false })?
+            assert written_by("%include:bad%\n")?.contains(wrong)
+        }
+    }
+}
+
+test "a list can be gone through inside itself" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        hosts()?
+        assert written_by("%block:s.tags%\n%block:s.tags%\n$$(this)\n%endblock%\n$$(this).\n%endblock%\n")? == "x\ny\nx.\nx\ny\ny.\n"
+    }
+}

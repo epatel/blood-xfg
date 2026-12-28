@@ -1,5 +1,6 @@
 %note% Gives in BACK the service that nginx passes requests for SITE to: its `api`, or itself if it has a port.
 %note% It is `none` for what has no domain, or has nothing behind it.
+%answers:BACK%
 %set:BACK=none%
 %ifdef:$(SITE).domain#value%
 %ifdef:$(SITE).port#value%

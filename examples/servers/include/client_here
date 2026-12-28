@@ -1,4 +1,5 @@
 %note% Asks if anything on host HOST connects to service TO, and answers in CLIENT.
+%answers:CLIENT%
 %set:CLIENT=no%
 %block:services%
 %ifisa:$(HOST)=this.on%

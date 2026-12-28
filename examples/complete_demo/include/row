@@ -1,5 +1,6 @@
 %note% Answers in ROW with the sixteen steps of the sound at SOUND in the pattern at PATTERN, as x and -.
 %note% Also in NUMBERS with the note of each step for C, 0 where there is none, and in NOTES with the same as JSON.
+%answers:ROW,NUMBERS,NOTES%
 %set:ROW=%
 %set:NUMBERS=%
 %set:NOTES=%
