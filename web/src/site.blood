@@ -211,7 +211,10 @@ fn show(id: u32, query: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sy
             let path = text_in(query, "path")
             http.Response.html(200, log_page(frame("History", "", path)?, path, xfg.show_log(path)?)?)
         }
-        5 => http.Response.html(200, problems_page(frame("To fix", "", "/problems", did_in(query))?, to_fix(xfg.load_with_files()?, xfg.templates()?)?)?)
+        5 => {
+            let t = xfg.load_with_files()?
+            http.Response.html(200, problems_page(frame("To fix", "", "/problems", did_in(query))?, t, to_fix(t, xfg.templates()?)?, [])?)
+        }
         6 => {
             let lib = xfg.templates()?
             http.Response.html(200, files_page(frame("Files", "", "/files", did_in(query))?, make(xfg.load_with_files()?, lib), lib)?)
@@ -357,7 +360,7 @@ fn suppose_typed(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std
     fail Supposed { tree: xfg.load_with_files()? }
 }
 
-/// A node's page as it is once what is typed on it is stored. Stores nothing.
+/// A node's page, or the one with what to fix, as it is once what is typed on it is stored. Stores nothing.
 fn supposed_node(form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
     let t = xfg.load_with_files()?
     try {
@@ -369,6 +372,10 @@ fn supposed_node(form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys
         e => fail e
     }
     let at = text_in(form, "at")
+    if at == "/problems" {
+        let places = [xfg.parse_ref(x.place).path.clone() for x in typed_in(form)]
+        return http.Response.html(200, problems_page(frame("", "", at)?, t, to_fix(t, xfg.templates()?)?, places)?)
+    }
     http.Response.html(200, node_page(t, frame("", "", at)?, at, xfg.templates()?)?)
 }
 

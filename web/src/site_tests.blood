@@ -138,7 +138,7 @@ test "a form follows the rules in the model" {
         assert page.contains("it has to be set")
         assert page.contains("from <a href=\"/node?path=kinds.web.url\">kinds.web.url</a>, read-only")
         assert !get("/node?path=kinds.web").contains("it has to be set")
-        assert get("/problems").contains("href=\"/node?path=site.shop#v-level\"")
+        assert get("/problems").contains("id=\"v-site.shop.level\"")
         let port = [("place", "site.shop.port"), ("was", "80"), ("from", "kinds.web.port"), ("at", "site.shop"), ("value", "70000")]
         assert send("/set", port).contains("&#39;70000&#39; is not a whole number, at most 65535")
         assert value("site.shop.port")? == "80"
@@ -967,5 +967,24 @@ test "files are generated from the browser once nothing is left to fix" {
         provide { Into(Setup { out: "mine", script: "", db: "x.db", xfg: "", temp: "tmp" }), Site(8391) } {
             assert send("/generate", [("id", undo_id()?)]).contains("xfg didn&#39;t make it") && std.sys.Fs.read_text("mine/x")? == "1"
         }
+    }
+}
+
+test "what is wrong is fixed in the list" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), NoTarget, Site(8391) } {
+        sample()?
+        xfg.set(xfg.parse_ref("kinds.web.port#form-type"), "int")?
+        xfg.set(xfg.parse_ref("site.shop.port"), "many")?
+        xfg.set(xfg.parse_ref("site.host#form-choices"), "oslo, rome")?
+        let page = get("/problems")
+        assert page.contains("<h1>2 to fix</h1>") && page.contains("id=\"v-site.host\"") && page.contains("<option value=\"oslo\">") && page.contains("<p id=\"after\" aria-live=\"polite\"></p>")
+        let one: Vec<(str, str)> = [("at", "/problems"), ("also.0.place", "site.host"), ("also.0.was", "sthlm"), ("also.0.from", "site.host"), ("also.0.value", "oslo")]
+        let then = send("/node/form", one)
+        // It stays on the page while it is typed.
+        assert then.contains("id=\"v-site.host\"") && then.contains("Once this is saved, 1 is left to fix.") && value("site.host")? == "sthlm"
+        let both: Vec<(str, str)> = [("place", "site.shop.port"), ("was", "many"), ("from", "site.shop.port"), ("value", "82"), ("at", "/problems"), ("also.0.place", "site.host"), ("also.0.was", "sthlm"), ("also.0.from", "site.host"), ("also.0.value", "oslo")]
+        assert send("/node/form", both).contains("Once this is saved, nothing is left to fix.")
+        assert send("/set", both) == "303 /problems" && get("/problems").contains("Nothing to fix")
+        assert value("site.host")? == "oslo" && value("site.shop.port")? == "82"
     }
 }

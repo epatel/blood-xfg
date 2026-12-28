@@ -138,6 +138,7 @@ const supposeNode = () => {
       const row = document.getElementById(next.id);
       if (row) followNode(row, next);
     }
+    document.getElementById('after')?.replaceWith(page.getElementById('after') ?? '');
     mark();
   });
 };

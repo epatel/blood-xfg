@@ -381,8 +381,9 @@ fn rule_form(mut b: html.Buffer, at: str) -> () {
     b.close("form")
 }
 
-fn problems_page(f: Frame, x: ToFix) -> html.Html fails { xfg.Error } {
-    let list = x.list
+/// What is to be fixed, each with its field. `typed` are the places that are being changed on the page, which
+/// stay on it when nothing is wrong with them any more.
+fn problems_page(f: Frame, t: xfg.Tree, x: ToFix, typed: Vec<str>) -> html.Html fails { xfg.Error } {
     let n = count_to_fix(x)
     let b = html.Buffer.new()
     begin(mut b, f)
@@ -392,30 +393,41 @@ fn problems_page(f: Frame, x: ToFix) -> html.Html fails { xfg.Error } {
     } else {
         b.element("p", [("class", "lead")], "Nothing can be generated until this is fixed.")
     }
-    b.open("ul", [("class", "nodes")])
-    for i in 0..std.num.min(list.len(), MAX_HITS) {
-        let parts = list[i].path.split(".")
-        let inside = std.text.join([parts[k].clone() for k in 0..parts.len() - 1], ".")
-        b.open("li", [])
-        b.element("a", [("href", "${link(inside)}#v-${parts[parts.len() - 1]}")], list[i].path)
-        b.element("span", [], list[i].what)
-        b.close("li")
+    b.element("p", [("id", "after"), ("aria-live", "polite")], if typed.is_empty() { "" } else if n == 0 { "Once this is saved, nothing is left to fix." } else { "Once this is saved, $n ${if n == 1 { "is" } else { "are" }} left to fix." })
+    let paths = typed.clone()
+    for p in x.list {
+        if !paths.contains(p.path) && paths.len() < MAX_HITS {
+            paths.push(p.path.clone())
+        }
+    }
+    let list: Vec<Row> = []
+    for path in paths {
+        if row(t, path, path, "value")? is .Some(r) {
+            list.push(r.clone())
+        }
+    }
+    b.open("div", [("class", "fixes")])
+    rows(mut b, list, "/problems")
+    b.close("div")
+    if x.list.len() > MAX_HITS {
+        b.element("p", [], "Only the first $MAX_HITS are shown.")
     }
     if !x.wrong.is_empty() {
-        b.open("li", [])
+        b.element("h2", [], "The files can't be made")
+        b.open("p", [])
         let parts = x.at.split(":")
         let line = if parts.len() == 2 { std.num.parse_u64(parts[1]) ?? 0 } else { 0 }
         if line > 0 {
             b.element("a", [("href", line_link(parts[0], line))], "${parts[0]}, line $line")
-        } else {
-            b.element("a", [("href", "/files")], "The files")
+            b.text(": ")
         }
-        b.element("span", [], "The files can't be made: ${x.wrong}")
-        b.close("li")
-    }
-    b.close("ul")
-    if list.len() > MAX_HITS {
-        b.element("p", [], "Only the first $MAX_HITS are shown.")
+        // It begins with the same place.
+        let told = "${x.at}: "
+        b.element("span", [("class", "wrong")], if line > 0 && x.wrong.starts_with(told) { x.wrong[told.len()..x.wrong.len()] } else { x.wrong })
+        b.close("p")
+        if !x.list.is_empty() {
+            b.element("p", [("class", "help")], "This may be because of a value above.")
+        }
     }
     end(move b)?
 }

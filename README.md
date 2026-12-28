@@ -147,7 +147,7 @@ to change it, or to take it away with the line that ends it.
 
 What a text is made for can be removed there too, and so can a value that is set at that place. First it shows what
 goes away in every file, and what still refers to it. If the files need it, it can be removed all the same, and
-"To fix" then lists what is wrong.
+"To fix" then lists what is wrong. Each value there has its field, and those that are changed are saved together.
 
 "Show lines that are left out", above a file, puts in what conditions and empty loops leave out, in grey and as the
 template has it. Click one to see what left it out, and to set the value that it waits for.
