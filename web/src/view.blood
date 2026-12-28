@@ -132,6 +132,71 @@ fn kind_of(t: xfg.Tree, path: Vec<str>) -> str {
     ""
 }
 
+/// The node stored at `path` itself, if there is one.
+fn node_at(t: xfg.Tree, path: str) -> Option<u64> fails { xfg.Error } {
+    let from = xfg.sources(t, xfg.split_path(path)?)
+    if !from.is_empty() && xfg.path_of(t, from[0]) == path { .Some(from[0]) } else { .None }
+}
+
+/// What the node at `path` itself says it is a kind of, or nothing.
+fn own_kind(t: xfg.Tree, path: str) -> str fails { xfg.Error } {
+    if node_at(t, path)? is .Some(id) {
+        if t.nodes[id].isa is .Some(base) {
+            return xfg.path_of(t, base)
+        }
+    }
+    ""
+}
+
+/// Paths to suggest as a kind: those in use, and the nodes beside them.
+fn kinds_in_use(t: xfg.Tree) -> Vec<str> {
+    let groups = Set.new<u64>()
+    for n in t.nodes {
+        if n.isa is .Some(base) {
+            let _ = groups.insert(t.nodes[base].parent)
+        }
+    }
+    let out: Vec<str> = []
+    for i in 1..t.nodes.len() {
+        if groups.contains(t.nodes[i].parent) {
+            out.push(xfg.path_of(t, i))
+        }
+    }
+    out
+}
+
+/// Where a node is among the ones stored beside it.
+struct Order {
+    /// The others, in order.
+    others: Vec<str>
+    /// The one after it, or nothing when it is last.
+    next: str
+    /// Its place is that of an inherited node with the same name, so moving it changes nothing.
+    fixed: bool
+}
+
+fn order_of(t: xfg.Tree, id: u64) -> Order {
+    let up = t.nodes[id].parent
+    let name = t.nodes[id].name.clone()
+    let out = Order { others: [], next: "", fixed: false }
+    let passed = false
+    for c in t.nodes[up].children {
+        if c == id {
+            passed = true
+        } else {
+            if passed && out.next.is_empty() {
+                out.next = t.nodes[c].name.clone()
+            }
+            out.others.push(t.nodes[c].name.clone())
+        }
+    }
+    let above = xfg.sources(t, xfg.split_path(xfg.path_of(t, up)) ?? [])
+    for k in 1..above.len() {
+        out.fixed = out.fixed || xfg.own_child(t, above[k], name).is_some()
+    }
+    out
+}
+
 /// The stored nodes that say they are a kind of the one at `path`.
 fn members(t: xfg.Tree, path: str) -> Vec<str> {
     let out: Vec<str> = []

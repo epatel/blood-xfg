@@ -102,20 +102,29 @@ fn file_page(f: Frame, file: xfg.OutFile) -> html.Html fails { xfg.Error } {
     end(move b)?
 }
 
-/// What a value's change does, with a button to go through with it.
-fn preview_page(f: Frame, r: xfg.Ref, form: Vec<(str, str)>, before: Made, after: Made) -> html.Html fails { xfg.Error } {
+/// A change that is shown before it is made.
+struct Plan {
+    path: str
+    lines: Vec<Line>
+    /// Where the form goes to make it, and what the button says.
+    action: str
+    button: str
+}
+
+/// What a change does, with a button to go through with it.
+fn preview_page(f: Frame, plan: Plan, form: Vec<(str, str)>, before: Made, after: Made) -> html.Html fails { xfg.Error } {
     let b = html.Buffer.new()
     begin(mut b, f)
-    crumbs(mut b, r.path)
-    b.element("h1", [], "Not saved yet")
+    crumbs(mut b, plan.path)
+    b.element("h1", [], if plan.action == "/remove" { "Not deleted yet" } else { "Not saved yet" })
     b.element("p", [("class", "kind")], text_in(form, "place"))
-    show_lines(mut b, compare("${text_in(form, "was")}\n", "${text_in(form, "value")}\n"))
-    b.open("form", [("method", "post"), ("action", "/set"), ("class", "add")])
-    for name in ["place", "was", "from", "at", "value"] {
+    show_lines(mut b, plan.lines)
+    b.open("form", [("method", "post"), ("action", plan.action.clone()), ("class", "add")])
+    for name in ["place", "was", "from", "at", "id", "value"] {
         hidden(mut b, name, text_in(form, name))
     }
-    b.element("button", [], "Save")
-    b.element("a", [("href", link(f.at))], "Don't save")
+    b.element("button", [], plan.button)
+    b.element("a", [("href", link(f.at))], if plan.action == "/remove" { "Keep it" } else { "Don't save" })
     b.close("form")
     effect(mut b, before, after, "", "")
     end(move b)?

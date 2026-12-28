@@ -191,7 +191,7 @@ pub fn remove(path: str) -> () needs { sql.Db } fails { sql.Error, Error } {
             let user = path_of(t, i)
             let used = path_of(t, base)
             if within(used, path) && !within(user, path) {
-                fail error(.Refused, "'$user' is a '$used'")
+                fail error(.Refused, "'$path' can't be removed: '$user' is a kind of '$used'")
             }
         }
     }

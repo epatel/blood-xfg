@@ -105,18 +105,31 @@ struct Tried {
 }
 
 /// Always fails, with the files before and after when the change itself can be made.
-fn try_set(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error, Tried } {
+fn try_change(id: u32, form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error, Tried } {
     let lib = xfg.templates()?
     let before = make(xfg.load()?, lib)
-    let _ = apply(10, form)?
+    let _ = apply(id, form)?
     fail Tried { before, after: make(xfg.load()?, lib) }
 }
 
-fn preview_set(form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error } {
+/// How a change is told before it is made.
+fn plan_of(t: xfg.Tree, id: u32, form: Vec<(str, str)>) -> Plan fails { xfg.Error } {
+    let place = text_in(form, "place")
+    let was = text_in(form, "was")
+    let value = text_in(form, "value")
+    match id {
+        18 => Plan { path: place, lines: compare(if was.is_empty() { "" } else { "is a $was\n" }, if value.is_empty() { "" } else { "is a $value\n" }), action: "/kind", button: "Save" }
+        19 => Plan { path: place, lines: compare(if was.is_empty() { "is last\n" } else { "comes before $was\n" }, if value.is_empty() { "is last\n" } else { "comes before $value\n" }), action: "/move", button: "Save" }
+        22 => Plan { path: place, lines: compare("$place\n${xfg.show_tree(t, place)?}", ""), action: "/remove", button: "Delete" }
+        _ => Plan { path: xfg.parse_ref(place).path, lines: compare("$was\n", "$value\n"), action: "/set", button: "Save" }
+    }
+}
+
+fn preview(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error } {
     let before = Made { files: [], wrong: "", at: "" }
     let after = before.clone()
     try {
-        sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { try_set(form)? } }?
+        sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { try_change(id, form)? } }?
     } catch {
         Tried { before: was, after: then } => {
             before = was.clone()
@@ -124,8 +137,8 @@ fn preview_set(form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.C
         }
         e => fail e
     }
-    let r = xfg.parse_ref(text_in(form, "place"))
-    http.Response.html(200, preview_page(frame("Preview", "", text_in(form, "at"))?, r, form, before, after)?)
+    let plan = plan_of(xfg.load()?, id, form)?
+    http.Response.html(200, preview_page(frame("Preview", "", text_in(form, "at"))?, plan, form, before, after)?)
 }
 
 fn show(id: u32, query: Vec<(str, str)>) -> http.Response needs { sql.Db } fails { sql.Error, xfg.Error } {
@@ -273,6 +286,38 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock } 
             xfg.remove_template(typed.name)?
             let _ = xfg.close_change()?
         }
+        18 => {
+            if own_kind(xfg.load()?, place)? != text_in(form, "was") {
+                fail xfg.error(.Refused, "the kind of $place was changed by someone else meanwhile")
+            }
+            if value.trim() != text_in(form, "was") {
+                let base = value.trim().clone()
+                xfg.open_change(if base.is_empty() { "web: isa $place" } else { "web: isa $place $base" })?
+                if base.is_empty() { xfg.clear_isa(place)? } else { xfg.set_isa(place, base)? }
+                let _ = xfg.close_change()?
+            }
+        }
+        19 => {
+            let t = xfg.load()?
+            let here = node_at(t, place)?
+            let .Some(node) = here else {
+                fail xfg.error(.NotFound, "'$place' is not stored here")
+            }
+            if order_of(t, node).next != text_in(form, "was") {
+                fail xfg.error(.Refused, "the order around $place was changed by someone else meanwhile")
+            }
+            if value != text_in(form, "was") {
+                xfg.open_change(if value.is_empty() { "web: move $place" } else { "web: move $place $value" })?
+                xfg.move_node(place, if value.is_empty() { .None } else { .Some(value) })?
+                let _ = xfg.close_change()?
+            }
+        }
+        22 => {
+            check_change(xfg.next_undo()?, form)?
+            xfg.open_change("web: rm $place")?
+            xfg.remove(place)?
+            let _ = xfg.close_change()?
+        }
         13 => {
             check_change(xfg.next_undo()?, form)?
             let _ = xfg.undo()?
@@ -341,7 +386,13 @@ fn answer(req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock } {
     let form = http.Form.parse(std.text.from_utf8_slice(if post { req.body_bytes() } else { req.query() }) ?? "")
     try {
         if req.route_id() == 20 {
-            preview_set(form)?
+            preview(10, form)?
+        } else if req.route_id() == 23 {
+            preview(18, form)?
+        } else if req.route_id() == 24 {
+            preview(19, form)?
+        } else if req.route_id() == 25 {
+            preview(22, form)?
         } else if req.route_id() == 21 {
             sql.tx { mut tx => provide { sql.InTx(tx.id()) } { preview_template(form)? } }?
         } else if post {
@@ -385,6 +436,12 @@ pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock } {
         b.add(.Post, "/template/remove", 17)?
         b.add(.Post, "/preview/set", 20)?
         b.add(.Post, "/preview/template", 21)?
+        b.add(.Post, "/kind", 18)?
+        b.add(.Post, "/move", 19)?
+        b.add(.Post, "/remove", 22)?
+        b.add(.Post, "/preview/kind", 23)?
+        b.add(.Post, "/preview/move", 24)?
+        b.add(.Post, "/preview/remove", 25)?
         b.add(.Post, "/undo", 13)?
         b.add(.Post, "/redo", 14)?
     }

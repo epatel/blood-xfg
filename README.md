@@ -81,6 +81,9 @@ and what the files become is shown while you type. "Preview" next to a value doe
 makes the change, generates everything, shows the lines that differ, and takes the change back. Nothing is
 saved until "Save", and the browser never writes the files themselves; that is for `xfg gen`.
 
+"Change this node" on a node's page sets its kind, moves it among the nodes beside it, or deletes it with all
+that is in it. Deleting always shows first what goes away and which files change.
+
 ### Rules for values
 
 A value can say how it is to be filled in, with attributes that are inherited like everything else, so one

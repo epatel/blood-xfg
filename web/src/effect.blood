@@ -191,7 +191,14 @@ fn effect(mut b: html.Buffer, before: Made, after: Made, name: str, line: str) -
             b.element("p", [], "It is the same without this change.")
         }
     } else if !list.is_empty() {
-        b.element("h2", [], if before.wrong.is_empty() { "${list.len()} of ${count_of(after.files.len(), "file", "files")} would change" } else { "The files can be made again" })
+        // Files that are no longer made count too.
+        let total = after.files.len()
+        for d in list {
+            if d.how == "gone" {
+                total += 1
+            }
+        }
+        b.element("h2", [], if before.wrong.is_empty() { "${list.len()} of ${count_of(total, "file", "files")} would change" } else { "The files can be made again" })
         for i in 0..std.num.min(list.len(), MAX_FILES) {
             b.element("h3", [], if list[i].how == "changed" { list[i].path } else if list[i].how == "new" { "${list[i].path}, a new file" } else { "${list[i].path}, no longer made" })
             show_lines(mut b, list[i].lines)

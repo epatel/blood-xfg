@@ -203,6 +203,7 @@ test "a template is previewed, saved, undone and deleted" {
         assert send("/undo", [("id", undo_id()?), ("at", "/template?name=ports")]) == "303 /template?name=ports&did=1"
         assert get("/template?name=ports&did=1").contains("template ports is as it was before")
         assert xfg.template("ports")?.body == "port $$(site.shop.port)\r\n"
+        assert send("/preview/template", [("name", "hosts"), ("known", "entry"), ("was", xfg.template("hosts")?.body), ("value", "")]).contains("1 of 1 file would change")
         assert send("/template/remove", form) == "303 /files"
         assert get("/files").contains("hosts:3: not found: template &#39;ports&#39;")
         assert get("/").contains("but that fails now")
@@ -236,4 +237,65 @@ test "lines are compared" {
     let long = std.text.join(["$i" for i in 0..20], "\n")
     let short = shorten(compare("$long\n", "${long.replace("\n9\n", "\nnine\n")}\n"))
     assert std.text.join([l.mark.clone() for l in short], "") == "…   -+   …"
+}
+
+test "a node's kind is previewed and changed" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+        with_files()?
+        xfg.set(xfg.parse_ref("kinds.slow.port"), "81")?
+        let was = stored()?
+        assert get("/node?path=site.shop").contains("<option value=\"kinds.slow\">kinds.slow</option>")
+        let form = [("place", "site.shop"), ("at", "site.shop"), ("was", "kinds.web"), ("value", "kinds.slow")]
+        let page = send("/preview/kind", form)
+        assert page.contains("- is a kinds.web")
+        assert page.contains("+ port 81")
+        assert stored()? == was
+        assert send("/kind", form) == "303 /node?path=site.shop"
+        assert value("site.shop.port")? == "81"
+        assert send("/kind", form).starts_with("409 ")
+        assert send("/kind", [("place", "site.shop"), ("at", "site.shop"), ("was", "kinds.slow"), ("value", "nowhere")]).starts_with("404 ")
+        assert send("/kind", [("place", "kinds.slow"), ("at", "kinds.slow"), ("was", ""), ("value", "site.shop")]).starts_with("400 ")
+        assert send("/kind", [("place", "site.shop"), ("at", "site.shop"), ("was", "kinds.slow"), ("value", "")]).starts_with("303 ")
+        assert get("/node?path=site.shop").contains("placeholder=\"path of a node, or empty for no kind\"")
+        assert xfg.next_undo()? is .Some(c) && c.what == "web: isa site.shop"
+    }
+}
+
+test "a node is moved" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+        sample()?
+        // site has host and then shop.
+        let form = [("place", "site.shop"), ("at", "site.shop"), ("was", ""), ("value", "host")]
+        assert send("/preview/move", form).contains("+ comes before host")
+        assert send("/move", form) == "303 /node?path=site.shop"
+        assert std.text.join(xfg.child_names(xfg.load()?, ["site"]), " ") == "shop host"
+        assert send("/move", form).starts_with("409 ")
+        assert send("/move", [("place", "site.shop"), ("at", "site.shop"), ("was", "host"), ("value", "")]).starts_with("303 ")
+        assert std.text.join(xfg.child_names(xfg.load()?, ["site"]), " ") == "host shop"
+        // An overridden value stays where it was inherited.
+        xfg.set(xfg.parse_ref("site.shop.port"), "1")?
+        assert !get("/node?path=site.shop.port").contains("Comes before")
+        assert get("/node?path=site.shop.url").contains("only inherited here")
+    }
+}
+
+test "a node is deleted only after showing what goes away" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+        with_files()?
+        assert send("/add", [("at", "site"), ("name", "old.port"), ("value", "9")]).starts_with("303 ")
+        let was = stored()?
+        let form = [("place", "site.old"), ("at", "site.old"), ("id", "1")]
+        let page = send("/preview/remove", form)
+        assert page.contains("Not deleted yet")
+        assert page.contains("- site.old\n</span><span class=\"removed\">- port = 9\n")
+        assert page.contains("No file would change")
+        assert stored()? == was
+        assert send("/remove", form) == "303 /node?path=site"
+        assert get("/node?path=site.old").starts_with("404 ")
+        // Something was changed since the page was shown.
+        assert send("/remove", [("place", "site.shop"), ("at", "site.shop"), ("id", "1")]).starts_with("409 ")
+        assert send("/preview/remove", [("place", "kinds.web"), ("at", "kinds.web"), ("id", "2")]).contains("&#39;site.shop&#39; is a kind of &#39;kinds.web&#39;")
+        assert send("/undo", [("id", "2"), ("at", "site")]).starts_with("303 ")
+        assert value("site.old.port")? == "9"
+    }
 }

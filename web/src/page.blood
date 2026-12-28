@@ -228,6 +228,61 @@ fn add_form(mut b: html.Buffer, at: str) -> () {
     b.close("form")
 }
 
+/// Kind, order and removal. `f.undo` is the latest change, which a removal checks is still the latest.
+fn change_forms(mut b: html.Buffer, t: xfg.Tree, f: Frame, path: str) -> () fails { xfg.Error } {
+    b.open("details", [("class", "change")])
+    b.element("summary", [], "Change this node")
+    let kind = own_kind(t, path)?
+    b.open("form", [("method", "post"), ("action", "/kind"), ("class", "add")])
+    hidden(mut b, "place", path)
+    hidden(mut b, "at", path)
+    hidden(mut b, "was", kind)
+    b.element("label", [("for", "kind")], "Is a")
+    b.void_element("input", [("id", "kind"), ("name", "value"), ("value", kind.clone()), ("list", "kinds"), ("placeholder", "path of a node, or empty for no kind"), ("autocomplete", "off"), ("spellcheck", "false")])
+    b.open("datalist", [("id", "kinds")])
+    for k in kinds_in_use(t) {
+        choice(mut b, k, k, false)
+    }
+    b.close("datalist")
+    b.element("button", [], "Set kind")
+    b.element("button", [("formaction", "/preview/kind")], "Preview")
+    b.close("form")
+    let here = node_at(t, path)?
+    let .Some(id) = here else {
+        b.element("p", [], "It is only inherited here, so it can't be moved or deleted here.")
+        b.close("details")
+        return
+    }
+    let order = order_of(t, id)
+    if !order.others.is_empty() && !order.fixed {
+        b.open("form", [("method", "post"), ("action", "/move"), ("class", "add")])
+        hidden(mut b, "place", path)
+        hidden(mut b, "at", path)
+        hidden(mut b, "was", order.next)
+        b.element("label", [("for", "before")], "Comes before")
+        b.element_with("select", { mut tag =>
+            tag.attr("id", "before")
+            tag.attr("name", "value")
+        }, { mut b =>
+            for name in order.others {
+                choice(mut b, name, name, name == order.next)
+            }
+            choice(mut b, "", "nothing: it is last", order.next.is_empty())
+        })
+        b.element("button", [], "Move")
+        b.element("button", [("formaction", "/preview/move")], "Preview")
+        b.close("form")
+    }
+    b.open("form", [("method", "post"), ("action", "/preview/remove"), ("class", "add")])
+    hidden(mut b, "place", path)
+    hidden(mut b, "at", path)
+    hidden(mut b, "id", if f.undo is .Some(c) { "${c.id}" } else { "" })
+    b.element("button", [], "Delete…")
+    b.element("span", [], "Shows what goes away first.")
+    b.close("form")
+    b.close("details")
+}
+
 /// Sets a rule for the value of the node, where values are: on nodes with nothing in them.
 fn rule_form(mut b: html.Buffer, at: str) -> () {
     b.open("form", [("method", "post"), ("action", "/rule"), ("class", "add")])
@@ -314,6 +369,9 @@ fn node_page(t: xfg.Tree, f: Frame, path: str, lib: Vec<xfg.Template>) -> html.H
         rule_form(mut b, path)
     }
     add_form(mut b, path)
+    if !parts.is_empty() {
+        change_forms(mut b, t, f, path)?
+    }
     let users = members(t, path)
     if !users.is_empty() {
         b.element("h2", [], "Of this kind")
