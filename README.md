@@ -74,6 +74,31 @@ can be used at the same time: a save is refused if the value was changed after t
 It answers only to this computer and has no login. A value that depends on what a template sets can't always be
 worked out on a page.
 
+### Rules for values
+
+A value can say how it is to be filled in, with attributes that are inherited like everything else, so one
+rule on a kind covers every node of that kind:
+
+| attribute | says |
+|---|---|
+| `form-help` | what the value is for |
+| `form-type` | `int`, `node` (the path of a node) or `lines` (text of several lines) |
+| `form-min`, `form-max` | limits for an `int` |
+| `form-choices` | what it can be, separated by commas or lines; `$(databases#subitems)` offers the names below a node |
+| `form-required` | `yes`: it has to be set |
+| `form-readonly` | `yes`: it can't be changed in the browser |
+
+```sh
+xfg set 'kinds.web.port#form-type' int
+xfg set 'kinds.web.port#form-required' yes
+xfg check                                    # lists what breaks its rules, and fails if anything does
+```
+
+The browser makes a fitting field of it, refuses a value that breaks its rule, and lists what is left under
+"To fix". `xfg set` and `xfg gen` don't look at the rules; run `xfg check` first to have a script stop. What a
+kind itself lacks is not listed, since that is for the nodes of the kind to fill in. A value that can't be
+worked out without a template is let through.
+
 ## History
 
 Each command that changes something is one change in the database. `xfg log` lists them, newest first, and

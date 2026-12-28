@@ -10,9 +10,12 @@ struct Row {
     /// The value worked out, or why it can't be.
     result: str
     broken: bool
+    rule: xfg.Rule
+    /// What is wrong with the value under its rule, or empty.
+    complaint: str
     /// Set at this very place, rather than inherited.
     own: bool
-    /// The stored node the value comes from, and the one it hides.
+    /// The stored node the value comes from, or nothing when it isn't set, and the one it hides.
     from: str
     hides: Option<str>
 }
@@ -30,7 +33,7 @@ fn join(path: str, name: str) -> str {
     if path.is_empty() { name.clone() } else { "$path.$name" }
 }
 
-/// The value at `path#attr`, if there is one.
+/// The value at `path#attr`, if there is one or a rule asks for one.
 fn row(t: xfg.Tree, label: str, path: str, attr: str) -> Option<Row> fails { xfg.Error } {
     let has: Vec<u64> = []
     for id in xfg.sources(t, xfg.split_path(path)?) {
@@ -38,8 +41,12 @@ fn row(t: xfg.Tree, label: str, path: str, attr: str) -> Option<Row> fails { xfg
             has.push(id)
         }
     }
+    let rule = if attr == "value" { xfg.rule_of(t, path)? } else { xfg.attribute_rule(attr) }
+    let r = xfg.Ref { path: path.clone(), attr: attr.clone() }
+    let complaint = if has.is_empty() && xfg.in_kind(t, path)? { "" } else { xfg.complaint(t, r, rule)? ?? "" }
+    let place = if attr == "value" { path.clone() } else { "$path#$attr" }
     if has.is_empty() {
-        return .None
+        return if rule.any { .Some(Row { label: label.clone(), place, raw: "", result: "", broken: false, rule, complaint, own: false, from: "", hides: .None }) } else { .None }
     }
     let from = xfg.path_of(t, has[0])
     let own = from == path
@@ -47,15 +54,14 @@ fn row(t: xfg.Tree, label: str, path: str, attr: str) -> Option<Row> fails { xfg
     let raw = t.nodes[has[0]].attrs.get_cloned(attr) ?? ""
     let broken = false
     let result = try {
-        xfg.value_of(t, xfg.Ref { path: path.clone(), attr: attr.clone() })?
+        xfg.value_of(t, r)?
     } catch {
         e => {
             broken = true
             xfg.describe(e)
         }
     }
-    let place = if attr == "value" { path.clone() } else { "$path#$attr" }
-    .Some(Row { label: label.clone(), place, raw, result, broken, own, from, hides })
+    .Some(Row { label: label.clone(), place, raw, result, broken, rule, complaint, own, from, hides })
 }
 
 /// What the node itself says: its own value and its notes.
@@ -70,8 +76,18 @@ fn own_rows(t: xfg.Tree, path: str) -> Vec<Row> fails { xfg.Error } {
     }
     names.sort()
     let out: Vec<Row> = []
+    // Its value comes first, also when it only has rules for one.
+    for name in ["value"] {
+        let found = row(t, name, path, name)?
+        if found is .Some(r) {
+            out.push(r.clone())
+        }
+    }
     for name in names {
-        let found = row(t, if name == "value" { "value" } else { "#$name" }, path, name)?
+        if name == "value" {
+            continue
+        }
+        let found = row(t, "#$name", path, name)?
         if found is .Some(r) {
             out.push(r.clone())
         }
@@ -98,7 +114,7 @@ fn inner_nodes(t: xfg.Tree, path: str) -> Vec<Inner> fails { xfg.Error } {
         let at = join(path, name)
         let parts = xfg.split_path(at)?
         let count = xfg.child_names(t, parts).len()
-        if count > 0 || xfg.lookup(t, parts, "value").is_none() {
+        if count > 0 || (xfg.lookup(t, parts, "value").is_none() && !xfg.rule_of(t, at)?.any) {
             let own = xfg.path_of(t, xfg.sources(t, parts)[0]) == at
             out.push(Inner { name: name.clone(), path: at, own, kind: kind_of(t, parts), count })
         }

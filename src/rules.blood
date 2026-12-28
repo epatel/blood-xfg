@@ -1,0 +1,234 @@
+namespace xfg
+
+// A value can say how it is to be filled in, with attributes that are inherited like all others:
+//
+//   form-help      what it is for
+//   form-type      int, node (the path of a node) or lines (text of several lines)
+//   form-min, form-max   limits for an int
+//   form-choices   what it can be, separated by commas or lines; $(path#subitems) gives the names below a node
+//   form-required  yes: it has to be set
+//   form-readonly  yes: it can't be changed in a form
+//
+// They never stop the xfg command or a template. Forms refuse what breaks them, and `problems` lists it.
+
+/// How a value is to be filled in.
+pub struct Rule {
+    /// Whether anything is said about it at all.
+    pub any: bool
+    pub help: str
+    pub kind: str
+    pub min: Option<i64>
+    pub max: Option<i64>
+    pub choices: Vec<str>
+    pub required: bool
+    pub readonly: bool
+    /// What is wrong with the rule itself, or empty.
+    pub broken: str
+}
+
+pub fn rule_names() -> Vec<str> {
+    ["form-help", "form-type", "form-min", "form-max", "form-choices", "form-required", "form-readonly"]
+}
+
+fn no_rule() -> Rule {
+    Rule { any: false, help: "", kind: "", min: .None, max: .None, choices: [], required: false, readonly: false, broken: "" }
+}
+
+fn split_choices(text: str) -> Vec<str> {
+    let parts = if text.contains("\n") { text.split("\n") } else { text.split(",") }
+    [p.trim().clone() for p in parts if !p.trim().is_empty()]
+}
+
+fn parse_int(text: str) -> Option<i64> {
+    let n: Option<i64> = try std.num.parse_i64(text)
+    n
+}
+
+/// The rule for the value at a path.
+pub fn rule_of(t: Tree, path: str) -> Rule fails { Error } {
+    let rule = no_rule()
+    let parts = split_path(path)?
+    for name in rule_names() {
+        if lookup(t, parts, name).is_none() {
+            continue
+        }
+        rule.any = true
+        let text = try {
+            value_of(t, Ref { path: path.clone(), attr: name.clone() })?
+        } catch {
+            e => {
+                rule.broken = "its $name can't be worked out: ${describe(e)}"
+                continue
+            }
+        }
+        if name == "form-help" {
+            rule.help = text
+        } else if name == "form-type" {
+            rule.kind = text.trim().clone()
+            if rule.kind != "int" && rule.kind != "node" && rule.kind != "lines" {
+                rule.broken = "its form-type is '$text', not int, node or lines"
+            }
+        } else if name == "form-min" || name == "form-max" {
+            let n = parse_int(text.trim())
+            if n.is_none() {
+                rule.broken = "its $name is '$text', not a whole number"
+            }
+            if name == "form-min" { rule.min = n } else { rule.max = n }
+        } else if name == "form-choices" {
+            rule.choices = split_choices(text)
+        } else if name == "form-required" {
+            rule.required = text.trim() == "yes"
+        } else {
+            rule.readonly = text.trim() == "yes"
+        }
+    }
+    rule
+}
+
+/// The rule for an attribute: the ones above have rules of their own, others have none.
+pub fn attribute_rule(attr: str) -> Rule {
+    let rule = no_rule()
+    if attr == "form-type" {
+        rule.choices = ["int", "node", "lines"]
+    } else if attr == "form-required" || attr == "form-readonly" {
+        rule.choices = ["yes", "no"]
+    } else if attr == "form-min" || attr == "form-max" {
+        rule.kind = "int"
+    }
+    rule
+}
+
+/// What is expected, in words; empty when anything goes.
+pub fn expects(r: Rule) -> str {
+    if !r.choices.is_empty() {
+        return "one of ${std.text.join(r.choices, ", ")}"
+    }
+    if r.kind == "node" {
+        return "the path of a node"
+    }
+    if r.kind != "int" {
+        return ""
+    }
+    if r.min is .Some(low) {
+        if r.max is .Some(high) {
+            return "a whole number from $low to $high"
+        }
+        return "a whole number, at least $low"
+    }
+    if r.max is .Some(high) { "a whole number, at most $high" } else { "a whole number" }
+}
+
+/// What is wrong with the value of `r` under a rule. A value that can't be worked out is let through:
+/// it may depend on what a template sets.
+pub fn complaint(t: Tree, r: Ref, rule: Rule) -> Option<str> fails { Error } {
+    if !rule.broken.is_empty() {
+        return .Some(rule.broken.clone())
+    }
+    let found = lookup(t, split_path(r.path)?, r.attr)
+    let raw = if found is .Some(f) { f.value.clone() } else { "" }
+    if raw.is_empty() {
+        return if rule.required { .Some("it has to be set") } else { .None }
+    }
+    let worked: Option<str> = try value_of(t, r)
+    let .Some(value) = worked else {
+        return .None
+    }
+    let fits = true
+    if !rule.choices.is_empty() {
+        fits = rule.choices.contains(value)
+    } else if rule.kind == "node" {
+        let parts: Option<Vec<str>> = try split_path(value)
+        fits = if parts is .Some(p) { !p.is_empty() && !sources(t, p).is_empty() } else { false }
+    } else if rule.kind == "int" {
+        let n = parse_int(value)
+        fits = if n is .Some(i) { i >= (rule.min ?? i) && i <= (rule.max ?? i) } else { false }
+    }
+    if fits { .None } else { .Some("'$value' is not ${expects(rule)}") }
+}
+
+/// Whether the place is stored in a node that others are a kind of. What is missing there is for those
+/// others to fill in.
+pub fn in_kind(t: Tree, path: str) -> bool fails { Error } {
+    let parts = split_path(path)?
+    let at: u64 = 0
+    for name in parts {
+        for n in t.nodes {
+            if n.isa is .Some(base) {
+                if base == at && at != 0 {
+                    return true
+                }
+            }
+        }
+        let next = own_child(t, at, name)
+        let .Some(id) = next else {
+            return false
+        }
+        at = id
+    }
+    false
+}
+
+/// A value that breaks its rule.
+pub struct Problem {
+    pub path: str
+    pub what: str
+}
+
+/// Every place whose value breaks its rule, inherited places too. Nodes that others are a kind of are
+/// left out with all that is in them, since what they lack is for those others to fill in.
+pub fn problems(t: Tree) -> Vec<Problem> fails { Error } {
+    let bases = Set.new<u64>()
+    for n in t.nodes {
+        if n.isa is .Some(base) {
+            let _ = bases.insert(base)
+        }
+    }
+    let out: Vec<Problem> = []
+    let above: Vec<u64> = []
+    visit(t, bases, "", [0], true, mut above, mut out)?
+    out
+}
+
+/// `from` is what [[xfg.sources]] gives for `path`, and `own` whether the node is stored right there.
+fn visit(t: Tree, bases: Set<u64>, path: str, from: Vec<u64>, own: bool, mut above: Vec<u64>, mut out: Vec<Problem>) -> () fails { Error } {
+    // A node inside itself by way of its kind would go on forever.
+    if (own && bases.contains(from[0])) || above.contains(from[0]) {
+        return
+    }
+    let ruled = false
+    for id in from {
+        for name in rule_names() {
+            ruled = ruled || t.nodes[id].attrs.contains(name)
+        }
+    }
+    if ruled {
+        let what = complaint(t, Ref { path: path.clone(), attr: "value" }, rule_of(t, path)?)?
+        if what is .Some(w) {
+            out.push(Problem { path: path.clone(), what: w.clone() })
+        }
+    }
+    above.push(from[0])
+    let names: Vec<str> = []
+    let below = Map.new<str, Vec<u64>>()
+    for id in from {
+        for c in t.nodes[id].children {
+            let name = t.nodes[c].name.clone()
+            let list = below.remove(name) ?? []
+            if list.is_empty() {
+                names.push(name.clone())
+            }
+            let at: Option<u64> = .Some(c)
+            while at is .Some(next) {
+                list.push(next)
+                at = t.nodes[next].isa
+            }
+            below.insert(name, list)
+        }
+    }
+    for name in names {
+        let list = below.remove(name) ?? []
+        let here = own && t.nodes[list[0]].parent == from[0]
+        visit(t, bases, if path.is_empty() { name.clone() } else { "$path.$name" }, list, here, mut above, mut out)?
+    }
+    let _ = above.pop() ?? 0
+}

@@ -29,15 +29,16 @@ h1 + ul, h1 + pre { margin-top: 14px; }
 h2 { margin: 28px 0 8px; font-size: 14px; color: var(--soft); font-weight: 600; }
 .crumbs, .kind { color: var(--soft); overflow-wrap: anywhere; }
 .kind { margin: 2px 0 0; }
-input, textarea, button { font: inherit; color: inherit; }
-input, textarea { width: 100%; min-width: 0; padding: 5px 9px; background: var(--raised); border: 1px solid var(--line); border-radius: 5px; }
-.values input, .values textarea, .result, code, pre { font: 13.5px/1.5 var(--mono); }
+input, textarea, select, button { font: inherit; color: inherit; }
+input, textarea, select { width: 100%; min-width: 0; padding: 5px 9px; background: var(--raised); border: 1px solid var(--line); border-radius: 5px; }
+.values input, .values textarea, .values select, .result, code, pre { font: 13.5px/1.5 var(--mono); }
 textarea { resize: vertical; }
 button { padding: 5px 12px; background: var(--raised); border: 1px solid var(--line); border-radius: 5px; cursor: pointer; white-space: nowrap; }
 button:hover:enabled { border-color: var(--accent); }
 button:disabled { color: var(--soft); opacity: .6; cursor: default; }
 ul { list-style: none; margin: 0; padding: 0; }
 .values li { display: grid; grid-template-columns: minmax(120px, 200px) 1fr minmax(150px, 260px); gap: 3px 14px; align-items: start; padding: 8px 0 8px 12px; border-top: 1px solid var(--line); border-left: 3px solid transparent; }
+.values li.unset { border-left-color: var(--line); }
 .values li { scroll-margin-top: 30vh; }
 .values li.own { border-left-color: var(--accent); }
 .values li:target { background: color-mix(in srgb, var(--accent) 9%, transparent); }
@@ -47,12 +48,16 @@ ul { list-style: none; margin: 0; padding: 0; }
 .edit { display: flex; gap: 8px; align-items: start; }
 .edit button { display: none; }
 .edit:focus-within button { display: block; }
-.inherited .edit input:not(:focus), .inherited .edit textarea:not(:focus) { color: var(--soft); background: transparent; border-style: dashed; }
+.inherited .edit input:not(:focus), .inherited .edit textarea:not(:focus), .inherited .edit select:not(:focus) { color: var(--soft); background: transparent; border-style: dashed; }
 .source { grid-row: 1 / span 2; grid-column: 3; padding-top: 6px; font-size: 13px; color: var(--soft); overflow-wrap: anywhere; }
 .source form { display: inline; }
 .quiet { padding: 0; margin-left: 8px; background: none; border: 0; color: var(--accent); font-size: 13px; }
 .quiet:hover { text-decoration: underline; }
-.result { grid-column: 2; padding: 0 10px; color: var(--soft); white-space: pre-wrap; overflow-wrap: anywhere; }
+.below { grid-column: 2; padding: 0 10px; }
+.wrong { color: var(--bad); font-size: 13px; }
+.help { color: var(--soft); font-size: 13px; max-width: 70ch; white-space: pre-line; }
+.fixed { padding: 6px 10px; font: 13.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.result { color: var(--soft); white-space: pre-wrap; overflow-wrap: anywhere; }
 .result::before { content: "= "; }
 .result.broken { font-family: inherit; font-size: 13px; }
 .own .result.broken { color: var(--bad); }
@@ -60,12 +65,13 @@ ul { list-style: none; margin: 0; padding: 0; }
 .nodes li { display: flex; flex-wrap: wrap; gap: 0 14px; padding: 5px 0 5px 12px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .nodes span, .nodes code { color: var(--soft); font-size: 13px; min-width: 0; }
 .add { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+.add select { flex: 0 1 180px; width: auto; }
 .add input { flex: 1 1 180px; width: auto; }
 pre { overflow-x: auto; padding: 12px; background: var(--raised); border: 1px solid var(--line); border-radius: 5px; }
 @media (max-width: 680px) {
   header, main { padding-left: 16px; padding-right: 16px; }
   .values li { grid-template-columns: 1fr; }
-  .result { grid-column: 1; }
+  .below { grid-column: 1; }
   .values .source { grid-row: auto; grid-column: 1; }
   .edit button { display: block; }
 }

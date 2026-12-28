@@ -32,11 +32,12 @@ fn show_node(path: str) -> http.Response needs { sql.Db } fails { sql.Error, xfg
 
 fn show(id: u32, query: Vec<(str, str)>) -> http.Response needs { sql.Db } fails { sql.Error, xfg.Error } {
     match id {
-        1 => http.Response.html(200, find_page(xfg.load()?, frame("Find", text_in(query, "q"), "")?))
+        1 => http.Response.html(200, find_page(xfg.load()?, frame("Find", text_in(query, "q"), "")?)?)
         2 => {
             let path = text_in(query, "path")
-            http.Response.html(200, log_page(frame("History", "", path)?, path, xfg.show_log(path)?))
+            http.Response.html(200, log_page(frame("History", "", path)?, path, xfg.show_log(path)?)?)
         }
+        5 => http.Response.html(200, problems_page(frame("To fix", "", "")?, xfg.problems(xfg.load()?)?)?)
         _ => show_node(text_in(query, "path"))?
     }
 }
@@ -50,7 +51,30 @@ fn check_seen(t: xfg.Tree, form: Vec<(str, str)>, r: xfg.Ref) -> () fails { xfg.
         }
         fail xfg.error(.Refused, "${r.path} was changed by someone else meanwhile, to '${f.value}'")
     }
+    if text_in(form, "from").is_empty() {
+        return
+    }
     fail xfg.error(.Refused, "${r.path} was removed by someone else meanwhile")
+}
+
+fn rule_at(t: xfg.Tree, r: xfg.Ref) -> xfg.Rule fails { xfg.Error } {
+    if r.attr == "value" { xfg.rule_of(t, r.path)? } else { xfg.attribute_rule(r.attr) }
+}
+
+fn check_writable(t: xfg.Tree, r: xfg.Ref) -> () fails { xfg.Error } {
+    if rule_at(t, r)?.readonly {
+        fail xfg.error(.Refused, "${r.path} is read-only; change its form-readonly rule first")
+    }
+}
+
+/// Sets a value and refuses it if it breaks its rule. The transaction then takes it back.
+fn set_checked(r: xfg.Ref, value: str) -> () needs { sql.Db } fails { sql.Error, xfg.Error } {
+    xfg.set(r, value)?
+    let t = xfg.load()?
+    let wrong = xfg.complaint(t, r, rule_at(t, r)?)?
+    if wrong is .Some(what) {
+        fail xfg.error(.Refused, "${r.path}: $what")
+    }
 }
 
 fn check_change(next: Option<xfg.Change>, form: Vec<(str, str)>) -> () fails { xfg.Error } {
@@ -67,15 +91,19 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock } 
     let r = xfg.parse_ref(place)
     match id {
         10 => {
-            check_seen(xfg.load()?, form, r)?
+            let t = xfg.load()?
+            check_seen(t, form, r)?
+            check_writable(t, r)?
             if value != text_in(form, "was") {
                 xfg.open_change("web: set $place $value")?
-                xfg.set(r, value)?
+                set_checked(r, value)?
                 let _ = xfg.close_change()?
             }
         }
         11 => {
-            check_seen(xfg.load()?, form, r)?
+            let t = xfg.load()?
+            check_seen(t, form, r)?
+            check_writable(t, r)?
             xfg.open_change("web: reset $place")?
             xfg.reset(r)?
             let _ = xfg.close_change()?
@@ -97,6 +125,21 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock } 
             } else {
                 xfg.set(xfg.Ref { path, attr: "value" }, value)?
             }
+            let _ = xfg.close_change()?
+        }
+        15 => {
+            let name = text_in(form, "name")
+            let path = text_in(form, "at")
+            let rule = xfg.Ref { path: path.clone(), attr: name.clone() }
+            if path.is_empty() || !xfg.rule_names().contains(name) {
+                fail xfg.error(.Refused, "'$name' is not a rule for a value")
+            }
+            let had = xfg.lookup(xfg.load()?, xfg.split_path(path)?, name)
+            if had is .Some(f) {
+                fail xfg.error(.Refused, "$path has a $name already, '${f.value}'; change it on its page")
+            }
+            xfg.open_change("web: set $path#$name $value")?
+            set_checked(rule, value)?
             let _ = xfg.close_change()?
         }
         13 => {
@@ -139,7 +182,11 @@ fn change(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.s
 fn trouble(status: u16, what: str, form: Vec<(str, str)>) -> http.Response needs { sql.Db } {
     let bare = Frame { title: "Trouble", query: "", undo: .None, redo: .None, at: text_in(form, "at") }
     let f = frame("Trouble", "", text_in(form, "at")) ?? bare
-    http.Response.html(status, trouble_page(f, what, text_in(form, "value")))
+    try {
+        http.Response.html(status, trouble_page(f, what, text_in(form, "value"))?)
+    } catch {
+        xfg.Error { .. } => http.Response.text(status, what.clone())
+    }
 }
 
 fn answer(req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock } {
@@ -173,10 +220,12 @@ pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock } {
         b.add(.Get, "/node", 4)?
         b.add(.Get, "/find", 1)?
         b.add(.Get, "/log", 2)?
+        b.add(.Get, "/problems", 5)?
         b.add(.Get, "/style.css", 3)?
         b.add(.Post, "/set", 10)?
         b.add(.Post, "/reset", 11)?
         b.add(.Post, "/add", 12)?
+        b.add(.Post, "/rule", 15)?
         b.add(.Post, "/undo", 13)?
         b.add(.Post, "/redo", 14)?
     }

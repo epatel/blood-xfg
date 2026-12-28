@@ -56,6 +56,7 @@ enums {
       Undo { help = "Take back the latest change" }
       Redo { help = "Make the change that was undone last again" }
       Log { help = "List the changes, newest first; with PATH, those at or below it" args { path { isa = "kinds.optional" } } }
+      Check { help = "List the values that break their form- rules" }
       Gen { help = "Generate files into DIR" args { dir { isa = "kinds.default" value = "out" } } }
       Export { help = "Write the database as text files" args { dir { isa = "kinds.arg" } } }
       Import { help = "Fill an empty database from text files" args { dir { isa = "kinds.arg" } } }

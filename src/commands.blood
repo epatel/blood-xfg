@@ -96,6 +96,8 @@ pub enum Xfg {
         @cli.Command(positional: true)
         path: Option<str>
     }
+    @cli.Command(help: "List the values that break their form- rules")
+    Check
     @cli.Command(help: "Generate files into DIR")
     Gen {
         @cli.Command(positional: true, default: "out")

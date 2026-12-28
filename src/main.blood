@@ -61,6 +61,15 @@ fn run_command(c: Xfg) -> () needs { sql.Db, std.sys.Clock, std.sys.Env, std.sys
         .Undo => std.sys.Stdio.write_out("undone: ${brief_command(undo()?)}\n")?
         .Redo => std.sys.Stdio.write_out("redone: ${brief_command(redo()?)}\n")?
         .Log { path } => std.sys.Stdio.write_out(show_log(path ?? "")?)?
+        .Check => {
+            let found = problems(load()?)?
+            for p in found {
+                std.sys.Stdio.write_out("${p.path}: ${p.what}\n")?
+            }
+            if !found.is_empty() {
+                fail error(.Refused, "${found.len()} to fix")
+            }
+        }
         .Gen { dir } => {
             let files = generate(load()?, templates()?)?
             write_out(files, dir)?

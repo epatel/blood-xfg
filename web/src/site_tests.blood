@@ -113,3 +113,35 @@ test "other sites can't send forms or read pages" {
         assert xfg.next_undo()? is .None
     }
 }
+
+test "a form follows the rules in the model" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+        sample()?
+        for rule in [("form-type", "int"), ("form-max", "65535"), ("form-help", "Where it listens")] {
+            assert send("/rule", [("at", "kinds.web.port"), ("name", rule.0.clone()), ("value", rule.1.clone())]) == "303 /node?path=kinds.web.port"
+        }
+        xfg.set(xfg.parse_ref("kinds.web.level#form-choices"), "low, high")?
+        xfg.set(xfg.parse_ref("kinds.web.level#form-required"), "yes")?
+        xfg.set(xfg.parse_ref("kinds.web.url#form-readonly"), "yes")?
+        let page = get("/node?path=site.shop")
+        assert page.contains("Where it listens")
+        assert page.contains("<select name=\"value\" aria-label=\"Value of site.shop.level\"><option value=\"\" selected=\"\">choose</option><option value=\"low\">low</option><option value=\"high\">high</option></select>")
+        assert get("/node?path=kinds.web.port").contains("<select name=\"name\"")
+        for target in ["/", "/find?q=web", "/find?q=", "/log", "/log?path=site"] {
+            assert get(target).starts_with("200 ")
+        }
+        assert page.contains("it has to be set")
+        assert page.contains("from <a href=\"/node?path=kinds.web.url\">kinds.web.url</a>, read-only")
+        assert !get("/node?path=kinds.web").contains("it has to be set")
+        assert get("/problems").contains("href=\"/node?path=site.shop#v-level\"")
+        let port = [("place", "site.shop.port"), ("was", "80"), ("from", "kinds.web.port"), ("at", "site.shop"), ("value", "70000")]
+        assert send("/set", port).contains("&#39;70000&#39; is not a whole number, at most 65535")
+        assert value("site.shop.port")? == "80"
+        assert send("/set", [("place", "site.shop.level"), ("was", ""), ("from", ""), ("at", "site.shop"), ("value", "high")]) == "303 /node?path=site.shop#v-level"
+        assert get("/problems").contains("Nothing to fix")
+        assert send("/set", [("place", "site.shop.url"), ("was", "http://$$(^.host):$$(port)/"), ("from", "kinds.web.url"), ("at", "site.shop"), ("value", "x")]).starts_with("409 ")
+        assert send("/rule", [("at", "kinds.web.port"), ("name", "form-min"), ("value", "few")]).starts_with("409 ")
+        assert send("/rule", [("at", "kinds.web.port"), ("name", "value"), ("value", "1")]).starts_with("409 ")
+        assert send("/rule", [("at", "kinds.web.port"), ("name", "form-type"), ("value", "node")]).starts_with("409 ")
+    }
+}
