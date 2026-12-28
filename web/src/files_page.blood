@@ -130,20 +130,6 @@ fn files_page(f: Frame, made: Made, lib: Vec<xfg.Template>) -> html.Html fails {
     end(move b)?
 }
 
-fn file_page(f: Frame, file: xfg.OutFile) -> html.Html fails { xfg.Error } {
-    let b = html.Buffer.new()
-    begin(mut b, f)
-    b.open("nav", [("class", "crumbs")])
-    b.element("a", [("href", "/files")], "Files")
-    b.close("nav")
-    b.element("h1", [], file.path)
-    b.open("p", [("class", "kind")])
-    sources_of(mut b, file.from)
-    b.close("p")
-    b.element("pre", [("class", "code"), ("data-file", file.path.clone())], "\n${file.text}")
-    end(move b)?
-}
-
 /// A change that is shown before it is made.
 struct Plan {
     path: str

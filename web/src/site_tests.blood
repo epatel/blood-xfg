@@ -315,7 +315,7 @@ test "a node is renamed after showing what follows" {
         assert !page.contains("Look at these")
         assert stored()? == was
         assert send("/rename", form) == "303 /node?path=kinds.web.listen"
-        assert get("/file?name=hosts.txt").contains("port 80")
+        assert get("/file?name=hosts.txt").contains(">port </a>") && get("/file?name=hosts.txt").contains(">80</a>")
         assert xfg.template("ports")?.body == "port $$(site.shop.listen)\r\n"
         assert send("/rename", form).starts_with("409 ")
         assert send("/preview/rename", [("place", "site.shop"), ("at", "site.shop"), ("id", "2"), ("value", "host")]).contains("there is a &#39;site.host&#39; already")
@@ -333,7 +333,7 @@ test "files and templates are listed in folders" {
         assert page.contains("<details data-folder=\"templates:screens/\"><summary>screens/<span>2</span></summary>")
         assert page.contains("href=\"/template?name=screens%2Flist\">list</a><span>only included by others</span>")
         let file = get("/file?name=lib%2Fa%2Fx.dart")
-        assert file.contains("<pre class=\"code\" data-file=\"lib/a/x.dart\">\nhi\n</pre>")
+        assert file.contains("<pre class=\"code\" data-file=\"lib/a/x.dart\">\n<a ") && file.contains(">hi</a>\n</pre>")
         assert file.contains("src=\"/highlight.js\"") && !page.contains("/highlight.js")
         assert get("/highlight.js").contains("registerLanguage(\"dart\"")
         // The editor of an included template and the lines of a preview know which file it is about.
@@ -638,5 +638,28 @@ test "a list with choices has boxes, and a look its limits" {
         assert page.contains("<div class=\"ticks\" role=\"group\" aria-label=\"Items of fx\" hidden=\"\"><label><input type=\"checkbox\" value=\"echo\"><span>echo</span></label><label><input type=\"checkbox\" value=\"&quot;[x]&quot;\"><span>[x]</span></label></div>")
         assert page.contains("data-look=\"knob\" data-min=\"-5\" data-max=\"10\"")
         assert !page.contains("Items of plain")
+    }
+}
+
+test "a file leads to what made it, and a place to where it ends up" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+        sample()?
+        xfg.put_template(xfg.Template { name: "conf", body: "%file:conf%\nlisten <$$(site.shop.port)>\nurl $$(site.shop.url)\n%endfile%\n", entry: true })?
+        let page = get("/file?name=conf")
+        assert page.contains("<a href=\"/file?name=conf&amp;part=0\" class=\"own\" data-part=\"0\" draggable=\"false\" tabindex=\"-1\">listen &lt;</a><a href=\"/file?name=conf&amp;part=1\" class=\"from\" data-part=\"1\" draggable=\"false\">80</a>")
+        let part = get("/file?name=conf&part=1")
+        assert part.contains("class=\"from here\" data-part=\"1\"")
+        assert part.contains("class=\"from same\"")
+        assert part.contains("<h2>Comes from</h2><p><a href=\"/node?path=site.shop.port\">site.shop.port</a> = <code>80</code></p>")
+        assert part.contains("inherited from <a href=\"/node?path=kinds.web.port\">")
+        assert part.contains("It ends up in 2 places, in 1 file")
+        assert part.contains("<a href=\"/template?name=conf&amp;line=2\">conf, line 2</a>")
+        assert get("/file?name=conf&part=999").contains("Click anything")
+        // A kind reaches what inherits from it.
+        let reach = get("/reach?of=kinds.web.port")
+        assert reach.contains("In 2 lines of 1 file.")
+        assert reach.contains("<i>1</i>") && reach.contains("<i>2</i>")
+        assert get("/reach?of=nowhere").starts_with("4")
+        assert get("/node?path=site.shop").contains("<a href=\"/reach?of=site.shop\">Where it ends up</a>")
     }
 }

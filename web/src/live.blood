@@ -32,6 +32,14 @@ const refresh = async () => {
 form?.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(refresh, 300); });
 paint(document);
 if (form && window.hljs) colourEditor(form);
+// A link to a line of a template selects it.
+const wanted = Number(new URLSearchParams(location.search).get('line'));
+if (form && wanted) {
+  const area = form.elements.value, lines = area.value.split('\\n'), from = lines.slice(0, wanted - 1).join('\\n').length + (wanted > 1 ? 1 : 0);
+  area.focus({ preventScroll: true });
+  area.setSelectionRange(from, from + (lines[wanted - 1] ?? '').length);
+  area.scrollTop = (wanted - 1) * parseFloat(getComputedStyle(area).lineHeight) - area.clientHeight / 2;
+}
 document.querySelectorAll('input[data-color]').forEach(addPicker);
 const sheet = document.querySelector('form.sheet');
 const edits = [...document.querySelectorAll('form.edit')];

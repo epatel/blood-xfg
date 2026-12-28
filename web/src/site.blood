@@ -213,12 +213,16 @@ fn show(id: u32, query: Vec<(str, str)>) -> http.Response needs { sql.Db } fails
         }
         7 => {
             let name = text_in(query, "name")
-            let made = make(xfg.load()?, xfg.templates()?)
-            for f in made.files {
-                if f.path == name {
+            let t = xfg.load()?
+            let lib = xfg.templates()?
+            let made = trace(t, lib)
+            let part: Option<u64> = try std.num.parse_u64(text_in(query, "part"))
+            for i in 0..made.files.len() {
+                if made.files[i].path == name {
                     let page = frame(name, "", "/files")?
                     page.code = true
-                    return http.Response.html(200, file_page(page, f)?)
+                    page.wide = true
+                    return http.Response.html(200, file_page(page, t, lib, made.files, i, Look { part, of: text_in(query, "of") })?)
                 }
             }
             fail xfg.error(.NotFound, if made.wrong.is_empty() { "file '$name'" } else { "file '$name'; the files can't be made: ${made.wrong}" })
@@ -227,6 +231,16 @@ fn show(id: u32, query: Vec<(str, str)>) -> http.Response needs { sql.Db } fails
         0 => {
             let t = xfg.load()?
             if levels_in(t, UI)?.is_empty() { show_node("", did_in(query))? } else { http.Response.html(200, home_page(t, frame("Overview", "", "/", did_in(query))?, xfg.templates()?)?) }
+        }
+        35 => {
+            let of = text_in(query, "of")
+            let path = xfg.parse_ref(of).path
+            let t = xfg.load()?
+            if path.is_empty() || xfg.sources(t, xfg.split_path(path)?).is_empty() {
+                fail xfg.error(.NotFound, "'$of'")
+            }
+            let made = trace(t, xfg.templates()?)
+            http.Response.html(200, reach_page(frame("Where $of ends up", "", path)?, of, made.files, made.wrong)?)
         }
         29 => show_ui(text_in(query, "view"), text_in(query, "item"), did_in(query))?
         _ => show_node(text_in(query, "path"), did_in(query))?
@@ -607,6 +621,7 @@ pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock } {
         b.add(.Post, "/rule", 15)?
         b.add(.Get, "/files", 6)?
         b.add(.Get, "/file", 7)?
+        b.add(.Get, "/reach", 35)?
         b.add(.Get, "/template", 8)?
         b.add(.Get, "/live.js", 9)?
         b.add(.Get, "/highlight.js", 28)?
@@ -643,7 +658,7 @@ pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock } {
             return http.Response.text(200, STYLE.clone()).with_content_type("text/css; charset=utf-8")
         }
         if req.route_id() == 9 {
-            return http.Response.text(200, "$COLOUR$DIAL$LIVE").with_content_type("text/javascript; charset=utf-8")
+            return http.Response.text(200, "$COLOUR$LENS$DIAL$LIVE").with_content_type("text/javascript; charset=utf-8")
         }
         if req.route_id() == 28 {
             return http.Response.text(200, HIGHLIGHT.clone()).with_content_type("text/javascript; charset=utf-8")

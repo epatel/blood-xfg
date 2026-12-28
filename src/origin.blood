@@ -1,0 +1,229 @@
+namespace xfg
+
+// Where the text of a file comes from. It is only worked out when asked for, by `generate_traced`:
+// beside each line that is expanded, `pieces_of` splits it up by the values it was made of.
+
+/// A value that some text was made of.
+@derive(Eq)
+pub struct Origin {
+    /// Where it was read, as `path` or `path#attr`.
+    pub place: str
+    /// The path of the node that has it, which is another one when it is inherited. Empty for what a
+    /// template made itself.
+    pub stored: str
+}
+
+/// A stretch of a file, in bytes, and what made it.
+pub struct Span {
+    pub from: u64
+    pub to: u64
+    /// The value whose text it is, then those by way of which it got there. Empty for the template's own text.
+    pub by: Vec<Origin>
+    pub template: str
+    /// Counts from 1.
+    pub line: u64
+    /// The node that was `this`, or empty.
+    pub scope: str
+    /// The values that decided that it is there at all.
+    pub because: Vec<Origin>
+}
+
+struct Piece {
+    text: str
+    by: Vec<Origin>
+}
+
+/// What the variables of a template were made of, by their keys in `vars`.
+struct Traces {
+    on: bool
+    made: Map<str, Vec<Origin>>
+}
+
+fn no_traces() -> Traces {
+    Traces { on: false, made: Map.new<str, Vec<Origin>>() }
+}
+
+/// Adds what isn't there yet, last.
+fn join_origins(mut out: Vec<Origin>, more: Vec<Origin>) -> () {
+    for o in more {
+        if !out.contains(o) {
+            out.push(o.clone())
+        }
+    }
+}
+
+fn all_origins(pieces: Vec<Piece>) -> Vec<Origin> {
+    let out: Vec<Origin> = []
+    for p in pieces {
+        join_origins(mut out, p.by)
+    }
+    out
+}
+
+/// Which place `r` is, in the order that [[xfg.fetch]] looks, or what made the variable for it.
+fn origins_at(t: Tree, vars: Map<str, Value>, traces: Traces, scope: Vec<str>, r: Ref) -> Vec<Origin> fails { Error } {
+    let tries: Vec<Vec<str>> = [relative_path(scope, r.path)?]
+    if !(r.path.starts_with("this") || r.path.starts_with("^")) {
+        tries.push(relative_path([], r.path)?)
+    }
+    for path in tries {
+        let key = set_key(path, r.attr)
+        if vars.contains(key) {
+            return traces.made.get_cloned(key) ?? []
+        }
+        let from = sources(t, path)
+        if from.is_empty() {
+            continue
+        }
+        let name = std.text.join(path, ".")
+        let place = if r.attr == "value" { name.clone() } else { "$name#${r.attr}" }
+        if is_builtin(r.attr) && builtin(t, path, r.attr).is_some() {
+            return [Origin { place, stored: path_of(t, from[0]) }]
+        }
+        if lookup(t, path, r.attr) is .Some(f) {
+            return [Origin { place, stored: path_of(t, f.node) }]
+        }
+    }
+    []
+}
+
+/// The pieces of one variable or `path#attr`; `outer` is by way of what it is read.
+fn pieces_at(t: Tree, vars: Map<str, Value>, traces: Traces, scope: Vec<str>, name: str, outer: Vec<Origin>, depth: u64) -> Vec<Piece> fails { Error } {
+    if !name.contains("#") && vars.contains(name) {
+        let by = traces.made.get_cloned(name) ?? []
+        join_origins(mut by, outer)
+        return [Piece { text: plain(refer(t, vars, scope, name, depth)?)?, by }]
+    }
+    let r = parse_ref(name)
+    let by = origins_at(t, vars, traces, scope, r)?
+    join_origins(mut by, outer)
+    let hit = fetch(t, vars, scope, r)?
+    let .Some(s) = hit else {
+        fail missing(r)
+    }
+    if !s.done && s.kind == .Text {
+        return split_text(t, vars, traces, s.scope, s.text, by, depth + 1)?
+    }
+    if !s.done && s.kind == .List {
+        for item in items_of(Value { text: s.text.clone(), kind: .List })? {
+            if item.kind == .Text {
+                let inner = split_text(t, vars, traces, s.scope, item.text, by, depth + 1)?
+                join_origins(mut by, all_origins(inner))
+            }
+        }
+    }
+    [Piece { text: plain(refer(t, vars, scope, name, depth)?)?, by }]
+}
+
+/// Splits what [[xfg.expand]] makes of a text. It goes the same way.
+fn split_text(t: Tree, vars: Map<str, Value>, traces: Traces, scope: Vec<str>, text: str, outer: Vec<Origin>, depth: u64) -> Vec<Piece> fails { Error } {
+    if depth > MAX_DEPTH {
+        fail error(.Cycle, text)
+    }
+    let out: Vec<Piece> = []
+    let from: u64 = 0
+    loop {
+        let open = text.find_from("$$(", from) ?? text.len()
+        if open < text.len() && open > from && text.byte(open - 1) == '\\' {
+            out.push(Piece { text: "${text[from..open - 1]}$$(", by: outer.clone() })
+            from = open + 2
+            continue
+        }
+        if open > from {
+            out.push(Piece { text: text[from..open].clone(), by: outer.clone() })
+        }
+        if open == text.len() {
+            return out
+        }
+        let close = closing(text, open)?
+        let inside = split_text(t, vars, traces, scope, text[open + 2..close].clone(), [], depth + 1)?
+        let inner = std.text.join([p.text.clone() for p in inside], "")
+        // What the reference itself was put together from.
+        let way = outer.clone()
+        join_origins(mut way, all_origins(inside))
+        let colon = inner.find(":") ?? inner.len()
+        if colon == inner.len() {
+            for p in pieces_at(t, vars, traces, scope, inner, way, depth)? {
+                out.push(Piece { text: p.text.clone(), by: p.by.clone() })
+            }
+        } else {
+            let name = inner[0..colon].clone()
+            let arg = inner[colon + 1..inner.len()].clone()
+            let made = call_text(name, arg)?
+            if made is .Some(result) {
+                out.push(Piece { text: result.clone(), by: way })
+            } else {
+                let by = all_origins(pieces_at(t, vars, traces, scope, arg, way, depth)?)
+                out.push(Piece { text: quote_value(name, refer(t, vars, scope, arg, depth)?)?, by })
+            }
+        }
+        from = close + 1
+    }
+}
+
+/// The pieces of a text that was expanded to `made`, or nothing when nobody asked.
+fn pieces_of(t: Tree, vars: Map<str, Value>, traces: Traces, scope: Vec<str>, text: str, made: str) -> Vec<Piece> {
+    if !traces.on {
+        return []
+    }
+    let read: Option<Vec<Piece>> = try split_text(t, vars, traces, scope, text, [], 0)
+    let list = read ?? []
+    // What a file says matters more than where it is from.
+    if std.text.join([p.text.clone() for p in list], "") == made { list } else { [Piece { text: made.clone(), by: all_origins(list) }] }
+}
+
+/// The values that an argument of a tag was made of, and with `reads` those at the place it names.
+fn origins_of(t: Tree, vars: Map<str, Value>, traces: Traces, scope: Vec<str>, arg: str, reads: bool) -> Vec<Origin> {
+    if !traces.on {
+        return []
+    }
+    let read: Option<Vec<Piece>> = try split_text(t, vars, traces, scope, arg, [], 0)
+    let list = read ?? []
+    let out: Vec<Origin> = []
+    if reads {
+        let name = std.text.join([p.text.clone() for p in list], "")
+        let found: Option<Vec<Piece>> = try pieces_at(t, vars, traces, scope, name, [], 0)
+        if found is .Some(f) {
+            join_origins(mut out, all_origins(f))
+        } else {
+            let place: Option<Option<Vec<str>>> = try resolve(t, scope, parse_ref(name).path)
+            if place is .Some(.Some(path)) {
+                let from = sources(t, path)
+                out.push(Origin { place: std.text.join(path, "."), stored: path_of(t, from[0]) })
+            }
+        }
+    }
+    join_origins(mut out, all_origins(list))
+    out
+}
+
+fn is_at(place: str, top: str) -> bool {
+    if top.contains("#") { place == top } else { within(parse_ref(place).path, top) }
+}
+
+/// Whether some text was made of what is at `top` or below it, there or by inheritance from it.
+pub fn made_of(m: Span, top: str) -> bool {
+    for o in m.by {
+        if is_at(o.place, top) {
+            return true
+        }
+        let attr = parse_ref(o.place).attr
+        if !o.stored.is_empty() && is_at(if attr == "value" { o.stored.clone() } else { "${o.stored}#$attr" }, top) {
+            return true
+        }
+    }
+    false
+}
+
+/// Whether some text is only there for a node at `top` or below it, or because of a value there.
+pub fn made_for(m: Span, top: str) -> bool {
+    if !m.scope.is_empty() && is_at(m.scope, top) {
+        return true
+    }
+    for o in m.because {
+        if is_at(o.place, top) || (!o.stored.is_empty() && is_at(o.stored, top)) {
+            return true
+        }
+    }
+    false
+}

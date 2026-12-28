@@ -16,6 +16,15 @@ fn make(t: xfg.Tree, lib: Vec<xfg.Template>) -> Made {
     }
 }
 
+/// As `make`, and says what made each part.
+fn trace(t: xfg.Tree, lib: Vec<xfg.Template>) -> Made {
+    try {
+        Made { files: xfg.generate_traced(t, lib)?, wrong: "", at: "" }
+    } catch {
+        xfg.Error { kind, what, at } => Made { files: [], wrong: xfg.describe(xfg.Error { kind, what: what.clone(), at: at.clone() }), at: at.clone() }
+    }
+}
+
 /// How one file differs. `mark` is `+` or `-` for a line only in the new or the old one, a space for
 /// one in both, and `…` where lines were left out.
 struct Line {

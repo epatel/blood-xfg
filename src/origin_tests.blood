@@ -1,0 +1,44 @@
+namespace xfg
+
+/// Each marked part of the first file, with what made it.
+fn told(f: OutFile) -> str {
+    let out: Vec<str> = []
+    for m in f.marks {
+        let by = [if o.stored == parse_ref(o.place).path { o.place.clone() } else { "${o.place}<${o.stored}" } for o in m.by]
+        let why = std.text.join([o.place.clone() for o in m.because], " ")
+        out.push("${m.line} [${f.text[m.from..m.to]}] ${std.text.join(by, " ")}${if m.scope.is_empty() { "" } else { " for ${m.scope}" }}${if why.is_empty() { "" } else { " if $why" }}")
+    }
+    std.text.join(out, "\n")
+}
+
+fn traced(model: str, body: str) -> OutFile needs { sql.Db } fails { sql.Error, Error } {
+    create()?
+    read_texts([model.clone()])?
+    let t = load()?
+    let lib: Vec<Template> = [Template { name: "t", body: "%file:f%\n$body%endfile%\n", entry: true }]
+    let made = generate_traced(t, lib)?
+    assert [f.text.clone() for f in made] == [f.text.clone() for f in generate(t, lib)?]
+    made[0].clone()
+}
+
+test "each part of a file says what made it" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let f = traced("kinds { web { port { value = 80 } url { value = \"http://$$(host):$$(port)/\" } } } shop { isa = \"kinds.web\" host { value = \"sth\" } } use { value = \"shop\" } l { value = [\"a\", \"$$(use)\"] }",
+            "x $$(shop.url)\\\ny\n$$(json:shop.url)$$(calc:$$(shop.port)+1)\n$$($$(use).host) \\$$(no) $$(shop#name)\n$$(json:l)\n")?
+        let want = "2 [x ] \n2 [http://] shop.url<kinds.web.url\n2 [sth] shop.host shop.url<kinds.web.url\n2 [:] shop.url<kinds.web.url\n2 [80] shop.port<kinds.web.port shop.url<kinds.web.url\n2 [/] shop.url<kinds.web.url\n3 [y] \n4 [\"http://sth:80/\"] shop.url<kinds.web.url shop.host shop.port<kinds.web.port\n4 [81] shop.port<kinds.web.port\n5 [sth] shop.host use\n5 [ $$(] \n5 [no) ] \n5 [shop] shop#name\n6 [[\"a\", \"shop\"]] l use"
+        assert told(f) == want
+    }
+}
+
+test "blocks, conditions and variables pass on what they were made of" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let f = traced("list { a { value = 1 } b { value = 2 } } on { value = true } l { value = [\"p\"] } which { value = \"list\" }",
+            "%set:v=<$$(on)>%\n%block:$$(which)%\n%ifeq:on=true%\n$$(this)$$(v)\n%endif%\n%endblock%\n%block:l%\n-$$(this)\n%endblock%\n%ifdef:gone%\n%else%\nnone\n%endif%\n%ifdef:list.a%\nsome\n%endif%\n")?
+        let want = "5 [1] list.a for list.a if which on\n5 [<true>] on for list.a if which on\n5 [2] list.b for list.b if which on\n5 [<true>] on for list.b if which on\n9 [-]  for l.(1)\n9 [p] l for l.(1)\n13 [none] \n16 [some]  if list.a"
+        assert told(f) == want
+        let first = f.marks[0].clone()
+        assert made_of(first, "list") && made_of(first, "list.a") && !made_of(first, "list.b") && !made_of(first, "li")
+        assert made_for(first, "on") && made_for(first, "list.a") && !made_for(first, "list.b")
+        assert made_for(f.marks[4].clone(), "l")
+    }
+}

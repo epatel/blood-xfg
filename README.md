@@ -128,6 +128,12 @@ and what the files become is shown while you type. "Preview" next to a value doe
 makes the change, generates everything, shows the lines that differ, and takes the change back. Nothing is
 saved until "Save", and the browser never writes the files themselves; that is for `xfg gen`.
 
+Click anything in a file to see what made it: the value it comes from and where that is set, the node it was
+made for, the conditions it depends on, and the line of the template. What is underlined comes from the model.
+Everything else in the file from the same place is marked too. The other way around, "Where it ends up" on the
+page of a node lists every line, in all files, that is made of what is in it or is there because of it. For a
+kind, that includes what others inherit from it. `src/origin.blood` works this out, only when it is asked for.
+
 Files, the lines a preview shows, and templates in the editor have colours when the name of the file ends with
 something [highlight.js](https://highlightjs.org) knows. In a template, tags and references have their own.
 That script is part of `xfg-web`; `sh web/highlight.sh VERSION` fetches another version of it.

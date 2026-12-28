@@ -13,6 +13,10 @@ pub struct OutFile {
     pub text: str
     /// The templates that wrote something in it.
     pub from: Vec<str> = []
+    /// What made each part of the text, in order, if that was asked for. Ends of lines are left out.
+    pub marks: Vec<Span> = []
+    /// The values that its name was made of.
+    pub named: Vec<Origin> = []
 }
 
 /// A line that is a tag, such as `%block:sites%`.
@@ -29,6 +33,7 @@ struct Render {
     depth: u64
     /// For [[xfg.plan_rename]]; off otherwise.
     watch: Watch
+    traces: Traces
 }
 
 /// Where in a template a stretch of lines is, and what `this` is there.
@@ -36,6 +41,14 @@ struct Place {
     name: str
     scope: Vec<str>
     last: bool
+    /// The values that decided that these lines are run, when that is traced.
+    because: Vec<Origin> = []
+}
+
+fn because(p: Place, more: Vec<Origin>) -> Vec<Origin> {
+    let out = p.because.clone()
+    join_origins(mut out, more)
+    out
 }
 
 const MAX_INCLUDES: u64 = 50
@@ -127,29 +140,32 @@ fn note_source(mut f: OutFile, name: str) -> () {
     }
 }
 
-fn open_file(mut r: Render, name: str, path: str, append: bool) -> () fails { Error } {
+fn open_file(mut r: Render, name: str, path: str, named: Vec<Origin>, append: bool) -> () fails { Error } {
     check_file(path)?
     for i in 0..r.files.len() {
         if r.files[i].path == path {
             if !append {
                 r.files[i].text = ""
                 r.files[i].from = []
+                r.files[i].marks = []
             }
             note_source(mut r.files[i], name)
+            join_origins(mut r.files[i].named, named)
             r.open.push(i)
             return
         }
     }
     r.open.push(r.files.len())
-    r.files.push(OutFile { path: path.clone(), text: "", from: [name.clone()] })
+    r.files.push(OutFile { path: path.clone(), text: "", from: [name.clone()], named: named.clone() })
 }
 
-fn put_line(mut r: Render, name: str, line: str) -> () {
+fn put_line(mut r: Render, p: Place, at: u64, line: str, pieces: Vec<Piece>) -> () {
     if r.open.is_empty() {
         return
     }
     let i = r.open[r.open.len() - 1]
-    note_source(mut r.files[i], name)
+    note_source(mut r.files[i], p.name)
+    let start = r.files[i].text.len()
     // A template with Windows line endings has a '\r' left here.
     let end = if line.ends_with("\r") { line.len() - 1 } else { line.len() }
     if line[0..end].ends_with("\\\\") {
@@ -161,6 +177,18 @@ fn put_line(mut r: Render, name: str, line: str) -> () {
     } else {
         r.files[i].text.push(line)
         r.files[i].text.push("\n")
+    }
+    let stop = r.files[i].text.len()
+    if stop > start && r.files[i].text.byte(stop - 1) == '\n' {
+        stop -= 1
+    }
+    let from = start
+    for x in pieces {
+        let to = std.num.min(from + x.text.len(), stop)
+        if to > from {
+            r.files[i].marks.push(Span { from, to, by: x.by.clone(), template: p.name.clone(), line: at + 1, scope: std.text.join(p.scope, "."), because: p.because.clone() })
+        }
+        from = to
     }
 }
 
@@ -206,6 +234,20 @@ fn holds(t: Tree, r: Render, p: Place, tag: Tag) -> bool fails { Error } {
     let left = expand(t, r.vars, p.scope, "$(${tag.arg[0..eq]})")?
     let right = expand(t, r.vars, p.scope, tag.arg[eq + 1..tag.arg.len()].clone())?
     (left == right) == (tag.word == "ifeq")
+}
+
+/// The values that a condition looks at.
+fn reasons(t: Tree, r: Render, p: Place, tag: Tag) -> Vec<Origin> {
+    if tag.word == "iflast" || tag.word == "ifnlast" {
+        return []
+    }
+    let eq = tag.arg.find("=") ?? tag.arg.len()
+    if tag.word != "ifeq" && tag.word != "ifneq" || eq == tag.arg.len() {
+        return origins_of(t, r.vars, r.traces, p.scope, tag.arg, true)
+    }
+    let out = origins_of(t, r.vars, r.traces, p.scope, tag.arg[0..eq].clone(), true)
+    join_origins(mut out, origins_of(t, r.vars, r.traces, p.scope, tag.arg[eq + 1..tag.arg.len()].clone(), false))
+    out
 }
 
 fn find_template(lib: Vec<Template>, name: str) -> u64 fails { Error } {
@@ -284,7 +326,8 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
     watch_line(t, r.vars, p.scope, p.name, lines[i], i, mut r.watch)
     let found = parse_tag(lines[i])?
     let .Some(tag) = found else {
-        put_line(mut r, p.name, expand(t, r.vars, p.scope, lines[i])?)
+        let made = expand(t, r.vars, p.scope, lines[i])?
+        put_line(mut r, p, i, made, pieces_of(t, r.vars, r.traces, p.scope, lines[i], made))
         return i + 1
     }
     if tag.word == "set" {
@@ -294,14 +337,17 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
         }
         let value = expand_value(t, r.vars, p.scope, tag.arg[eq + 1..tag.arg.len()].clone())?
         let name = expand(t, r.vars, p.scope, tag.arg[0..eq].clone())?
+        let by = because(p, origins_of(t, r.vars, r.traces, p.scope, tag.arg[eq + 1..tag.arg.len()].clone(), false))
         if name.contains("#") {
             // `x#value` and `x` read the same, so the last one set has to win.
             let key = place_key(t, p, name)?
             if name.ends_with("#value") {
                 let _ = r.vars.shift_remove(parse_ref(name).path)
             }
+            r.traces.made.insert(key.clone(), by)
             r.vars.insert(key, value)
         } else {
+            r.traces.made.insert(name.clone(), by)
             r.vars.insert(name.clone(), value)
         }
         return i + 1
@@ -314,7 +360,8 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
         let id = find_template(lib, name)?
         let inner = body_lines(lib[id].body)
         r.depth += 1
-        run(t, lib, mut r, Place { name, scope: p.scope.clone(), last: p.last }, inner, 0, inner.len())?
+        let why = because(p, origins_of(t, r.vars, r.traces, p.scope, tag.arg, false))
+        run(t, lib, mut r, Place { name, scope: p.scope.clone(), last: p.last, because: why }, inner, 0, inner.len())?
         r.depth -= 1
         return i + 1
     }
@@ -325,28 +372,33 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
     let end = matching(lines, i, to, closer, false)?
     if closer == "endfile" {
         let path = expand(t, r.vars, p.scope, tag.arg)?
-        open_file(mut r, p.name, path, tag.word == "file+")?
+        open_file(mut r, p.name, path, because(p, origins_of(t, r.vars, r.traces, p.scope, tag.arg, false)), tag.word == "file+")?
         run(t, lib, mut r, p, lines, i + 1, end)?
         let _ = r.open.pop() ?? 0
     } else if closer == "endif" {
         let split = matching(lines, i, to, closer, true)?
-        if holds(t, r, p, tag)? {
-            run(t, lib, mut r, p, lines, i + 1, split)?
+        let yes = holds(t, r, p, tag)?
+        let inner = Place { name: p.name.clone(), scope: p.scope.clone(), last: p.last, because: because(p, reasons(t, r, p, tag)) }
+        if yes {
+            run(t, lib, mut r, inner, lines, i + 1, split)?
         } else if split < end {
-            run(t, lib, mut r, p, lines, split + 1, end)?
+            run(t, lib, mut r, inner, lines, split + 1, end)?
         }
     } else {
         let text = expand(t, r.vars, p.scope, tag.arg)?
+        let why = because(p, origins_of(t, r.vars, r.traces, p.scope, tag.arg, false))
         if closer == "endblock" {
             let held = list_at(t, r, p, text)?
             if held is .Some(list) {
+                let by = origins_of(t, r.vars, r.traces, p.scope, tag.arg, true)
                 for n in 0..list.items.len() {
                     // No node can have a name like this, so it hides none.
                     let scope = list.path.clone()
                     scope.push("(${n + 1})")
                     let key = set_key(scope, "value")
                     r.vars.insert(key.clone(), list.items[n].clone())
-                    run(t, lib, mut r, Place { name: p.name.clone(), scope, last: n + 1 == list.items.len() }, lines, i + 1, end)?
+                    r.traces.made.insert(key.clone(), by.clone())
+                    run(t, lib, mut r, Place { name: p.name.clone(), scope, last: n + 1 == list.items.len(), because: why.clone() }, lines, i + 1, end)?
                     let _ = r.vars.shift_remove(key)
                 }
                 return end + 1
@@ -357,14 +409,14 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
             fail error(.NotFound, text)
         }
         if closer == "endlocal" {
-            run(t, lib, mut r, Place { name: p.name.clone(), scope: path.clone(), last: p.last }, lines, i + 1, end)?
+            run(t, lib, mut r, Place { name: p.name.clone(), scope: path.clone(), last: p.last, because: why }, lines, i + 1, end)?
             return end + 1
         }
         let names = child_names(t, path)
         for n in 0..names.len() {
             let scope = path.clone()
             scope.push(names[n].clone())
-            run(t, lib, mut r, Place { name: p.name.clone(), scope, last: n + 1 == names.len() }, lines, i + 1, end)?
+            run(t, lib, mut r, Place { name: p.name.clone(), scope, last: n + 1 == names.len(), because: why.clone() }, lines, i + 1, end)?
         }
     }
     end + 1
@@ -385,14 +437,21 @@ fn run(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, fr
 
 /// Runs every entry template and returns the files. Nothing is written, so a failure costs nothing.
 pub fn generate(t: Tree, lib: Vec<Template>) -> Vec<OutFile> fails { Error } {
-    let r = Render { vars: Map.new<str, Value>(), files: [], open: [], depth: 0, watch: no_watch() }
+    let r = Render { vars: Map.new<str, Value>(), files: [], open: [], depth: 0, watch: no_watch(), traces: no_traces() }
+    run_entries(t, lib, mut r)?
+    move r.files
+}
+
+/// As [[xfg.generate]], and says for each part of the files what made it.
+pub fn generate_traced(t: Tree, lib: Vec<Template>) -> Vec<OutFile> fails { Error } {
+    let r = Render { vars: Map.new<str, Value>(), files: [], open: [], depth: 0, watch: no_watch(), traces: Traces { on: true, made: Map.new<str, Vec<Origin>>() } }
     run_entries(t, lib, mut r)?
     move r.files
 }
 
 /// Runs the templates only to see how they use a name. It gets as far as they do.
 fn watch_generate(t: Tree, lib: Vec<Template>, move w: Watch) -> Watch {
-    let r = Render { vars: Map.new<str, Value>(), files: [], open: [], depth: 0, watch: move w }
+    let r = Render { vars: Map.new<str, Value>(), files: [], open: [], depth: 0, watch: move w, traces: no_traces() }
     try { run_entries(t, lib, mut r)? } catch {
         Error { kind, what, at } => {
             let why = describe(Error { kind, what: what.clone(), at: at.clone() })
@@ -406,6 +465,7 @@ fn run_entries(t: Tree, lib: Vec<Template>, mut r: Render) -> () fails { Error }
     for i in 0..lib.len() {
         if lib[i].entry {
             r.vars = Map.new<str, Value>()
+            r.traces.made = Map.new<str, Vec<Origin>>()
             let lines = body_lines(lib[i].body)
             run(t, lib, mut r, Place { name: lib[i].name.clone(), scope: [], last: false }, lines, 0, lines.len())?
         }

@@ -12,6 +12,7 @@ struct Frame {
     editor: bool = false
     /// Shows a file, which is given colours.
     code: bool = false
+    wide: bool = false
     /// The model describes pages of its own.
     ui: bool = false
     /// The change that was just undone or redone, and how things are after it.
@@ -86,7 +87,7 @@ fn begin(mut b: html.Buffer, f: Frame) -> () {
     }
     b.script_src(html.Url.raw_trusted("/live.js"), html.Attrs.new().flag("defer"))
     b.close("head")
-    b.open("body", [("class", if f.editor { "editor" } else { "" })])
+    b.open("body", [("class", if f.editor { "editor" } else if f.wide { "wide" } else { "" })])
     b.open("header", [])
     b.element("a", [("href", "/"), ("class", "home")], "xfg")
     b.open("form", [("action", "/find"), ("role", "search")])
@@ -459,6 +460,8 @@ fn node_page(t: xfg.Tree, f: Frame, path: str, lib: Vec<xfg.Template>) -> html.H
     }
     if !parts.is_empty() {
         b.open("p", [])
+        b.element("a", [("href", reach_link(path))], "Where it ends up")
+        b.text(" · ")
         b.element("a", [("href", with_path("/log", path))], "History of $path")
         b.close("p")
     }

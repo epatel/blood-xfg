@@ -49,7 +49,11 @@ const paint = root => {
     const language = languageOf(pre.dataset.file);
     if (!language) continue;
     if (pre.className === 'diff') paintChanges(pre, language);
-    else pre.innerHTML = tint(pre.textContent, language);
+    else {
+      const parts = partsIn(pre);
+      pre.innerHTML = tint(pre.textContent, language);
+      putParts(pre, parts);
+    }
   }
 };
 

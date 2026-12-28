@@ -783,6 +783,7 @@ fn item_page(t: xfg.Tree, f: Frame, view: str, item: str) -> html.Html fails { x
         b.element("button", [], "Delete…")
         b.close("form")
     }
+    b.element("a", [("href", reach_link(item))], "Where it ends up")
     b.element("a", [("href", link(item))], "Open in the model")
     b.close("div")
     end(move b)?
