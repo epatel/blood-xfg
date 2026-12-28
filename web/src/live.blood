@@ -1,10 +1,11 @@
 namespace xfg.web
 
 /// Refreshes what a template's change does while it is being written, and remembers which folders are
-/// open. It also gives a file colours, if highlight.js knows what its name ends with. Pages with values
-/// ask before they are left with something unsaved, and what there is to choose from follows what is
-/// filled in. On a node's page each value has a form of its own; sending one sends all that is changed.
-/// The pages work without it: the first with the Preview button, the choices by saving one at a time.
+/// open. It also gives a file colours, if highlight.js knows what its name ends with. Pages with
+/// values, and the template editor, ask before they are left with something unsaved, and what there is
+/// to choose from follows what is filled in. On a node's page each value has a form of its own; sending
+/// one sends all that is changed. The pages work without it: the first with the Preview button, the
+/// choices by saving one at a time.
 const LIVE: str = """
 const form = document.querySelector('form.template');
 let timer, latest = 0;
@@ -44,6 +45,10 @@ const typed = form => {
   const lines = e => e.value.replaceAll(String.fromCharCode(13), '');
   return lines(form.elements.value) !== lines(form.elements.was);
 };
+// After a preview the page has the text as typed, so what is stored tells whether it is saved.
+const written = () => form && (form.elements.was
+  ? typed(form) || form.elements.entry.checked !== (form.elements.known.value === 'entry')
+  : location.pathname.startsWith('/preview/') || [...form.elements].some(changed));
 const add = (data, form, start) => ['place', 'was', 'from', 'value'].forEach(k => data.append(start + k, form.elements[k].value));
 const mark = () => {
   const count = edits.filter(typed).length;
@@ -59,11 +64,11 @@ for (const form of edits) form.addEventListener('formdata', e => {
   edits.filter(f => f !== form && typed(f)).forEach((f, i) => add(e.formData, f, 'also.' + i + '.'));
 });
 let sending = null;
-addEventListener('submit', e => { sending = e.target; });
+addEventListener('submit', e => { sending = e.submitter?.getAttribute('formaction') === '/template/remove' ? null : e.target; });
 addEventListener('pageshow', () => { sending = null; mark(); });
 addEventListener('beforeunload', e => {
   const left = [sheet, ...others].filter(f => f && f !== sending && [...f.elements].some(changed));
-  if (left.length || !edits.includes(sending) && edits.some(typed)) e.preventDefault();
+  if (left.length || form !== sending && written() || !edits.includes(sending) && edits.some(typed)) e.preventDefault();
 });
 const choices = (mine, other) => {
   const kept = mine.selectedOptions[0];
