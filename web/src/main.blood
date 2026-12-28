@@ -28,19 +28,24 @@ struct Options {
     port: u16
     out: str
     script: str
+    text: str
 }
 
-const USAGE: str = "usage: xfg-web [PORT] [--out DIR [--script FILE]]"
+const USAGE: str = "usage: xfg-web [PORT] [--out DIR [--script FILE]] [--text DIR]"
 
 fn read_options(args: Vec<str>) -> Options fails { xfg.Error } {
-    let o = Options { port: 8391, out: "", script: "" }
+    let o = Options { port: 8391, out: "", script: "", text: "" }
     let i: u64 = 0
     while i < args.len() {
-        if args[i] == "--out" || args[i] == "--script" {
+        if args[i] == "--out" || args[i] == "--script" || args[i] == "--text" {
             if i + 1 == args.len() || args[i + 1].is_empty() {
                 fail xfg.error(.Syntax, USAGE)
             }
-            if args[i] == "--out" { o.out = args[i + 1].clone() } else { o.script = args[i + 1].clone() }
+            match args[i] {
+                "--out" => o.out = args[i + 1].clone()
+                "--text" => o.text = args[i + 1].clone()
+                _ => o.script = args[i + 1].clone()
+            }
             i += 2
             continue
         }
@@ -55,6 +60,13 @@ fn read_options(args: Vec<str>) -> Options fails { xfg.Error } {
         fail xfg.error(.Syntax, USAGE)
     }
     o
+}
+
+/// Whether one folder is the other, or in it.
+fn overlap(a: str, b: str) -> bool {
+    let x = std.path.normalize(a)
+    let y = std.path.normalize(b)
+    x == y || x.starts_with("$y/") || y.starts_with("$x/")
 }
 
 /// The script may go to another folder, so it gets whole paths when the shell says where this is.
@@ -78,7 +90,7 @@ fn xfg_beside() -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     if dir.is_some() && (there ?? false) { path } else { "" }
 }
 
-/// Edits a model in the browser: `xfg-web [PORT] [--out DIR [--script FILE]]`, with the database in $$XFG_DB
+/// Edits a model in the browser: `xfg-web [PORT] [--out DIR [--script FILE]] [--text DIR]`, with the database in $$XFG_DB
 /// or xfg.db.
 pub fn main() -> u8 {
     provide { std.sys.Host } {
@@ -88,7 +100,11 @@ pub fn main() -> u8 {
             if !o.script.is_empty() && !std.sys.Fs.exists(o.script)? {
                 fail xfg.error(.NotFound, "script '${o.script}'")
             }
-            serve(db, o.port, Setup { out: whole(o.out), script: whole(o.script), db: whole(db), xfg: xfg_beside(), temp: std.sys.temp_dir() })?
+            // The folder of the files is replaced as a whole.
+            if !o.out.is_empty() && !o.text.is_empty() && overlap(whole(o.out), whole(o.text)) {
+                fail xfg.error(.Refused, "the text and the files need folders apart from each other")
+            }
+            serve(db, o.port, Setup { out: whole(o.out), script: whole(o.script), text: whole(o.text), db: whole(db), xfg: xfg_beside(), temp: std.sys.temp_dir() })?
             0
         } catch {
             xfg.Error { kind, what, at } => {

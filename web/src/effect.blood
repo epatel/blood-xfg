@@ -190,6 +190,17 @@ fn cut_text(text: str) -> str {
     "${std.text.join([lines[i].clone() for i in 0..MAX_LINES], "\n")}\n… ${lines.len() - MAX_LINES} more lines"
 }
 
+/// Each file that differs, with its lines.
+fn changed_files(mut b: html.Buffer, list: Vec<Difference>) -> () {
+    for i in 0..std.num.min(list.len(), MAX_FILES) {
+        b.element("h3", [], if list[i].how == "changed" { list[i].path } else if list[i].how == "new" { "${list[i].path}, a new file" } else { "${list[i].path}, no longer made" })
+        show_lines(mut b, list[i].lines, list[i].path)
+    }
+    if list.len() > MAX_FILES {
+        b.element("p", [], "And ${count_of(list.len() - MAX_FILES, "more file", "more files")}.")
+    }
+}
+
 /// What a change does to the files. When it does nothing, and `name` is a template, shows what that
 /// template writes now. `line` is the text of the line that failed, if it is known. The page's script looks for `effect`.
 fn effect(mut b: html.Buffer, before: Made, after: Made, name: str, line: str) -> () {
@@ -213,13 +224,7 @@ fn effect(mut b: html.Buffer, before: Made, after: Made, name: str, line: str) -
             }
         }
         b.element("h2", [], if before.wrong.is_empty() { "${list.len()} of ${count_of(total, "file", "files")} would change" } else { "The files can be made again" })
-        for i in 0..std.num.min(list.len(), MAX_FILES) {
-            b.element("h3", [], if list[i].how == "changed" { list[i].path } else if list[i].how == "new" { "${list[i].path}, a new file" } else { "${list[i].path}, no longer made" })
-            show_lines(mut b, list[i].lines, list[i].path)
-        }
-        if list.len() > MAX_FILES {
-            b.element("p", [], "And ${count_of(list.len() - MAX_FILES, "more file", "more files")}.")
-        }
+        changed_files(mut b, list)
     } else if name.is_empty() {
         b.element("h2", [], "No file would change")
     } else {

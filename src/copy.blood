@@ -1,0 +1,141 @@
+namespace xfg
+
+// The model as text in a folder that has other things in it as well, such as pictures. Only `model.xfg` and
+// what is in `entry` and `include` is xfg's there. The database remembers what it last wrote, which tells
+// whether someone else has changed the text since.
+
+const TEXT_FOLDERS: [str; 2] = ["entry", "include"]
+
+fn read_all(dir: str, inside: str, mut out: Vec<OutFile>) -> () needs { std.sys.Fs } fails { std.sys.IoError, Error } {
+    for e in std.sys.Fs.list(dir)? {
+        let path = std.path.join(dir, e.name)
+        if e.kind == .Dir {
+            read_all(path, "$inside${e.name}/", mut out)?
+        } else if e.kind == .File && e.name != ".DS_Store" {
+            let text: Option<str> = try std.text.from_utf8(std.sys.Fs.read(path)?)
+            let .Some(t) = text else {
+                fail error(.Refused, "'$path' is not text")
+            }
+            out.push(OutFile { path: "$inside${e.name}", text: t.clone() })
+        }
+    }
+}
+
+/// Fails if there is a model file besides `model.xfg`, since both would be read.
+fn no_other_model(dir: str, top: bool) -> () needs { std.sys.Fs } fails { std.sys.IoError, Error } {
+    for e in std.sys.Fs.list(dir)? {
+        let path = std.path.join(dir, e.name)
+        if e.kind == .Dir {
+            if !e.name.starts_with(".") && !(top && (e.name == "entry" || e.name == "include")) {
+                no_other_model(path, false)?
+            }
+        } else if e.name.ends_with(".xfg") && !(top && e.name == "model.xfg") {
+            fail error(.Refused, "'$path' is a part of the model there too; xfg only writes model.xfg")
+        }
+    }
+}
+
+/// The model and templates as text in `dir`, without the other files there.
+pub fn text_there(dir: str) -> Vec<OutFile> needs { std.sys.Fs } fails { std.sys.IoError, Error } {
+    let out: Vec<OutFile> = []
+    if !std.sys.Fs.exists(dir)? {
+        return out
+    }
+    no_other_model(dir, true)?
+    let model = std.path.join(dir, "model.xfg")
+    if std.sys.Fs.exists(model)? {
+        let text: Option<str> = try std.text.from_utf8(std.sys.Fs.read(model)?)
+        let .Some(t) = text else {
+            fail error(.Refused, "'$model' is not text")
+        }
+        out.push(OutFile { path: "model.xfg", text: t.clone() })
+    }
+    for folder in TEXT_FOLDERS {
+        let from = std.path.join(dir, folder)
+        if std.sys.Fs.exists(from)? {
+            read_all(from, "$folder/", mut out)?
+        }
+    }
+    out
+}
+
+/// Whether `list` has a file with the same path and text.
+fn has_same(list: Vec<OutFile>, f: OutFile) -> bool {
+    for x in list {
+        if x.path == f.path {
+            return x.text == f.text
+        }
+    }
+    false
+}
+
+fn has_path(list: Vec<OutFile>, path: str) -> bool {
+    for x in list {
+        if x.path == path {
+            return true
+        }
+    }
+    false
+}
+
+/// The paths of files that someone else changed, added or removed since `last`, where `next` would undo that.
+pub fn text_lost(last: Vec<OutFile>, there: Vec<OutFile>, next: Vec<OutFile>) -> Vec<str> {
+    let out: Vec<str> = []
+    for f in there {
+        if !has_same(last, f) && !has_same(next, f) {
+            out.push(f.path.clone())
+        }
+    }
+    for f in last {
+        if !has_path(there, f.path) && has_path(next, f.path) {
+            out.push(f.path.clone())
+        }
+    }
+    out
+}
+
+/// Makes the text in `dir`, where `there` is now, into `next`. Files that are the same aren't touched.
+pub fn write_text_to(dir: str, there: Vec<OutFile>, next: Vec<OutFile>) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    // First what goes, since a folder can have the name that a file had.
+    for f in there {
+        if has_path(next, f.path) {
+            continue
+        }
+        std.sys.Fs.remove(std.path.join(dir, f.path))?
+        let up = std.path.parent(f.path) ?? ""
+        while up.contains("/") && std.sys.Fs.list(std.path.join(dir, up))?.is_empty() {
+            std.sys.Fs.remove_tree(std.path.join(dir, up))?
+            up = std.path.parent(up) ?? ""
+        }
+    }
+    std.sys.Fs.make_dir_all(dir)?
+    for f in next {
+        if has_same(there, f) {
+            continue
+        }
+        let path = std.path.join(dir, f.path)
+        std.sys.Fs.make_dir_all(std.path.parent(path) ?? ".")?
+        write_file(path, f.text)?
+    }
+}
+
+@derive(sql.Row)
+struct WrittenRow {
+    path: str
+    body: str
+}
+
+/// The text as it was last written from this database, or nothing if it never was.
+pub fn last_text() -> Vec<OutFile> needs { sql.Db } fails { sql.Error } {
+    [OutFile { path: r.path.clone(), text: r.body.clone() } for r in sql"SELECT path, body FROM written ORDER BY path".query_as<WrittenRow>()?]
+}
+
+/// Remembers the text that was written.
+pub fn keep_text(files: Vec<OutFile>) -> () needs { sql.Db } fails { sql.Error } {
+    let _ = sql"DELETE FROM written".exec()?
+    for f in files {
+        let path = f.path.clone()
+        let body = f.text.clone()
+        let _ = sql"INSERT INTO written(path, body) VALUES($path, $body)".exec()?
+    }
+}

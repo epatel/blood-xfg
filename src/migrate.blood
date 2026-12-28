@@ -7,7 +7,7 @@ namespace xfg
 // migrate_tests.blood. Never change a step that has been in use, since databases have been through it.
 
 /// The version this program reads and writes.
-pub const VERSION: i64 = 4
+pub const VERSION: i64 = 5
 
 /// The first version.
 fn first() -> Vec<str> {
@@ -32,6 +32,8 @@ fn upgrade_from(from: i64) -> () needs { sql.Db } fails { sql.Error, Error } {
         2 => run_all(value_types())?
         // Values can be lists. The tables are the same, but an earlier xfg can't read those.
         3 => {}
+        // The text as it was last written, to see if someone else has changed it since.
+        4 => run_all(["CREATE TABLE written(path TEXT PRIMARY KEY, body TEXT NOT NULL)"])?
         _ => fail error(.Refused, "no way to upgrade a database of version $from")
     }
     let to = from + 1

@@ -946,17 +946,17 @@ test "a node and a value are removed from a file" {
 }
 
 test "files are generated from the browser once nothing is left to fix" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, std.sys.Process.Test, xfg.Beside("x.db"), Into(Setup { out: "out", script: "", db: "x.db", xfg: "", temp: "tmp" }), Site(8391) } {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, std.sys.Process.Test, xfg.Beside("x.db"), Into(Setup { out: "out", script: "", text: "", db: "x.db", xfg: "", temp: "tmp" }), Site(8391) } {
         sample()?
         xfg.put_template(xfg.Template { name: "t", body: "%file:d/f%\nport $$(site.shop.port)\n%endfile%\n", entry: true })?
         assert get("/generate").contains("d/f, a new file") && !std.sys.Fs.exists("out")?
         let id = undo_id()?
-        assert send("/generate", [("id", id)]) == "303 /generate?done=1"
+        assert send("/generate", [("id", id), ("text", text_mark([]))]) == "303 /generate?done=1"
         assert std.sys.Fs.read_text("out/d/f")? == "port 80\n"
         assert get("/generate").contains("The files there are what the model gives.")
         xfg.set(xfg.parse_ref("kinds.web.port#form-type"), "int")?
         xfg.set(xfg.parse_ref("site.shop.port"), "many")?
-        assert get("/generate").contains("There is 1 thing ") && send("/generate", [("id", undo_id()?)]).starts_with("409 ")
+        assert get("/generate").contains("There is 1 thing ") && send("/generate", [("id", undo_id()?), ("text", text_mark([]))]).starts_with("409 ")
         xfg.set(xfg.parse_ref("site.shop.port"), "81")?
         assert get("/generate").contains("- port 80\n</span><span class=\"added\">+ port 81\n")
         assert send("/generate", [("id", "99")]).starts_with("409 ") && std.sys.Fs.read_text("out/d/f")? == "port 80\n"
@@ -964,8 +964,8 @@ test "files are generated from the browser once nothing is left to fix" {
         // A folder that something else made is left alone.
         std.sys.Fs.make_dir_all("mine")?
         std.sys.write_text("mine/x", "1")?
-        provide { Into(Setup { out: "mine", script: "", db: "x.db", xfg: "", temp: "tmp" }), Site(8391) } {
-            assert send("/generate", [("id", undo_id()?)]).contains("xfg didn&#39;t make it") && std.sys.Fs.read_text("mine/x")? == "1"
+        provide { Into(Setup { out: "mine", script: "", text: "", db: "x.db", xfg: "", temp: "tmp" }), Site(8391) } {
+            assert send("/generate", [("id", undo_id()?), ("text", text_mark([]))]).contains("xfg didn&#39;t make it") && std.sys.Fs.read_text("mine/x")? == "1"
         }
     }
 }
@@ -1014,5 +1014,34 @@ test "notes are written on nodes and shown where they matter" {
         assert send("/note", [("at", "kinds.web"), ("was", "A <server>.\r\nTwo lines."), ("value", " ")]).starts_with("303 ")
         assert !get("/node?path=site.shop").contains("Two lines.")
         assert send("/undo", [("id", undo_id()?), ("at", "kinds.web")]).starts_with("303 ") && get("/node?path=site.shop").contains("Two lines.")
+    }
+}
+
+fn replace_text(yes: str) -> str needs { http.App, sql.Db, std.sys.Fs } fails { sql.Error, xfg.Error, std.sys.IoError } {
+    send("/generate", [("id", undo_id()?), ("text", text_mark(xfg.text_there("text")?)), ("replace", yes.clone())])
+}
+
+test "the model is written as text, and what others wrote there isn't lost unasked" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, std.sys.Process.Test, xfg.Beside("x.db"), Into(Setup { out: "out", script: "", text: "text", db: "x.db", xfg: "", temp: "tmp" }), Site(8391) } {
+        sample()?
+        xfg.put_template(xfg.Template { name: "t", body: "%file:f%\nport $$(site.shop.port)\n%endfile%\n", entry: true })?
+        assert get("/generate").contains("model.xfg, a new file") && !get("/generate").contains("name=\"replace\"")
+        assert replace_text("")? == "303 /generate?done=1"
+        assert std.sys.Fs.read_text("text/model.xfg")? == xfg.to_text(xfg.load()?) && std.sys.Fs.read_text("text/entry/t")?.contains("%endfile%") && std.sys.Fs.read_text("out/f")? == "port 80\n"
+        assert get("/generate").contains("It is what is in the database.")
+        // A change in the model is shown in both.
+        xfg.set(xfg.parse_ref("kinds.web.port"), "81")?
+        let page = get("/generate")
+        assert page.contains("+       value = &quot;81&quot;") && page.contains("+ port 81") && !page.contains("Someone else")
+        let old = text_mark(xfg.text_there("text")?)
+        std.sys.write_text("text/entry/t", "theirs\n")?
+        assert get("/generate").contains("Someone else has changed the text") && get("/generate").contains("+ theirs")
+        assert send("/generate", [("id", undo_id()?), ("text", old), ("replace", "yes")]).contains("was changed meanwhile")
+        assert replace_text("")?.contains("that would be lost") && std.sys.Fs.read_text("text/entry/t")? == "theirs\n" && std.sys.Fs.read_text("out/f")? == "port 80\n"
+        assert replace_text("yes")? == "303 /generate?done=1" && std.sys.Fs.read_text("text/entry/t")?.contains("%endfile%")
+        // Nothing is written with something to fix.
+        xfg.set(xfg.parse_ref("kinds.web.port#form-type"), "int")?
+        xfg.set(xfg.parse_ref("site.shop.port"), "many")?
+        assert replace_text("yes")?.starts_with("409 ") && !std.sys.Fs.read_text("text/model.xfg")?.contains("many")
     }
 }

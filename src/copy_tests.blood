@@ -1,0 +1,44 @@
+namespace xfg
+
+fn told_text(list: Vec<OutFile>) -> str {
+    std.text.join(["${f.path}=${f.text}" for f in list], "|")
+}
+
+test "the text is written beside other files, and what others changed is told" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs } {
+        create()?
+        set(parse_ref("a"), "1")?
+        put_template(Template { name: "t/one", body: "1\n", entry: true })?
+        put_template(Template { name: "two", body: "2\n", entry: false })?
+        std.sys.Fs.make_dir_all("d/assets")?
+        std.sys.write_text("d/assets/p.jpg", "picture")?
+        assert text_there("d")?.is_empty() && text_there("none")?.is_empty() && last_text()?.is_empty()
+        let first = text_files(load()?, templates()?)
+        write_text_to("d", [], first)?
+        keep_text(first)?
+        assert told_text(text_there("d")?) == "model.xfg=a {\n  value = \"1\"\n}\n|entry/t/one=1\n|include/two=2\n"
+        assert text_lost(last_text()?, text_there("d")?, first).is_empty()
+        // A template takes the name that a folder had, and one changes sides.
+        remove_template("t/one")?
+        put_template(Template { name: "t", body: "3\n", entry: true })?
+        put_template(Template { name: "two", body: "2\n", entry: true })?
+        let second = text_files(load()?, templates()?)
+        assert text_lost(last_text()?, text_there("d")?, second).is_empty()
+        write_text_to("d", text_there("d")?, second)?
+        keep_text(second)?
+        assert told_text(text_there("d")?) == "model.xfg=a {\n  value = \"1\"\n}\n|entry/t=3\n|entry/two=2\n"
+        assert std.sys.Fs.read_text("d/assets/p.jpg")? == "picture"
+        // Others change one, add one and remove one. What is the same as in the model isn't lost.
+        std.sys.write_text("d/entry/t", "theirs\n")?
+        std.sys.write_text("d/include/new", "n\n")?
+        std.sys.Fs.remove("d/entry/two")?
+        assert text_lost(last_text()?, text_there("d")?, second) == ["entry/t", "include/new", "entry/two"]
+        put_template(Template { name: "t", body: "theirs\n", entry: true })?
+        put_template(Template { name: "new", body: "n\n", entry: false })?
+        remove_template("two")?
+        assert text_lost(last_text()?, text_there("d")?, text_files(load()?, templates()?)).is_empty()
+        // Everything that is read as the model has to be in one file.
+        std.sys.write_text("d/assets/more.xfg", "b { }")?
+        assert try { "${text_there("d")?.len()}" } catch { Error { what, .. } => what.clone(), e => "$e" } == "'d/assets/more.xfg' is a part of the model there too; xfg only writes model.xfg"
+    }
+}

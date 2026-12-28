@@ -43,12 +43,14 @@ sh generate.sh      # uses the database, because XFG_DB is set
 Or from the browser, where "Generate" shows what would change in `lib/` and then runs `generate.sh`:
 
 ```sh
-xfg-web --out lib --script generate.sh
+xfg-web --out lib --script generate.sh --text xfg
 ```
+
+With `--text xfg` the model and templates in `xfg/` are written too, so that Git has what you changed.
 
 With `flutter run` going, press `r` afterwards to see it in the app.
 
-`lib/` belongs to xfg, so don't edit it by hand. To keep a change, make it in `xfg/` too.
+`lib/` belongs to xfg, so don't edit it by hand. To keep a change that you made in a database, write it to `xfg/` too, as above.
 
 ## Outside of `lib/`
 

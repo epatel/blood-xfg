@@ -255,7 +255,18 @@ worked out without a template is let through.
 "Generate" shows how the files in DIR would change, and writes them when you say so. It waits until "To fix" is
 empty: values that break their rules, and whatever keeps the files from being made. A script is for when there
 is more to do than `xfg gen` does. It is given the folder, with `XFG_DB` and `XFG` set, and is run on a temporary
-one first to see what it would write. Both are chosen when `xfg-web` starts, and no page can change them.
+one first to see what it would write.
+
+```sh
+./xfg-web --out DIR --text DIR               # and the model and templates as text, for Git
+```
+
+With `--text`, which also works alone, "Generate" writes `model.xfg`, `entry/` and `include/` to that folder, and
+shows how they would change first. Other things in it, such as pictures, are left alone. The database remembers what
+it wrote. When someone else has changed the text since, as after a `git pull`, the page shows what they did and asks
+before it replaces that. Their changes aren't read into the database.
+
+All of these are chosen when `xfg-web` starts, and no page can change them.
 
 ## Files that values point at
 
@@ -286,7 +297,7 @@ An export has no history.
 
 A database made by any earlier xfg is upgraded when a newer one first opens it: completely, or not at all.
 An older xfg refuses it from then on; to go back, `export` with the new one and `import` with the old, which can't read what it
-doesn't know: numbers, `true` and `false` without quotes came with version 3, and lists with 4. The
+doesn't know: numbers, `true` and `false` without quotes came with version 3, and lists with 4. Version 5 remembers the text that was last written. The
 steps are in `src/migrate.blood`, which says how to add one. New databases go through the same steps, and
 the tests start from every version there has been.
 
@@ -296,6 +307,8 @@ the tests start from every version there has been.
 name of a template; `import` reads them into an
 empty database. The database is the original, and the text a copy. `import` also reads the model
 files of the original xfg, once they are UTF-8 (`iconv -f ISO-8859-1 -t UTF-8`).
+
+`xfg-web --text DIR` writes the same text to a folder that can have other things in it, see [above](#writing-the-files-from-the-browser).
 
 Comments in a model file become [notes](#notes), and notes are written as comments.
 

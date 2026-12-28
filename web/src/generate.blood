@@ -6,6 +6,8 @@ pub service Target {
     fn out() -> str
     /// A shell script that writes the folder it is given, or empty when xfg does that itself.
     fn script() -> str
+    /// The folder that has the model as text, or empty when there is none.
+    fn text() -> str
     /// Has the script write `dir`. Gives what it said if it failed, or else nothing.
     fn run(dir: str) -> str
     /// The path of a new folder to try things in.
@@ -15,6 +17,7 @@ pub service Target {
 pub layer NoTarget: Target {
     fn out() -> str { "" }
     fn script() -> str { "" }
+    fn text() -> str { "" }
     fn run(dir: str) -> str { "there is no script to write '$dir' with" }
     fn spare() -> str { "" }
 }
@@ -23,6 +26,7 @@ pub layer NoTarget: Target {
 pub struct Setup {
     pub out: str
     pub script: str
+    pub text: str
     /// For the script, as XFG_DB and XFG.
     pub db: str
     pub xfg: str
@@ -34,6 +38,7 @@ const SCRIPT_NS: u64 = 120000000000
 pub layer Into(s: Setup): Target needs { std.sys.Process, std.sys.Clock } {
     fn out() -> str { s.out.clone() }
     fn script() -> str { s.script.clone() }
+    fn text() -> str { s.text.clone() }
     fn run(dir: str) -> str {
         // The rest of the environment is passed on as it is.
         let cmd = std.sys.command("env")
@@ -126,15 +131,67 @@ fn count_to_fix(x: ToFix) -> u64 {
     x.list.len() + if x.wrong.is_empty() { 0 } else { 1 }
 }
 
-fn generate_page(f: Frame, x: ToFix, done: bool) -> html.Html needs { std.sys.Fs, Target } fails { xfg.Error } {
+/// The model as text: as it is in its folder, as xfg last wrote it, and as it would be.
+struct TextCopy {
+    there: Vec<xfg.OutFile>
+    last: Vec<xfg.OutFile>
+    next: Vec<xfg.OutFile>
+}
+
+fn text_copy() -> TextCopy needs { sql.Db, std.sys.Fs, Target } fails { sql.Error, xfg.Error } {
+    if Target.text().is_empty() {
+        return TextCopy { there: [], last: [], next: [] }
+    }
+    let there = try { xfg.text_there(Target.text())? } catch {
+        std.sys.IoError { kind, path } => fail told(kind, path)
+        xfg.Error { kind, what, at } => fail xfg.Error { kind, what: what.clone(), at: at.clone() }
+    }
+    // What is in files that values point at is not a part of the model.
+    TextCopy { there, last: xfg.last_text()?, next: xfg.text_files(xfg.load()?, xfg.templates()?) }
+}
+
+/// Tells the text in the folder from any other, so that only what a page showed is replaced.
+fn text_mark(files: Vec<xfg.OutFile>) -> str {
+    let h = std.hash.Xxh64.new(0)
+    for f in files {
+        h.update("${f.path.len()} ${f.text.len()} ${f.path}${f.text}")
+    }
+    "${h.finish()}"
+}
+
+fn only(files: Vec<xfg.OutFile>, paths: Vec<str>) -> Vec<xfg.OutFile> {
+    [f.clone() for f in files if paths.contains(f.path)]
+}
+
+/// What would change in the text, and what others wrote there that would be lost.
+fn text_part(mut b: html.Buffer, c: TextCopy) -> () {
+    b.element("h2", [], "The model as text")
+    let list = differences(c.there, c.next)
+    if list.is_empty() {
+        b.element("p", [], "It is what is in the database.")
+        return
+    }
+    let lost = xfg.text_lost(c.last, c.there, c.next)
+    if !lost.is_empty() && c.last.is_empty() {
+        b.element("p", [("class", "wrong")], "This text wasn't written from this database. What it says that the database doesn't is lost when it is replaced.")
+    } else if !lost.is_empty() {
+        b.element("p", [("class", "wrong")], "Someone else has changed the text since it was last written from here. This is what they did, and it is lost when the text is replaced:")
+        changed_files(mut b, differences(only(c.last, lost), only(c.there, lost)))
+        b.element("h2", [], "What would be written")
+    }
+    changed_files(mut b, list)
+}
+
+fn generate_page(f: Frame, x: ToFix, c: TextCopy, done: bool) -> html.Html needs { std.sys.Fs, Target } fails { xfg.Error } {
     let b = html.Buffer.new()
     begin(mut b, f)
     b.element("h1", [], "Generate")
     let out = Target.out()
-    if out.is_empty() {
+    let text = Target.text()
+    if out.is_empty() && text.is_empty() {
         b.element("p", [], "To write the files from here, start xfg-web with the folder they go to:")
-        b.element("pre", [], "xfg-web --out DIR\nxfg-web --out DIR --script FILE")
-        b.element("p", [("class", "help")], "FILE is a shell script that is given DIR and writes it, when there is more to do than xfg gen does.")
+        b.element("pre", [], "xfg-web --out DIR\nxfg-web --out DIR --script FILE\nxfg-web --out DIR --text DIR")
+        b.element("p", [("class", "help")], "FILE is a shell script that is given DIR and writes it, when there is more to do than xfg gen does. With --text the model and templates are written too, for Git.")
         return end(move b)?
     }
     let n = count_to_fix(x)
@@ -146,52 +203,91 @@ fn generate_page(f: Frame, x: ToFix, done: bool) -> html.Html needs { std.sys.Fs
         b.close("p")
         return end(move b)?
     }
-    b.open("p", [("class", "lead")])
-    b.text(if done { "Written to " } else { "Into " })
-    b.element("code", [], out)
-    if !Target.script().is_empty() {
-        b.text(", with ")
-        b.element("code", [], Target.script())
+    if !out.is_empty() {
+        b.open("p", [("class", "lead")])
+        b.text(if done { "The files are written to " } else { "The files go to " })
+        b.element("code", [], out)
+        if !Target.script().is_empty() {
+            b.text(", with ")
+            b.element("code", [], Target.script())
+        }
+        b.text(".")
+        b.close("p")
     }
-    b.text(".")
-    b.close("p")
+    if !text.is_empty() {
+        b.open("p", [("class", "lead")])
+        b.text(if done { "The model is written as text to " } else { "The model goes as text to " })
+        b.element("code", [], text)
+        b.text(".")
+        b.close("p")
+    }
     if done {
         b.open("p", [])
         b.element("a", [("href", "/generate")], "Compare again")
         b.close("p")
         return end(move b)?
     }
-    let before = Made { files: files_in(out)?, wrong: "", at: "" }
-    let after = Made { files: would_be(x.made)?, wrong: "", at: "" }
-    if differences(before.files, after.files).is_empty() {
-        b.element("p", [], "The files there are what the model gives.")
-    } else {
-        b.element("p", [], "This is how the files there would change. What was written in them by hand is lost.")
-    }
+    let before = Made { files: if out.is_empty() { [] } else { files_in(out)? }, wrong: "", at: "" }
+    let after = Made { files: if out.is_empty() { [] } else { would_be(x.made)? }, wrong: "", at: "" }
+    let same = differences(before.files, after.files).is_empty()
     b.open("form", [("method", "post"), ("action", "/generate"), ("class", "add")])
-    hidden(mut b, "id", if f.undo is .Some(c) { "${c.id}" } else { "" })
+    hidden(mut b, "id", if f.undo is .Some(u) { "${u.id}" } else { "" })
+    hidden(mut b, "text", text_mark(c.there))
+    if !xfg.text_lost(c.last, c.there, c.next).is_empty() {
+        b.open("label", [])
+        b.void_element("input", [("type", "checkbox"), ("name", "replace"), ("value", "yes"), ("required", "")])
+        b.text("Replace the text that is there")
+        b.close("label")
+    }
     b.element("button", [], "Generate")
     if !Target.script().is_empty() {
         b.element("span", [], "The script may do more than is shown here, such as copying pictures.")
     }
     b.close("form")
-    if !differences(before.files, after.files).is_empty() {
-        effect(mut b, before, after, "", "")
+    if !text.is_empty() {
+        text_part(mut b, c)
+    }
+    if !out.is_empty() {
+        b.element("h2", [], "The files")
+        if same {
+            b.element("p", [], "The files there are what the model gives.")
+        } else {
+            b.element("p", [], "This is how the files there would change. What was written in them by hand is lost.")
+            effect(mut b, before, after, "", "")
+        }
     }
     end(move b)?
 }
 
-/// Writes the files, unless there is something to fix.
-fn write_files(x: ToFix) -> () needs { std.sys.Fs, Target } fails { xfg.Error } {
-    let out = Target.out()
-    if out.is_empty() {
+/// Writes the files and the text, unless there is something to fix.
+fn write_files(x: ToFix, form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Fs, Target } fails { sql.Error, xfg.Error } {
+    if Target.out().is_empty() && Target.text().is_empty() {
         fail xfg.error(.Refused, "xfg-web was started without a folder to write to")
     }
     if count_to_fix(x) > 0 {
         fail xfg.error(.Refused, "there is something to fix first")
     }
+    let c = text_copy()?
+    if text_mark(c.there) != text_in(form, "text") {
+        fail xfg.error(.Refused, "the text in '${Target.text()}' was changed meanwhile; look at it again first")
+    }
+    if !xfg.text_lost(c.last, c.there, c.next).is_empty() && text_in(form, "replace").is_empty() {
+        fail xfg.error(.Refused, "someone else has changed the text in '${Target.text()}', and that would be lost")
+    }
+    if !Target.out().is_empty() {
+        write_made(x.made, Target.out())?
+    }
+    if !Target.text().is_empty() {
+        try { xfg.write_text_to(Target.text(), c.there, c.next)? } catch {
+            std.sys.IoError { kind, path } => fail told(kind, path)
+        }
+        sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { xfg.keep_text(c.next)? } }?
+    }
+}
+
+fn write_made(made: Vec<xfg.OutFile>, out: str) -> () needs { std.sys.Fs, Target } fails { xfg.Error } {
     if Target.script().is_empty() {
-        try { xfg.write_out(x.made, out)? } catch {
+        try { xfg.write_out(made, out)? } catch {
             std.sys.IoError { kind, path } => fail told(kind, path)
             xfg.Error { kind, what, at } => fail xfg.Error { kind, what: what.clone(), at: at.clone() }
         }
