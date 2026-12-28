@@ -51,8 +51,32 @@ else
     echo "ok: cards/xfg.md is up to date"
 fi
 
-# A command in the model but not in main.blood has to be refused.
+# What is only tried is told, and leaves everything as it was, the changes and what can be redone too.
 cd "$work/two"
+everything() { # DIR
+    "$work/xfg2" log
+    "$work/xfg2" export "$1"
+    cat "$1"/*.xfg
+}
+"$work/xfg2" set 'enums.Xfg#note' 'One'
+"$work/xfg2" undo > /dev/null
+everything "$work/text1" > "$work/before.txt"
+"$work/xfg2" try set 'enums.Xfg.commands.Fly#help' 'Not handled anywhere' > "$work/try.txt"
+"$work/xfg2" try unset 'enums.Xfg#about' >> "$work/try.txt"
+"$work/xfg2" try redo >> "$work/try.txt"
+if "$work/xfg2" try gen "$work/not-made" 2> /dev/null || [ -e "$work/not-made" ]; then
+    echo "FAILED: xfg try gen did something"
+    exit 1
+fi
+everything "$work/text2" > "$work/after.txt"
+if ! grep -q '^+     Fly$' "$work/try.txt" || ! cmp "$work/before.txt" "$work/after.txt" || ! "$work/xfg2" redo > /dev/null; then
+    cat "$work/try.txt"
+    echo "FAILED: xfg try has to tell what would change, and change nothing"
+    exit 1
+fi
+echo "ok: xfg try tells what would change, and changes nothing"
+
+# A command in the model but not in main.blood has to be refused.
 "$work/xfg2" set 'enums.Xfg.commands.Fly#help' 'Not handled anywhere'
 "$work/xfg2" gen out > /dev/null
 cp out/commands.blood "$work/pkg/src/commands.blood"

@@ -99,6 +99,8 @@ fn run_command(c: Xfg) -> () needs { Home, sql.Db, std.sys.Clock, std.sys.Env, s
         .Rename { path, name } => tell_renaming(rename(path, name)?)?
         .Move { path, before } => move_node(path, before)?
         .Template { command } => run_template(command)?
+        // Handled before this, since it is another command that runs.
+        .Try { .. } => {}
         .Undo => tell(undo()?)?
         .Redo => tell(redo()?)?
         .Log { path } => std.sys.Stdio.write_out(show_log(path ?? "")?)?
@@ -126,6 +128,47 @@ fn run_command(c: Xfg) -> () needs { Home, sql.Db, std.sys.Clock, std.sys.Env, s
     }
 }
 
+/// Carries what a change would do out of the transaction that is rolled back by failing with it.
+struct Tried {
+    told: str
+}
+
+/// Makes the change, sees what it did, and always fails.
+fn try_command(c: Xfg) -> () needs { Home, sql.Db, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { sql.Error, std.sys.IoError, std.Malformed, Error, Tried } {
+    if !(writes(c) || c is .Undo || c is .Redo) {
+        fail error(.Refused, "only a command that changes the database can be tried, such as set, isa, rm or template put")
+    }
+    let t = load_with_files()?
+    let before = make_files(t, templates()?)
+    let was = wrong_values(t)?
+    std.sys.Stdio.write_out("Only tried: nothing is saved.\n")?
+    run_command(c)?
+    let next = load_with_files()?
+    let now = wrong_values(next)?
+    if c is .Set { path, .. } {
+        let r = parse_ref(path)
+        if wrong_with(next, r)? is .Some(what) {
+            let line = "${ref_text(r)}: $what"
+            if !now.contains(line) { now.push(line) }
+        }
+    }
+    fail Tried { told: tell_effect(before, make_files(next, templates()?), was, now) }
+}
+
+fn ref_text(r: Ref) -> str {
+    if r.attr == "value" { r.path.clone() } else { "${r.path}#${r.attr}" }
+}
+
+/// Says so when a value that was just set is wrong. It is saved all the same, since what it needs may come next.
+fn warn(c: Xfg) -> () needs { Home, sql.Db, std.sys.Fs, std.sys.Stdio } fails { sql.Error, Error } {
+    if c is .Set { path, .. } {
+        let r = parse_ref(path)
+        if wrong_with(load_with_files()?, r)? is .Some(what) {
+            std.sys.Stdio.eprintln("xfg: saved, but ${ref_text(r)}: $what")
+        }
+    }
+}
+
 fn writes(c: Xfg) -> bool {
     match c {
         .Set { .. } => true
@@ -142,13 +185,13 @@ fn writes(c: Xfg) -> bool {
 }
 
 /// Runs one command, in one transaction, so a failed command changes nothing.
-fn run_in(db: str, c: Xfg, what: str) -> () needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { sql.Error, std.sys.IoError, std.Malformed, Error } {
-    if c is .Card {
+fn run_in(db: str, c: Xfg, what: str, trying: bool) -> () needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { sql.Error, std.sys.IoError, std.Malformed, Error } {
+    if c is .Card && !trying {
         std.sys.Stdio.write_out(card())?
         return
     }
     let there = std.sys.Fs.exists(db)?
-    if c is .Init {
+    if c is .Init && !trying {
         if there {
             fail error(.Refused, "'$db' already exists")
         }
@@ -162,7 +205,14 @@ fn run_in(db: str, c: Xfg, what: str) -> () needs { std.sys.Clock, std.sys.Env, 
                 std.sys.Stdio.eprintln("xfg: upgraded '$db' from version $had to $VERSION")
             }
         }
-        if c is .Init {
+        if trying {
+            try {
+                sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { try_command(c)? } }?
+            } catch {
+                Tried { told } => std.sys.Stdio.write_out(told)?
+                e => fail e
+            }
+        } else if c is .Init {
             create()?
         } else if c is .Template { command: .Edit { name } } {
             // Not in a transaction: the editor may stay open for hours.
@@ -173,6 +223,7 @@ fn run_in(db: str, c: Xfg, what: str) -> () needs { std.sys.Clock, std.sys.Env, 
                     if writes(c) {
                         open_change(what)?
                         run_command(c)?
+                        warn(c)?
                         let _ = close_change()?
                     } else {
                         run_command(c)?
@@ -184,9 +235,9 @@ fn run_in(db: str, c: Xfg, what: str) -> () needs { std.sys.Clock, std.sys.Env, 
 }
 
 /// Runs one command and says what went wrong, if anything did.
-fn report_run(db: str, c: Xfg, command: str) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+fn report_run(db: str, c: Xfg, command: str, trying: bool = false) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     try {
-        run_in(db, c, command)?
+        run_in(db, c, command, trying)?
         0
     } catch {
         Error { kind, what, at } => {
@@ -216,6 +267,10 @@ pub fn main() -> u8 {
         let there: Option<bool> = try std.sys.Fs.exists(db)
         let parsed = try cli.parse<Xfg>(if !alone { std.os.args() } else if there ?? false { ["show"] } else { ["--help"] })
         match move parsed {
+            .Ok(.Try { command }) => match try cli.parse<Xfg>(command) {
+                .Ok(c) => report_run(db, c, std.text.join(command, " "), true)
+                .Err(u) => cli.report(move u)
+            }
             .Ok(c) => report_run(db, c, std.text.join(std.os.args(), " "))
             .Err(u) => cli.report(move u)
         }

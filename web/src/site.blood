@@ -71,7 +71,7 @@ fn show_template(name: str, did: i64) -> http.Response needs { sql.Db, std.sys.F
     let typed = stored.clone() ?? xfg.Template { name: name.clone(), body: "%file:$name%\n\n%endfile%\n", entry: true }
     let f = frame(name, "", template_link(name), did)?
     f.editor = true
-    let made = make(xfg.load_with_files()?, lib)
+    let made = xfg.make_files(xfg.load_with_files()?, lib)
     http.Response.html(200, template_page(f, typed, stored, made, made)?)
 }
 
@@ -99,7 +99,7 @@ fn preview_template(form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.
     let lib = xfg.templates()?
     let typed = typed_template(lib, form)?
     let t = xfg.load_with_files()?
-    let before = make(t, lib)
+    let before = xfg.make_files(t, lib)
     // In order of name, which is the order they run in.
     let next: Vec<xfg.Template> = [x.clone() for x in lib if x.name < typed.name]
     next.push(typed.clone())
@@ -110,37 +110,37 @@ fn preview_template(form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.
     }
     let f = frame(typed.name, "", template_link(typed.name))?
     f.editor = true
-    http.Response.html(200, template_page(f, typed, find_one(lib, typed.name), before, make(t, next))?)
+    http.Response.html(200, template_page(f, typed, find_one(lib, typed.name), before, xfg.make_files(t, next))?)
 }
 
 /// Carries a preview out of the transaction that is rolled back by failing with it.
 struct Tried {
-    before: Made
-    after: Made
+    before: xfg.Made
+    after: xfg.Made
 }
 
 /// Always fails, with the files before and after when the change itself can be made.
 fn try_change(id: u32, form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error, Tried } {
-    let before = make(xfg.load_with_files()?, xfg.templates()?)
+    let before = xfg.make_files(xfg.load_with_files()?, xfg.templates()?)
     let _ = apply(id, form)?
-    fail Tried { before, after: make(xfg.load_with_files()?, xfg.templates()?) }
+    fail Tried { before, after: xfg.make_files(xfg.load_with_files()?, xfg.templates()?) }
 }
 
 /// How a change is told before it is made.
-fn told_renaming(r: xfg.Renaming, name: str) -> Vec<Line> {
-    let out: Vec<Line> = []
+fn told_renaming(r: xfg.Renaming, name: str) -> Vec<xfg.Line> {
+    let out: Vec<xfg.Line> = []
     for path in r.nodes {
-        out.push(Line { mark: "-", text: path.clone() })
-        out.push(Line { mark: "+", text: with_name(path, name) })
+        out.push(xfg.Line { mark: "-", text: path.clone() })
+        out.push(xfg.Line { mark: "+", text: with_name(path, name) })
     }
     for e in r.values {
         let what = if e.attr == "value" { e.path.clone() } else { "${e.path}#${e.attr}" }
-        out.push(Line { mark: "-", text: "$what = ${e.old}" })
-        out.push(Line { mark: "+", text: "$what = ${e.new}" })
+        out.push(xfg.Line { mark: "-", text: "$what = ${e.old}" })
+        out.push(xfg.Line { mark: "+", text: "$what = ${e.new}" })
     }
     for e in r.lines {
-        out.push(Line { mark: "-", text: "template ${e.name}:${e.line}: ${e.old.trim()}" })
-        out.push(Line { mark: "+", text: "template ${e.name}:${e.line}: ${e.new.trim()}" })
+        out.push(xfg.Line { mark: "-", text: "template ${e.name}:${e.line}: ${e.old.trim()}" })
+        out.push(xfg.Line { mark: "+", text: "template ${e.name}:${e.line}: ${e.new.trim()}" })
     }
     out
 }
@@ -158,28 +158,28 @@ fn plan_of(t: xfg.Tree, lib: Vec<xfg.Template>, id: u32, form: Vec<(str, str)>) 
     let was = text_in(form, "was")
     let value = text_in(form, "value")
     match id {
-        18 => Plan { path: place, lines: compare(if was.is_empty() { "" } else { "is a $was\n" }, if value.is_empty() { "" } else { "is a $value\n" }), action: "/kind", button: "Save" }
-        19 => Plan { path: place, lines: compare(if was.is_empty() { "is last\n" } else { "comes before $was\n" }, if value.is_empty() { "is last\n" } else { "comes before $value\n" }), action: "/move", button: "Save" }
+        18 => Plan { path: place, lines: xfg.compare(if was.is_empty() { "" } else { "is a $was\n" }, if value.is_empty() { "" } else { "is a $value\n" }), action: "/kind", button: "Save" }
+        19 => Plan { path: place, lines: xfg.compare(if was.is_empty() { "is last\n" } else { "comes before $was\n" }, if value.is_empty() { "is last\n" } else { "comes before $value\n" }), action: "/move", button: "Save" }
         26 => {
             let r = xfg.plan_rename(t, lib, place, value.trim())?
             Plan { path: place, lines: told_renaming(r, value.trim()), action: "/rename", button: "Rename", look: r.look.clone() }
         }
         30 => Plan { path: place, lines: told_edits(t, form)?, action: "/ui/save", button: "Save" }
-        37 => Plan { path: "", lines: compare("${text_in(form, "was")}\n", if text_in(form, "cut").is_empty() { "$value\n" } else { "" }), action: "/line", button: "Save" }
+        37 => Plan { path: "", lines: xfg.compare("${text_in(form, "was")}\n", if text_in(form, "cut").is_empty() { "$value\n" } else { "" }), action: "/line", button: "Save" }
         39 => Plan { path: "", lines: told_another(form), action: "/another", button: "Add" }
-        22 => Plan { path: place, lines: compare("$place\n${xfg.show_tree(t, place)?}", ""), action: "/remove", button: "Delete", refer: xfg.referring(t, lib, place) }
+        22 => Plan { path: place, lines: xfg.compare("$place\n${xfg.show_tree(t, place)?}", ""), action: "/remove", button: "Delete", refer: xfg.referring(t, lib, place) }
         _ => {
             if !text_in(form, "cut").is_empty() {
-                return Plan { path: xfg.parse_ref(place).path, lines: compare("$was\n", ""), action: "/set", button: "Save" }
+                return Plan { path: xfg.parse_ref(place).path, lines: xfg.compare("$was\n", ""), action: "/set", button: "Save" }
             }
             let list = typed_in(form)
             if list.len() < 2 && value != was {
-                return Plan { path: xfg.parse_ref(place).path, lines: compare("$was\n", "$value\n"), action: "/set", button: "Save" }
+                return Plan { path: xfg.parse_ref(place).path, lines: xfg.compare("$was\n", "$value\n"), action: "/set", button: "Save" }
             }
-            let lines: Vec<Line> = []
+            let lines: Vec<xfg.Line> = []
             for x in list {
-                lines.push(Line { mark: "-", text: "${x.place} = ${text_in(x.was, "was")}" })
-                lines.push(Line { mark: "+", text: "${x.place} = ${x.value}" })
+                lines.push(xfg.Line { mark: "-", text: "${x.place} = ${text_in(x.was, "was")}" })
+                lines.push(xfg.Line { mark: "+", text: "${x.place} = ${x.value}" })
             }
             Plan { path: text_in(form, "at"), lines, action: "/set", button: if list.len() > 1 { "Save all ${list.len()}" } else { "Save" } }
         }
@@ -187,7 +187,7 @@ fn plan_of(t: xfg.Tree, lib: Vec<xfg.Template>, id: u32, form: Vec<(str, str)>) 
 }
 
 fn preview(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
-    let before = Made { files: [], wrong: "", at: "" }
+    let before = xfg.Made { files: [], wrong: "", at: "" }
     let after = before.clone()
     try {
         sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { try_change(id, form)? } }?
@@ -217,13 +217,13 @@ fn show(id: u32, query: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sy
         }
         6 => {
             let lib = xfg.templates()?
-            http.Response.html(200, files_page(frame("Files", "", "/files", did_in(query))?, make(xfg.load_with_files()?, lib), lib)?)
+            http.Response.html(200, files_page(frame("Files", "", "/files", did_in(query))?, xfg.make_files(xfg.load_with_files()?, lib), lib)?)
         }
         7 => {
             let name = text_in(query, "name")
             let t = xfg.load_with_files()?
             let lib = xfg.templates()?
-            let made = trace(t, lib)
+            let made = xfg.trace_files(t, lib)
             let part: Option<u64> = try std.num.parse_u64(text_in(query, "part"))
             for i in 0..made.files.len() {
                 if made.files[i].path == name {
@@ -248,7 +248,7 @@ fn show(id: u32, query: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sy
             if path.is_empty() || xfg.sources(t, xfg.split_path(path)?).is_empty() {
                 fail xfg.error(.NotFound, "'$of'")
             }
-            let made = trace(t, xfg.templates()?)
+            let made = xfg.trace_files(t, xfg.templates()?)
             http.Response.html(200, reach_page(frame("Where $of ends up", "", path)?, of, made.files, made.wrong)?)
         }
         29 => show_ui(text_in(query, "view"), text_in(query, "item"), did_in(query))?
@@ -489,7 +489,7 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock, s
                 xfg.open_change("web: template ${next.name}, line ${text_in(form, "line")}")?
                 xfg.put_template(next)?
                 let _ = xfg.close_change()?
-                let made = make(xfg.load_with_files()?, xfg.templates()?)
+                let made = xfg.make_files(xfg.load_with_files()?, xfg.templates()?)
                 if !made.wrong.is_empty() {
                     fail xfg.error(.Refused, "the files can't be made with that: ${made.wrong}")
                 }
@@ -575,7 +575,7 @@ fn change(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.s
     let at = text_in(form, "at")
     // Asked for beside a file, which has to be there afterwards.
     let cut = at.starts_with("/file?") && !text_in(form, "cut").is_empty()
-    let before = if at.starts_with("/file?") { make(xfg.load_with_files()?, xfg.templates()?).files } else { [] }
+    let before = if at.starts_with("/file?") { xfg.make_files(xfg.load_with_files()?, xfg.templates()?).files } else { [] }
     let mark = sql.tx_write { mut tx =>
         provide { sql.InTx(tx.id()) } { apply(id, form)? }
     }?
@@ -594,7 +594,7 @@ fn change(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.s
         let name = text_in(query, "name")
         let part: Option<u64> = try std.num.parse_u64(text_in(query, "part"))
         let to = "/files"
-        let now = trace(xfg.load_with_files()?, xfg.templates()?)
+        let now = xfg.trace_files(xfg.load_with_files()?, xfg.templates()?)
         let after = now.files
         // Without files there is no page to come back to.
         if cut && !now.wrong.is_empty() {

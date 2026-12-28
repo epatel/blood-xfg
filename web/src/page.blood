@@ -472,7 +472,7 @@ fn node_page(t: xfg.Tree, f: Frame, path: str, lib: Vec<xfg.Template>) -> html.H
     columns(mut b, node_columns(t, path)?, false)
     b.element("h1", [], if parts.is_empty() { "Model" } else { parts[parts.len() - 1].clone() })
     if parts.is_empty() {
-        intro(mut b, make(t, lib), lib.len(), xfg.problems(t)?.len())
+        intro(mut b, xfg.make_files(t, lib), lib.len(), xfg.problems(t)?.len())
     }
     let kind = kind_of(t, parts)
     if !kind.is_empty() {

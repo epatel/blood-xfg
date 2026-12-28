@@ -17,7 +17,8 @@ setup files. One value can end up in many files, so change the description, not 
 1. `xfg show`: what this model is for, what is in it, and which files it makes. Don't begin with `tree` or `export`.
 2. `xfg show PATH`: one node, what its values can be, and how to make another like it.
 3. `xfg uses PATH`: the lines of the files that it ends up in. Look before you change something.
-4. Change it with `set`, `isa`, `rename`, `rm` or `template put`. Each is one change, and `xfg undo` takes back the last.
+4. Put `try` before a command that changes something, `xfg try set PATH VALUE`, to see how the files would differ. It
+   saves nothing. Then change it with `set`, `isa`, `rename`, `rm` or `template put`. Each is one change, and `xfg undo` takes back the last.
 5. `xfg check` lists the values that break their rules. `xfg gen DIR` makes the files. It replaces all of DIR,
    but only if xfg made it. If the project has a script for this, use that.
 6. When you find out why something is as it is, write it: `xfg set 'PATH#note' '…'`.
@@ -49,6 +50,7 @@ CLOSEST`. Set what those of it have in common, and give what is new a rule. `xfg
 | `xfg rm <path>` | Remove a node and everything below it |
 | `xfg rename <path> <name>` | Give PATH another NAME, and change what refers to it |
 | `xfg move <path> [before]` | Move PATH before its sibling BEFORE; without BEFORE, last |
+| `xfg try <command…>` | Tell what COMMAND would do to the files, and save nothing: xfg try set PATH VALUE |
 | `xfg undo` | Take back the latest change |
 | `xfg redo` | Make the change that was undone last again |
 | `xfg log [path]` | List the changes, newest first; with PATH, those at or below it |
@@ -76,7 +78,7 @@ CLOSEST`. Set what those of it have in common, and give what is new a rule. `xfg
 | `#form-required` `#form-readonly` | `yes` |
 | `#form-look` | `slider` or `knob`, in the browser |
 
-`xfg set` doesn't refuse what breaks a rule, so run `xfg check` afterwards.
+`xfg set` saves what breaks a rule too, and says so. `xfg check` lists all that does.
 
 ## References
 

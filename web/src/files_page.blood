@@ -13,7 +13,7 @@ fn file_link(path: str) -> str {
 }
 
 /// What the model is for, on its front page.
-fn intro(mut b: html.Buffer, made: Made, templates: u64, to_fix: u64) -> () {
+fn intro(mut b: html.Buffer, made: xfg.Made, templates: u64, to_fix: u64) -> () {
     b.open("p", [("class", "lead")])
     b.text("This is a tree of values. ")
     if templates == 0 {
@@ -110,7 +110,7 @@ fn folder(mut b: html.Buffer, list: str, items: Vec<Item>, lo: u64, hi: u64, at:
     b.close("ul")
 }
 
-fn files_page(f: Frame, made: Made, lib: Vec<xfg.Template>) -> html.Html fails { xfg.Error } {
+fn files_page(f: Frame, made: xfg.Made, lib: Vec<xfg.Template>) -> html.Html fails { xfg.Error } {
     let b = html.Buffer.new()
     begin(mut b, f)
     b.element("h1", [], "Files")
@@ -136,7 +136,7 @@ fn files_page(f: Frame, made: Made, lib: Vec<xfg.Template>) -> html.Html fails {
 /// A change that is shown before it is made.
 struct Plan {
     path: str
-    lines: Vec<Line>
+    lines: Vec<xfg.Line>
     /// Where the form goes to make it, and what the button says.
     action: str
     button: str
@@ -147,7 +147,7 @@ struct Plan {
 }
 
 /// What a change does, with a button to go through with it.
-fn preview_page(f: Frame, plan: Plan, form: Vec<(str, str)>, before: Made, after: Made) -> html.Html fails { xfg.Error } {
+fn preview_page(f: Frame, plan: Plan, form: Vec<(str, str)>, before: xfg.Made, after: xfg.Made) -> html.Html fails { xfg.Error } {
     let b = html.Buffer.new()
     begin(mut b, f)
     if !f.at.starts_with("/ui?") && plan.action != "/line" && plan.action != "/another" {
@@ -234,7 +234,7 @@ fn tag_help(mut b: html.Buffer) -> () {
 }
 
 /// `typed` is what the editor holds, and `stored` what is saved, if it is.
-fn template_page(f: Frame, typed: xfg.Template, stored: Option<xfg.Template>, before: Made, after: Made) -> html.Html fails { xfg.Error } {
+fn template_page(f: Frame, typed: xfg.Template, stored: Option<xfg.Template>, before: xfg.Made, after: xfg.Made) -> html.Html fails { xfg.Error } {
     let b = html.Buffer.new()
     begin(mut b, f)
     b.open("nav", [("class", "crumbs")])

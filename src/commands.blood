@@ -108,6 +108,11 @@ pub enum Xfg {
     Template {
         command: TemplateCommand
     }
+    @cli.Command(help: "Tell what COMMAND would do to the files, and save nothing: xfg try set PATH VALUE")
+    Try {
+        @cli.Command(positional: true, trailing_var_arg: true)
+        command: Vec<str>
+    }
     @cli.Command(help: "Take back the latest change")
     Undo
     @cli.Command(help: "Make the change that was undone last again")
@@ -157,6 +162,7 @@ fn card_commands() -> Vec<(str, str, str, str)> {
         ("", "Rm", " <path>", "Remove a node and everything below it"),
         ("", "Rename", " <path> <name>", "Give PATH another NAME, and change what refers to it"),
         ("", "Move", " <path> [before]", "Move PATH before its sibling BEFORE; without BEFORE, last"),
+        ("", "Try", " <command…>", "Tell what COMMAND would do to the files, and save nothing: xfg try set PATH VALUE"),
         ("", "Undo", "", "Take back the latest change"),
         ("", "Redo", "", "Make the change that was undone last again"),
         ("", "Log", " [path]", "List the changes, newest first; with PATH, those at or below it"),

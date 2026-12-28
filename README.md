@@ -25,7 +25,7 @@ blood build xfg.main -o xfg
 
 ## Getting to know a model
 
-For someone, or an agent, who has never seen a model before, three commands tell of it a little at a time. Each
+For someone, or an agent, who has never seen a model before, these commands tell of it a little at a time. Each
 says how to go on, and none needs to know the paths beforehand:
 
 | | |
@@ -33,6 +33,7 @@ says how to go on, and none needs to know the paths beforehand:
 | `xfg` or `xfg show` | what the model is for, what is in it, which kinds there are, and which files it makes |
 | `xfg show PATH` | what is known of one node: its note, its values, where they are from and what they can be, and how to make another |
 | `xfg uses PATH` | the lines of the files that it ends up in, and the lines of the templates that wrote them |
+| `xfg try COMMAND` | what a change would do to the files and to what breaks a rule, such as `xfg try set site.sthlm.host sthlm2`; nothing is saved |
 
 An agent can know this from the start. `xfg card` prints a page with the idea, a way to work, all commands, and how
 references and templates are written. It needs no database. Put it where the agents of a project read, such as
@@ -261,9 +262,10 @@ A value that is a number has to stay one, and `true` or `false` is a choice of t
 has to follow the rule, and a form has an item on each line, or boxes to tick when there are choices.
 
 The browser makes a fitting field of it, refuses a value that breaks its rule, and lists what is left under
-"To fix". `xfg set` and `xfg gen` don't refuse what breaks a rule; run `xfg check` first to have a script stop. What a
+"To fix". `xfg set` says so when the value breaks its rule or can't be worked out, but saves it all the same, and `xfg gen`
+doesn't look at rules; run `xfg check` first to have a script stop. What a
 kind itself lacks is not listed, since that is for the nodes of the kind to fill in. A value that can't be
-worked out without a template is let through.
+worked out without a template is not listed there.
 
 ### Writing the files from the browser
 

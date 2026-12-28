@@ -123,7 +123,7 @@ struct ToFix {
 }
 
 fn to_fix(t: xfg.Tree, lib: Vec<xfg.Template>) -> ToFix fails { xfg.Error } {
-    let made = make(t, lib)
+    let made = xfg.make_files(t, lib)
     ToFix { list: xfg.problems(t)?, wrong: made.wrong.clone(), at: made.at.clone(), made: made.files.clone() }
 }
 
@@ -180,21 +180,21 @@ fn text_mark(files: Vec<xfg.OutFile>) -> str {
 }
 
 /// One thing that they changed, as lines to take away and to add.
-fn taking_lines(x: xfg.Taking) -> Vec<Line> {
+fn taking_lines(x: xfg.Taking) -> Vec<xfg.Line> {
     let cut = x.fact.find(" ") ?? 0
     let what = x.fact[0..cut].clone()
     let r = xfg.parse_ref(x.fact[cut + 1..x.fact.len()].clone())
     let place = if r.attr == "value" { r.path.clone() } else { "${r.path}#${r.attr}" }
     if what == "template" {
         // The first line is the folder it is in.
-        let lines = compare(x.mine ?? "", x.theirs ?? "")
-        return shorten(if lines[0].mark == " " { lines.slice(1, lines.len()) } else { lines })
+        let lines = xfg.compare(x.mine ?? "", x.theirs ?? "")
+        return xfg.shorten(if lines[0].mark == " " { lines.slice(1, lines.len()) } else { lines })
     }
-    let out: Vec<Line> = []
+    let out: Vec<xfg.Line> = []
     for side in [("-", x.mine.clone()), ("+", x.theirs.clone())] {
         if side.1 is .Some(v) {
             let text = v.replace("\n", " / ")
-            out.push(Line { mark: side.0.clone(), text: if what == "node" { r.path.clone() } else if what == "isa" { "${r.path} is a $text" } else { "$place = $text" } })
+            out.push(xfg.Line { mark: side.0.clone(), text: if what == "node" { r.path.clone() } else if what == "isa" { "${r.path} is a $text" } else { "$place = $text" } })
         }
     }
     out
@@ -224,14 +224,14 @@ fn take_part(mut b: html.Buffer, f: Frame, c: TextCopy) -> () {
     b.open("form", [("method", "post"), ("action", "/take"), ("class", "take")])
     hidden(mut b, "id", if f.undo is .Some(u) { "${u.id}" } else { "" })
     hidden(mut b, "text", text_mark(c.there))
-    let plain: Vec<Line> = []
+    let plain: Vec<xfg.Line> = []
     for x in m.takings {
         if !x.both && !x.fact.starts_with("template ") {
             for line in taking_lines(x) { plain.push(line.clone()) }
         }
     }
     for path in m.moved {
-        plain.push(Line { mark: "+", text: "another order in ${if path.is_empty() { "the model" } else { path }}" })
+        plain.push(xfg.Line { mark: "+", text: "another order in ${if path.is_empty() { "the model" } else { path }}" })
     }
     if !plain.is_empty() {
         show_lines(mut b, plain)
@@ -295,7 +295,7 @@ fn take_changes(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.
 /// What would change in the text, and what others wrote there that would be lost.
 fn text_part(mut b: html.Buffer, c: TextCopy) -> () {
     b.element("h2", [], "The model as text")
-    let list = differences(c.there, c.next)
+    let list = xfg.differences(c.there, c.next)
     if list.is_empty() {
         b.element("p", [], "It is what is in the database.")
         return
@@ -356,9 +356,9 @@ fn generate_page(f: Frame, x: ToFix, c: TextCopy, done: bool) -> html.Html needs
         b.close("p")
         return end(move b)?
     }
-    let before = Made { files: if out.is_empty() { [] } else { files_in(out)? }, wrong: "", at: "" }
-    let after = Made { files: if out.is_empty() { [] } else { would_be(x.made)? }, wrong: "", at: "" }
-    let same = differences(before.files, after.files).is_empty()
+    let before = xfg.Made { files: if out.is_empty() { [] } else { files_in(out)? }, wrong: "", at: "" }
+    let after = xfg.Made { files: if out.is_empty() { [] } else { would_be(x.made)? }, wrong: "", at: "" }
+    let same = xfg.differences(before.files, after.files).is_empty()
     b.open("form", [("method", "post"), ("action", "/generate"), ("class", "add")])
     hidden(mut b, "id", if f.undo is .Some(u) { "${u.id}" } else { "" })
     hidden(mut b, "text", text_mark(c.there))

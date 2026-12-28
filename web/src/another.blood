@@ -152,15 +152,15 @@ fn another_page(f: Frame, t: xfg.Tree, form: Vec<(str, str)>) -> html.Html fails
     end(move b)?
 }
 
-fn told_another(form: Vec<(str, str)>) -> Vec<Line> {
+fn told_another(form: Vec<(str, str)>) -> Vec<xfg.Line> {
     let path = join(text_in(form, "place"), text_in(form, "name").trim())
     let kind = text_in(form, "kind")
-    let out: Vec<Line> = [Line { mark: "+", text: if kind.is_empty() { path.clone() } else { "$path is a $kind" } }]
+    let out: Vec<xfg.Line> = [xfg.Line { mark: "+", text: if kind.is_empty() { path.clone() } else { "$path is a $kind" } }]
     for pair in form {
         if pair.0.starts_with("value.") && !pair.1.is_empty() {
             let rel = pair.0["value.".len()..pair.0.len()].clone()
             for line in "${below(path, rel)} = ${pair.1}".split("\n") {
-                out.push(Line { mark: "+", text: line.trim().clone() })
+                out.push(xfg.Line { mark: "+", text: line.trim().clone() })
             }
         }
     }
@@ -199,7 +199,7 @@ fn add_another(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.s
         fail xfg.error(.Refused, "${wrong[0].path}: ${wrong[0].what}")
     }
     let _ = xfg.close_change()?
-    let made = make(xfg.load_with_files()?, xfg.templates()?)
+    let made = xfg.make_files(xfg.load_with_files()?, xfg.templates()?)
     if !made.wrong.is_empty() {
         fail xfg.error(.Refused, "the files can't be made with that: ${made.wrong}")
     }

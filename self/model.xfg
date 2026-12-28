@@ -9,6 +9,8 @@ kinds {
   default { isa = "kinds.arg" options = "positional: true, default: $(blood:this)" usage = " [$(this#name)]" }
   flag { type = "bool" options = "help: $(blood:this#help)" usage = " [--$(this#name)]" }
   option { type = "Option<str>" options = "help: $(blood:this#help)" usage = " [--$(this#name) …]" }
+  # All that is left of the line, options too.
+  rest { type = "Vec<str>" options = "positional: true, trailing_var_arg: true" usage = " <$(this#name)…>" }
   # It has commands of its own, which are told of instead.
   subcommand { usage = "" }
 }
@@ -71,6 +73,10 @@ enums {
       Template {
         help = "Manage templates"
         args { command { isa = "kinds.subcommand" type = "TemplateCommand" } }
+      }
+      Try {
+        help = "Tell what COMMAND would do to the files, and save nothing: xfg try set PATH VALUE"
+        args { command { isa = "kinds.rest" } }
       }
       Undo { help = "Take back the latest change" }
       Redo { help = "Make the change that was undone last again" }

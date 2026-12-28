@@ -225,7 +225,7 @@ test "a new template is written and shows up among the files" {
 }
 
 fn marks(old: str, new: str) -> str {
-    std.text.join(["${l.mark}${l.text}" for l in compare(old, new)], "|")
+    std.text.join(["${l.mark}${l.text}" for l in xfg.compare(old, new)], "|")
 }
 
 test "lines are compared" {
@@ -235,7 +235,7 @@ test "lines are compared" {
     assert marks("a", "a\n") == " a|-(no newline at the end)"
     assert marks("same\n", "same\n") == " same"
     let long = std.text.join(["$i" for i in 0..20], "\n")
-    let short = shorten(compare("$long\n", "${long.replace("\n9\n", "\nnine\n")}\n"))
+    let short = xfg.shorten(xfg.compare("$long\n", "${long.replace("\n9\n", "\nnine\n")}\n"))
     assert std.text.join([l.mark.clone() for l in short], "") == "…   -+   …"
 }
 

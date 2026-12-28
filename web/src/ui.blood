@@ -647,7 +647,7 @@ fn home_page(t: xfg.Tree, f: Frame, lib: Vec<xfg.Template>) -> html.Html fails {
     if !intro.is_empty() {
         b.element("p", [("class", "lead")], intro)
     }
-    files_state(mut b, make(t, lib), wrong.len())
+    files_state(mut b, xfg.make_files(t, lib), wrong.len())
     for view in levels_in(t, UI)? {
         let l = level_at(t, view)?
         b.open("h2", [])
@@ -664,7 +664,7 @@ fn home_page(t: xfg.Tree, f: Frame, lib: Vec<xfg.Template>) -> html.Html fails {
     end(move b)?
 }
 
-fn files_state(mut b: html.Buffer, made: Made, to_fix: u64) -> () {
+fn files_state(mut b: html.Buffer, made: xfg.Made, to_fix: u64) -> () {
     b.open("p", [("class", "lead")])
     if !made.wrong.is_empty() {
         b.element("span", [("class", "wrong")], if to_fix > 0 { "The files can't be made until everything is filled in." } else { "The files can't be made: ${made.wrong}" })
@@ -951,19 +951,19 @@ fn supposed_page(form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys
     http.Response.html(200, item_page(t, frame("", "", ui_link(view, item))?, view, item)?)
 }
 
-fn told_edits(t: xfg.Tree, form: Vec<(str, str)>) -> Vec<Line> fails { xfg.Error } {
-    let out: Vec<Line> = []
+fn told_edits(t: xfg.Tree, form: Vec<(str, str)>) -> Vec<xfg.Line> fails { xfg.Error } {
+    let out: Vec<xfg.Line> = []
     for e in edits_in(t, form)? {
         let label = label_of(e.row)
         if !e.row.raw.is_empty() {
-            out.push(Line { mark: "-", text: "$label: ${plain(e.row.rule, e.row.raw)}" })
+            out.push(xfg.Line { mark: "-", text: "$label: ${plain(e.row.rule, e.row.raw)}" })
         }
         let usual = e.value.is_empty() && e.row.hides.is_some()
-        out.push(Line { mark: "+", text: "$label: ${if usual { "as usual" } else if e.value.is_empty() { "empty" } else { plain(e.row.rule, e.value) }}" })
+        out.push(xfg.Line { mark: "+", text: "$label: ${if usual { "as usual" } else if e.value.is_empty() { "empty" } else { plain(e.row.rule, e.value) }}" })
     }
     for x in ticks_in(t, form)? {
         for p in x.changed {
-            out.push(Line { mark: if p.node.is_empty() { "+" } else { "-" }, text: "${x.level.title}: ${p.name}" })
+            out.push(xfg.Line { mark: if p.node.is_empty() { "+" } else { "-" }, text: "${x.level.title}: ${p.name}" })
         }
     }
     out
