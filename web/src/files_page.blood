@@ -37,16 +37,77 @@ fn intro(mut b: html.Buffer, made: Made, templates: u64, to_fix: u64) -> () {
     b.element("p", [("class", "lead")], "Open a place below to see its values. A node that is a kind of another gets that one's values, until it sets its own.")
 }
 
-fn sources_of(mut b: html.Buffer, f: xfg.OutFile) -> () {
+fn sources_of(mut b: html.Buffer, from: Vec<str>) -> () {
     b.open("span", [])
     b.text("from ")
-    for i in 0..f.from.len() {
+    for i in 0..from.len() {
         if i > 0 {
             b.text(", ")
         }
-        b.element("a", [("href", template_link(f.from[i]))], f.from[i])
+        b.element("a", [("href", template_link(from[i]))], from[i])
     }
     b.close("span")
+}
+
+/// One line in a list with folders.
+struct Item {
+    path: str
+    link: str
+    from: Vec<str> = []
+    note: str = ""
+}
+
+/// A list where each `/` in a path makes a folder, closed to begin with. `list` tells the lists on a
+/// page apart, for remembering which folders are open.
+fn folders(mut b: html.Buffer, list: str, items: Vec<Item>) -> () {
+    let sorted = items.clone()
+    sorted.sort_by { x, y => std.text.cmp(x.path, y.path) }
+    folder(mut b, list, sorted, 0, sorted.len(), 0)
+}
+
+/// The folder whose name is the bytes from `at` to `below` of item `lo`. Says where the next begins.
+fn open_folder(mut b: html.Buffer, list: str, items: Vec<Item>, lo: u64, hi: u64, at: u64, below: u64) -> u64 {
+    let top = items[lo].path[0..below].clone()
+    let end = lo + 1
+    while end < hi && items[end].path.starts_with(top) {
+        end += 1
+    }
+    b.open("li", [("class", "folder")])
+    b.open("details", [("data-folder", "$list:$top")])
+    b.open("summary", [])
+    b.text(top[at..below])
+    b.element("span", [], "${end - lo}")
+    b.close("summary")
+    folder(mut b, list, items, lo, end, below)
+    b.close("details")
+    b.close("li")
+    end
+}
+
+/// The items from `lo` to `hi`, which share the first `at` bytes of their paths. Folders come first.
+fn folder(mut b: html.Buffer, list: str, items: Vec<Item>, lo: u64, hi: u64, at: u64) -> () {
+    b.open("ul", [("class", "nodes")])
+    let i = lo
+    while i < hi {
+        let slash = items[i].path.find_from("/", at) ?? 0
+        i = if slash > 0 { open_folder(mut b, list, items, i, hi, at, slash + 1) } else { i + 1 }
+    }
+    for j in lo..hi {
+        let path = items[j].path
+        if !path[at..path.len()].contains("/") {
+            b.open("li", [])
+            let link = items[j].link.clone()
+            b.element("a", [("href", link)], path[at..path.len()])
+            if !items[j].from.is_empty() {
+                sources_of(mut b, items[j].from)
+            }
+            if !items[j].note.is_empty() {
+                b.element("span", [], items[j].note)
+            }
+            b.close("li")
+        }
+    }
+    b.close("ul")
 }
 
 fn files_page(f: Frame, made: Made, lib: Vec<xfg.Template>) -> html.Html fails { xfg.Error } {
@@ -59,30 +120,11 @@ fn files_page(f: Frame, made: Made, lib: Vec<xfg.Template>) -> html.Html fails {
     } else if made.files.is_empty() {
         b.element("p", [], "No files yet. A template makes one with a line %file:NAME% and, after the text, %endfile%.")
     }
-    b.open("ul", [("class", "nodes")])
-    for i in 0..std.num.min(made.files.len(), 1000) {
-        b.open("li", [])
-        b.element("a", [("href", file_link(made.files[i].path))], made.files[i].path)
-        sources_of(mut b, made.files[i])
-        b.close("li")
-    }
-    b.close("ul")
-    if made.files.len() > 1000 {
-        b.element("p", [], "And ${made.files.len() - 1000} more.")
-    }
+    folders(mut b, "files", [Item { path: x.path.clone(), link: file_link(x.path), from: x.from.clone() } for x in made.files])
     b.element("h2", [], "Templates")
-    b.open("ul", [("class", "nodes")])
-    for x in lib {
-        b.open("li", [])
-        b.element("a", [("href", template_link(x.name))], x.name)
-        if !x.entry {
-            b.element("span", [], "only included by others")
-        }
-        b.close("li")
-    }
-    b.close("ul")
+    folders(mut b, "templates", [Item { path: x.name.clone(), link: template_link(x.name), note: if x.entry { "" } else { "only included by others" } } for x in lib])
     b.open("form", [("action", "/template"), ("class", "add")])
-    b.void_element("input", [("name", "name"), ("placeholder", "new template"), ("aria-label", "Name of the new template"), ("required", ""), ("autocomplete", "off"), ("spellcheck", "false")])
+    b.void_element("input", [("name", "name"), ("placeholder", "new template, or folder/name"), ("aria-label", "Name of the new template"), ("required", ""), ("autocomplete", "off"), ("spellcheck", "false")])
     b.element("button", [], "Write it")
     b.close("form")
     end(move b)?
@@ -96,7 +138,7 @@ fn file_page(f: Frame, file: xfg.OutFile) -> html.Html fails { xfg.Error } {
     b.close("nav")
     b.element("h1", [], file.path)
     b.open("p", [("class", "kind")])
-    sources_of(mut b, file)
+    sources_of(mut b, file.from)
     b.close("p")
     b.element("pre", [], "\n${file.text}")
     end(move b)?

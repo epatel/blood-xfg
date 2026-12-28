@@ -25,7 +25,7 @@ header nav { display: flex; gap: 8px; align-items: center; margin-left: auto; }
 .home { font: 600 17px var(--mono); color: var(--ink); }
 main { max-width: 960px; margin: 0 auto; padding: 20px 24px 60px; }
 h1 { margin: 2px 0 0; font-size: 26px; line-height: 1.25; overflow-wrap: anywhere; }
-h1 + ul, h1 + pre { margin-top: 14px; }
+h1 + ul, h1 + pre, .lead + ul { margin-top: 14px; }
 h2 { margin: 28px 0 8px; font-size: 14px; color: var(--soft); font-weight: 600; }
 .crumbs, .kind { color: var(--soft); overflow-wrap: anywhere; }
 .kind { margin: 2px 0 0; }
@@ -64,6 +64,12 @@ ul { list-style: none; margin: 0; padding: 0; }
 .result.broken::before { content: ""; }
 .nodes li { display: flex; flex-wrap: wrap; gap: 0 14px; padding: 5px 0 5px 12px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .nodes span, .nodes code { color: var(--soft); font-size: 13px; min-width: 0; }
+.nodes .folder { display: block; padding: 0; }
+.folder details { margin: 0; }
+.folder summary { padding: 5px 0 5px 12px; color: var(--ink); }
+.folder summary:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.folder summary span { margin-left: 6px; }
+.folder .nodes { margin-left: 24px; }
 .add { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
 .add select { flex: 0 1 180px; width: auto; }
 .add input { flex: 1 1 180px; width: auto; }

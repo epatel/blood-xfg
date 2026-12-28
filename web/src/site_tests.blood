@@ -321,3 +321,19 @@ test "a node is renamed after showing what follows" {
         assert send("/preview/rename", [("place", "site.shop"), ("at", "site.shop"), ("id", "2"), ("value", "host")]).contains("there is a &#39;site.host&#39; already")
     }
 }
+
+test "files and templates are listed in folders" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+        sample()?
+        xfg.put_template(xfg.Template { name: "screens/all", entry: true, body: "%file:lib/a/x.dart%\n%include:screens/list%\n%endfile%\n%file:lib/b.dart%\n%endfile%\n%file:lib-2%\n%endfile%\n%file:lib/a/w.dart%\n%endfile%\n" })?
+        xfg.put_template(xfg.Template { name: "screens/list", entry: false, body: "hi\n" })?
+        let page = get("/files")
+        assert page.contains("<details data-folder=\"files:lib/\"><summary>lib/<span>3</span></summary><ul class=\"nodes\"><li class=\"folder\"><details data-folder=\"files:lib/a/\"><summary>a/<span>2</span></summary>")
+        assert page.contains(">w.dart</a>") && page.contains(">b.dart</a>") && page.contains(">lib-2</a>")
+        assert page.contains("<details data-folder=\"templates:screens/\"><summary>screens/<span>2</span></summary>")
+        assert page.contains("href=\"/template?name=screens%2Flist\">list</a><span>only included by others</span>")
+        assert get("/file?name=lib%2Fa%2Fx.dart").contains("hi")
+        assert get("/template?name=screens%2Flist").starts_with("200 ")
+        assert send("/template", [("name", "screens"), ("known", ""), ("value", "x\n")]).contains("because &#39;screens/")
+    }
+}

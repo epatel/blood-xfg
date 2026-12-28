@@ -203,12 +203,18 @@ fn within(path: str, top: str) -> bool {
     path == top || path.starts_with("$top.")
 }
 
-/// Fails unless `name` can be the name of a template, which is also a file name in an export.
+/// Fails unless `name` can be the name of a template, which is also a file in an export. A `/` puts
+/// it in a folder.
 pub fn check_template_name(name: str) -> () fails { Error } {
-    let ok = !name.is_empty() && !name.starts_with(".")
+    let ok = true
+    for part in name.split("/") {
+        if part.is_empty() || part.starts_with(".") {
+            ok = false
+        }
+    }
     for i in 0..name.len() {
         let b = name.byte(i)
-        if b <= ' ' || b == '/' || b == '\\' || b == '%' || b == '$' || b == ':' {
+        if b <= ' ' || b == '\\' || b == '%' || b == '$' || b == ':' {
             ok = false
         }
     }
@@ -234,6 +240,11 @@ pub fn template(name: str) -> Template needs { sql.Db } fails { sql.Error, Error
 pub fn put_template(x: Template) -> () needs { sql.Db } fails { sql.Error, Error } {
     check_template_name(x.name)?
     let name = x.name.clone()
+    // An export couldn't have a file and a folder with the same name.
+    let clash = sql"SELECT name, body, entry FROM template WHERE substr(name, 1, length($name) + 1) = $name || '/' OR substr($name, 1, length(name) + 1) = name || '/' LIMIT 1".query_opt<TemplateRow>()?
+    if clash is .Some(other) {
+        fail error(.Refused, "'$name' can't be a template, because '${other.name}' is one")
+    }
     let body = x.body.clone()
     let entry = x.entry
     let _ = sql"INSERT INTO template(name, body, entry) VALUES($name, $body, $entry) ON CONFLICT(name) DO UPDATE SET body = excluded.body, entry = excluded.entry".exec()?

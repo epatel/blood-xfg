@@ -62,7 +62,8 @@ pub fn write_out(files: Vec<OutFile>, target: str) -> () needs { std.sys.Fs } fa
     }
 }
 
-/// Writes the model and templates as text: `model.xfg`, `entry/NAME` and `include/NAME`.
+/// Writes the model and templates as text: `model.xfg`, `entry/NAME` and `include/NAME`,
+/// where a NAME with `/` is in folders.
 /// The directory must not exist yet, or be an earlier export.
 pub fn export_to(t: Tree, lib: Vec<Template>, dir: str) -> () needs { std.sys.Fs } fails { std.sys.IoError, Error } {
     let files: Vec<OutFile> = [OutFile { path: "model.xfg", text: to_text(t) }]
@@ -84,6 +85,17 @@ fn xfg_files(dir: str, mut out: Vec<str>) -> () needs { std.sys.Fs } fails { std
     }
 }
 
+fn read_folder(from: str, inside: str, entry: bool) -> () needs { sql.Db, std.sys.Fs } fails { sql.Error, std.sys.IoError, std.Malformed, Error } {
+    for e in std.sys.Fs.list(from)? {
+        let path = std.path.join(from, e.name)
+        if e.kind == .Dir {
+            read_folder(path, "$inside${e.name}/", entry)?
+        } else if e.kind == .File {
+            put_template(Template { name: "$inside${e.name}", body: std.sys.Fs.read_text(path)?, entry })?
+        }
+    }
+}
+
 /// Reads what [[xfg.export_to]] wrote. Every `.xfg` file below `dir` is part of the model.
 pub fn import_from(dir: str) -> () needs { sql.Db, std.sys.Fs } fails { sql.Error, std.sys.IoError, std.Malformed, Error } {
     let texts: Vec<str> = []
@@ -92,12 +104,7 @@ pub fn import_from(dir: str) -> () needs { sql.Db, std.sys.Fs } fails { sql.Erro
     for folder in ["entry", "include"] {
         let from = std.path.join(dir, folder)
         if std.sys.Fs.exists(from)? {
-            for e in std.sys.Fs.list(from)? {
-                if e.kind == .File {
-                    let body = std.sys.Fs.read_text(std.path.join(from, e.name))?
-                    put_template(Template { name: e.name.clone(), body, entry: folder == "entry" })?
-                }
-            }
+            read_folder(from, "", folder == "entry")?
         }
     }
 }

@@ -15,8 +15,8 @@ fn push_unicode(mut out: std.bytes.Bytes, b: u8) -> () {
     out.push_byte(HEX.byte((b % 16).to_u64()))
 }
 
-/// A double-quoted literal. C, JSON and Blood differ in how they write rare control characters,
-/// and Blood doubles `$`.
+/// A double-quoted literal. C, JSON and the others differ in how they write rare control
+/// characters, Blood doubles `$` and Dart escapes it.
 fn double_quoted(text: str, language: str) -> str {
     let out = std.bytes.Bytes.new()
     out.push_byte('"')
@@ -44,6 +44,8 @@ fn double_quoted(text: str, language: str) -> str {
             }
         } else if b == '$' && language == "blood" {
             out.push_str("$$$$")
+        } else if b == '$' && language == "dart" {
+            out.push_str("\\$$")
         } else {
             out.push_byte(b)
         }
@@ -54,7 +56,7 @@ fn double_quoted(text: str, language: str) -> str {
 
 /// `text` written so that `language` reads it back unchanged. All but `xml` add the quotes.
 pub fn quote_for(language: str, text: str) -> str fails { Error } {
-    if language == "c" || language == "json" || language == "blood" {
+    if language == "c" || language == "json" || language == "blood" || language == "dart" {
         return double_quoted(text, language)
     }
     if language == "sh" {
@@ -66,5 +68,5 @@ pub fn quote_for(language: str, text: str) -> str fails { Error } {
     if language == "xml" {
         return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
     }
-    fail error(.Syntax, "'$language:' is not one of calc, format, substr, blood, c, json, sh, sql, xml")
+    fail error(.Syntax, "'$language:' is not one of calc, format, substr, blood, c, dart, json, sh, sql, xml")
 }

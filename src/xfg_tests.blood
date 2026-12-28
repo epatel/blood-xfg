@@ -163,6 +163,7 @@ test "quoting reads back unchanged" {
     assert quote_for("c", bell)? == "\"\\0071\""
     assert quote_for("json", bell)? == "\"\\u00071\""
     assert quote_for("blood", "$$x \"$$\"")? == "\"$$$$x \\\"$$$$\\\"\""
+    assert quote_for("dart", "$$x \"$$\"")? == "\"\\$$x \\\"\\$$\\\"\""
     assert quote_for("blood", bell)? == "\"\\u{07}1\""
     assert quote_for("sh", "it's")? == "'it'\\''s'"
     assert quote_for("sql", "it's")? == "'it''s'"
@@ -335,5 +336,31 @@ test "undo stops at what was changed outside xfg" {
         }
         assert made == "refused: the database was changed outside xfg since then"
         assert dump()? == before
+    }
+}
+
+test "templates can be in folders" {
+    provide { sql.sqlite.Memory, std.sys.MemFs, std.sys.Clock.Live } {
+        create()?
+        put_template(Template { name: "a/b/c", entry: true, body: "%file:out%\n%include:a/d%\n%endfile%\n" })?
+        put_template(Template { name: "a/d", entry: false, body: "hi\n" })?
+        for bad in ["/x", "x/", "x//y", "../x", "x/../y", "x/.y", "a", "a/b", "a/d/e"] {
+            let refused = try {
+                put_template(Template { name: bad.clone(), entry: true, body: "" })?
+                false
+            } catch {
+                Error { kind, .. } => kind == .Refused
+                e => fail e
+            }
+            assert refused
+        }
+        put_template(Template { name: "a/d2", entry: false, body: "" })?
+        export_to(load()?, templates()?, "/text")?
+        assert std.sys.Fs.read_text("/text/include/a/d")? == "hi\n"
+        remove_template("a/b/c")?
+        remove_template("a/d")?
+        import_from("/text")?
+        assert template("a/b/c")?.entry
+        assert generate(load()?, templates()?)?[0].text == "hi\n"
     }
 }

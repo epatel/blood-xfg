@@ -1,7 +1,7 @@
 namespace xfg.web
 
-/// Refreshes what a template's change does while it is being written. The page works without it, with
-/// the Preview button.
+/// Refreshes what a template's change does while it is being written, and remembers which folders are
+/// open. The pages work without it, the first with the Preview button.
 const LIVE: str = """
 const form = document.querySelector('form.template');
 let timer, latest = 0;
@@ -24,5 +24,11 @@ const refresh = async () => {
     if (mine === latest) say('xfg-web does not answer. Is it still running?');
   }
 };
-form.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(refresh, 300); });
+form?.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(refresh, 300); });
+for (const folder of document.querySelectorAll('details[data-folder]')) {
+  const key = 'folder ' + folder.dataset.folder;
+  const was = sessionStorage.getItem(key);
+  if (was) folder.open = was === 'open';
+  folder.addEventListener('toggle', () => sessionStorage.setItem(key, folder.open ? 'open' : 'closed'));
+}
 """
