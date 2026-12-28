@@ -8,18 +8,26 @@ int $(this#name)_check(const $(this#name) *r) {
 %ifdef:this#min%
     if (r->$(this#name) < $(this#min) || r->$(this#name) > $(this#max)) return 0;
 %endif%
+%ifdef:this#of%
+    if (!$(this#c_type)_check(&r->$(this#name))) return 0;
+%endif%
 %endblock%
     return 1;
 }
 
-void $(this#name)_print(const $(this#name) *r) {
+void $(this#name)_put($(this#name) r) {
     printf("{");
 %block:this.fields%
     printf("\"$(this#name)\": ");
-    $(this#c_print)(r->$(this#name));
+    $(this#c_print)(r.$(this#name));
 %ifnlast%
     printf(", ");
 %endif%
 %endblock%
-    printf("}\n");
+    printf("}");
+}
+
+void $(this#name)_print(const $(this#name) *r) {
+    $(this#name)_put(*r);
+    printf("\n");
 }

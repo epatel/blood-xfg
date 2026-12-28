@@ -23,10 +23,11 @@ build() { ./xfg gen out > /dev/null; sh out/build.sh > got.txt; }
 ./xfg import "$here"
 
 build
-expect "C and Python agree, fields in order" got.txt <<'X'
+expect "C and Python agree, everything in order" got.txt <<'X'
 Let's build: "$HOME" stays as it is
 {"name": "db1", "cores": 16}
 {"name": "web1", "cores": 1, "port": 80}
+{"label": "shop", "db": {"name": "db1", "cores": 16}, "web": {"name": "web1", "cores": 1, "port": 80}}
 {"name": "web2", "cores": 1, "port": 8080}
 X
 
@@ -42,14 +43,18 @@ X
 ./xfg isa types.host.fields.zone kinds.text
 ./xfg set types.host.fields.zone north
 ./xfg move types.host.fields.zone cores
-./xfg move fleet.cache1 db1
+# The site gets a cache. Both the type and the object were made after it, but are needed before.
+./xfg isa types.site.fields.cache kinds.record
+./xfg set 'types.site.fields.cache#of' types.cache
+./xfg set types.site.fields.cache fleet.cache1
 ./xfg isa build builds.debug
 build
 expect "a changed model changes code and build" got.txt <<'X'
 Let's build: "$HOME" stays as it is
-{"name": "a \"b\" \\ c's\n%d $(x) åäö", "zone": "north", "cores": 1, "port": 80, "megabytes": 64}
 {"name": "db1", "zone": "north", "cores": 16}
 {"name": "web1", "zone": "north", "cores": 1, "port": 80}
+{"name": "a \"b\" \\ c's\n%d $(x) åäö", "zone": "north", "cores": 1, "port": 80, "megabytes": 64}
+{"label": "shop", "db": {"name": "db1", "zone": "north", "cores": 16}, "web": {"name": "web1", "zone": "north", "cores": 1, "port": 80}, "cache": {"name": "a \"b\" \\ c's\n%d $(x) åäö", "zone": "north", "cores": 1, "port": 80, "megabytes": 64}}
 {"name": "web2", "zone": "north", "cores": 1, "port": 8080}
 X
 grep -q -- '-O0 -g.* cache\.c' out/build.sh

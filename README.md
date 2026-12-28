@@ -77,3 +77,7 @@ to print each node after the ones it depends on, marking them with `%set:` as it
 [`examples/codegen`](examples/codegen) describes some types and objects once, and generates a C program,
 the same program in Python, and the `build.sh` that compiles, runs and compares them. Try it with
 `sh examples/codegen/test.sh`, which also changes the model and builds again.
+
+A field can be of another type. `include/ordered` then writes every type after the types in its fields,
+and every object after the objects in it, whatever their order in the model. Types that contain each
+other have no such order, and the C compiler refuses what comes out.

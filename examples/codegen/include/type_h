@@ -1,0 +1,10 @@
+
+typedef struct {
+%block:this.fields%
+    $(this#c_type) $(this#name);
+%endblock%
+} $(this#name);
+
+int $(this#name)_check(const $(this#name) *r);
+void $(this#name)_put($(this#name) r);
+void $(this#name)_print(const $(this#name) *r);

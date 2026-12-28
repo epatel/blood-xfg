@@ -1,0 +1,11 @@
+%ifndef:this#$(emit)%
+%set:this#$(emit)=yes%
+%block:this.fields%
+%ifdef:this#of%
+%local:$(this#$(edge))%
+%include:ordered%
+%endlocal%
+%endif%
+%endblock%
+%include:$(emit)%
+%endif%

@@ -1,0 +1,20 @@
+
+
+@dataclass
+class $(this#name):
+%block:this.fields%
+    $(this#name): $(this#py_type)
+%endblock%
+
+    def check(self):
+%block:this.fields%
+%ifdef:this#min%
+        if not $(this#min) <= self.$(this#name) <= $(this#max):
+            return False
+%endif%
+%ifdef:this#of%
+        if not self.$(this#name).check():
+            return False
+%endif%
+%endblock%
+        return True

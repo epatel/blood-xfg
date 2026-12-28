@@ -15,10 +15,26 @@ kinds {
     py_literal = "$(this)"
   }
   port { isa = "kinds.int" min = "1" max = "65535" }
+  # Another type, named by the field's `of`. Its value is an object in the fleet.
+  record {
+    c_type = "$($(this#of)#name)"
+    c_print = "$($(this#of)#name)_put"
+    c_literal = "$($(this)#name)"
+    py_type = "$($(this#of)#name)"
+    py_literal = "$($(this)#name)"
+  }
 }
 
-# The types. A server is a host, so it has a host's fields too.
+# The types. A server is a host, so it has a host's fields too. A site contains both, and may come
+# first here: the templates write each type after the ones it needs.
 types {
+  site {
+    fields {
+      label { isa = "kinds.text" value = "a site" }
+      db { isa = "kinds.record" of = "types.host" value = "fleet.db1" }
+      web { isa = "kinds.record" of = "types.server" value = "fleet.web1" }
+    }
+  }
   host {
     fields {
       name { isa = "kinds.text" value = "unnamed" }
@@ -31,8 +47,9 @@ types {
   }
 }
 
-# The objects the generated program makes.
+# The objects the generated program makes, ordered in the same way.
 fleet {
+  shop { isa = "types.site" fields { label { value = "shop" } } }
   db1 { isa = "types.host" fields { name { value = "db1" } cores { value = "16" } } }
   web1 { isa = "types.server" fields { name { value = "web1" } } }
   web2 { isa = "types.server" fields { name { value = "web2" } port { value = "8080" } } }

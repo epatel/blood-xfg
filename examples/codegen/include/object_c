@@ -1,0 +1,11 @@
+%set:type=$($(this#isa)#name)%
+    $(type) $(this#name) = {
+%block:this.fields%
+        .$(this#name) = $(this#c_literal),
+%endblock%
+    };
+    if (!$(type)_check(&$(this#name))) {
+        fprintf(stderr, "$(this#name): out of range\n");
+        return 1;
+    }
+    $(type)_print(&$(this#name));

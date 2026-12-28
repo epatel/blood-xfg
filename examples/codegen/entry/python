@@ -3,34 +3,16 @@
 import json
 import sys
 from dataclasses import asdict, dataclass
+%set:emit=type_py%
+%set:edge=of%
 %block:types%
-
-
-@dataclass
-class $(this#name):
-%block:this.fields%
-    $(this#name): $(this#py_type)
-%endblock%
-
-    def check(self):
-%block:this.fields%
-%ifdef:this#min%
-        if not $(this#min) <= self.$(this#name) <= $(this#max):
-            return False
-%endif%
-%endblock%
-        return True
+%include:ordered%
 %endblock%
 
 
+%set:emit=object_py%
+%set:edge=value%
 %block:fleet%
-$(this#name) = $($(this#isa)#name)(
-%block:this.fields%
-    $(this#name)=$(this#py_literal),
-%endblock%
-)
-if not $(this#name).check():
-    sys.exit("$(this#name): out of range")
-print(json.dumps(asdict($(this#name)), ensure_ascii=False))
+%include:ordered%
 %endblock%
 %endfile%

@@ -1,0 +1,8 @@
+$(this#name) = $($(this#isa)#name)(
+%block:this.fields%
+    $(this#name)=$(this#py_literal),
+%endblock%
+)
+if not $(this#name).check():
+    sys.exit("$(this#name): out of range")
+print(json.dumps(asdict($(this#name)), ensure_ascii=False))
