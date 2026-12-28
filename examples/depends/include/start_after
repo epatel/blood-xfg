@@ -1,0 +1,11 @@
+%ifeq:this#started=no%
+%set:this#started=yes%
+%ifdef:this.needs%
+%block:this.needs%
+%local:$(this)%
+%include:start_after%
+%endlocal%
+%endblock%
+%endif%
+$(this#title)
+%endif%

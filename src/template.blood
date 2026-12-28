@@ -37,11 +37,11 @@ struct Place {
 const MAX_INCLUDES: u64 = 50
 
 fn with_arg() -> Vec<str> {
-    ["file", "file+", "include", "block", "set", "ifdef", "ifndef", "ifeq", "ifneq"]
+    ["file", "file+", "include", "block", "local", "set", "ifdef", "ifndef", "ifeq", "ifneq"]
 }
 
 fn without_arg() -> Vec<str> {
-    ["endfile", "endblock", "iflast", "ifnlast", "else", "endif"]
+    ["endfile", "endblock", "endlocal", "iflast", "ifnlast", "else", "endif"]
 }
 
 /// Reads a tag line. Other lines that start with `%` are ordinary text, so an RPM `%post` is safe.
@@ -79,6 +79,7 @@ fn parse_tag(line: str) -> Option<Tag> fails { Error } {
 fn family(word: str) -> str {
     if word == "file" || word == "file+" { "endfile" }
     else if word == "block" { "endblock" }
+    else if word == "local" { "endlocal" }
     else if word.starts_with("if") { "endif" }
     else { "" }
 }
@@ -155,7 +156,7 @@ fn holds(t: Tree, r: Render, p: Place, tag: Tag) -> bool fails { Error } {
         let text = expand(t, r.vars, p.scope, tag.arg)?
         let there = r.vars.contains(text)
         if !there {
-            there = if text.contains("#") { fetch(t, p.scope, parse_ref(text))?.is_some() } else { resolve(t, p.scope, text)?.is_some() }
+            there = if text.contains("#") { fetch(t, r.vars, p.scope, parse_ref(text))?.is_some() } else { resolve(t, p.scope, text)?.is_some() }
         }
         return there == (tag.word == "ifdef")
     }
@@ -185,6 +186,20 @@ fn body_lines(body: str) -> Vec<str> {
     lines
 }
 
+/// The key for setting `path#attr`, which must be an existing place.
+fn place_key(t: Tree, p: Place, name: str) -> str fails { Error } {
+    let r = parse_ref(name)
+    if is_builtin(r.attr) {
+        fail error(.Refused, "#${r.attr} is worked out, not set")
+    }
+    check_name(r.attr)?
+    let there = resolve(t, p.scope, r.path)?
+    let .Some(path) = there else {
+        fail error(.NotFound, r.path)
+    }
+    set_key(path, r.attr)
+}
+
 /// Handles the line at `i` and returns the next line to do.
 fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i: u64, to: u64) -> u64 fails { Error } {
     let found = parse_tag(lines[i])?
@@ -198,7 +213,8 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
             fail error(.Syntax, "expected %set:name=value%")
         }
         let value = expand(t, r.vars, p.scope, tag.arg[eq + 1..tag.arg.len()].clone())?
-        r.vars.insert(tag.arg[0..eq].clone(), value)
+        let name = expand(t, r.vars, p.scope, tag.arg[0..eq].clone())?
+        r.vars.insert(if name.contains("#") { place_key(t, p, name)? } else { name.clone() }, value)
         return i + 1
     }
     if tag.word == "include" {
@@ -235,6 +251,10 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
         let base = resolve(t, p.scope, text)?
         let .Some(path) = base else {
             fail error(.NotFound, text)
+        }
+        if closer == "endlocal" {
+            run(t, lib, mut r, Place { name: p.name.clone(), scope: path.clone(), last: p.last }, lines, i + 1, end)?
+            return end + 1
         }
         let names = child_names(t, path)
         for n in 0..names.len() {

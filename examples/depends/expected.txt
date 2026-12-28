@@ -1,0 +1,6 @@
+The disk
+The database
+The API
+Pictures
+The website
+Outgoing mail

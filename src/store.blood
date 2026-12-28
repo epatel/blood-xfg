@@ -163,7 +163,7 @@ pub fn stored_id(path: str) -> i64 needs { sql.Db } fails { sql.Error, Error } {
 
 pub fn set_attr(node: i64, name: str, value: str) -> () needs { sql.Db } fails { sql.Error, Error } {
     check_name(name)?
-    if name == "isa" || name == "name" || name == "path" || name == "num" || name == "subitems" {
+    if is_builtin(name) {
         fail error(.Refused, "#$name is worked out, not set")
     }
     let _ = sql"INSERT INTO attr(node, name, value) VALUES($node, $name, $value) ON CONFLICT(node, name) DO UPDATE SET value = excluded.value".exec()?

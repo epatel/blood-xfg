@@ -45,7 +45,9 @@ A tag has a line to itself.
 | `%file:NAME%` … `%endfile%` | Writes a file; `%file+:` appends |
 | `%block:PATH%` … `%endblock%` | Repeats for each child, inherited ones too, with `this` set to it |
 | `%include:TEMPLATE%` | Runs another template here |
+| `%local:PATH%` … `%endlocal%` | Sets `this` to another node |
 | `%set:NAME=VALUE%` | Sets a variable, read as `$(NAME)` |
+| `%set:PATH#ATTR=VALUE%` | Sets an attribute for that place, for the rest of this template; the model stays as it is, and so do nodes that inherit from there |
 | `%ifdef:PATH%` `%ifndef:PATH%` `%ifeq:PATH=VALUE%` `%ifneq:PATH=VALUE%` `%iflast%` `%ifnlast%` | Chooses, with `%else%` and `%endif%` |
 
 A `\` at the end of a line joins it to the next. `gen` runs the templates stored with `--entry`.
@@ -63,6 +65,12 @@ files of the original xfg, once they are UTF-8 (`iconv -f ISO-8859-1 -t UTF-8`).
 command, edit `self/model.xfg` and run `sh self/test.sh --write`, then handle it in `src/main.blood`: Blood
 refuses a `match` that leaves a command out. Without `--write`, the script checks that the file is up to
 date, and that an xfg built from the generated file generates the same file again.
+
+## Dependency order
+
+[`examples/depends`](examples/depends) lists services in the order to start them: a template that includes itself
+to print each node after the ones it depends on, marking them with `%set:` as it goes. Run it with
+`sh examples/depends/test.sh`.
 
 ## Generating code
 

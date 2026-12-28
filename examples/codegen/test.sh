@@ -1,11 +1,17 @@
 #!/bin/sh
 # Generates C, Python and their build script from one model, runs that script, then changes the
 # model and does it again. Usage: sh examples/codegen/test.sh
+# Set XFG to an xfg that is already built to skip building one.
 set -e
+unset XFG_DB
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-(cd "$here/../.." && blood build xfg.main -o "$work/xfg" > /dev/null)
+if [ -n "$XFG" ]; then
+    cp "$XFG" "$work/xfg"
+else
+    (cd "$here/../.." && blood build xfg.main -o "$work/xfg" > /dev/null)
+fi
 cd "$work"
 
 expect() { # NAME FILE: compares FILE with stdin

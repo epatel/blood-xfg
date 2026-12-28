@@ -3,14 +3,24 @@ namespace xfg
 /// How deep values may refer to values before it is taken for a cycle.
 const MAX_DEPTH: u64 = 100
 
-/// A value that is ready to expand, and the place its own `$(..)` are seen from.
+/// A value, and the place its own `$(..)` are seen from. `done` means that none are left in it.
 pub struct Scoped {
     pub text: str
     pub scope: Vec<str>
+    pub done: bool
+}
+
+/// The key in `vars` of an attribute that a template has set. Plain variables have no `#`.
+fn set_key(path: Vec<str>, attr: str) -> str {
+    "${std.text.join(path, ".")}#$attr"
 }
 
 fn missing(r: Ref) -> Error {
     if r.attr == "value" { error(.NotFound, r.path) } else { error(.NotFound, "${r.path}#${r.attr}") }
+}
+
+pub fn is_builtin(attr: str) -> bool {
+    attr == "isa" || attr == "name" || attr == "path" || attr == "num" || attr == "subitems"
 }
 
 /// Attributes that are worked out rather than stored.
@@ -40,8 +50,9 @@ fn builtin(t: Tree, path: Vec<str>, attr: str) -> Option<str> {
 /// Finds `r` from `scope`, then from the root.
 ///
 /// A parameter's value is seen from the thing that has the parameter, so `$(port)` in
-/// `shop.url` is `shop.port`, wherever the text itself was inherited from.
-pub fn fetch(t: Tree, scope: Vec<str>, r: Ref) -> Option<Scoped> fails { Error } {
+/// `shop.url` is `shop.port`, wherever the text itself was inherited from. What a template has set
+/// for a place comes before what the model says there.
+pub fn fetch(t: Tree, vars: Map<str, str>, scope: Vec<str>, r: Ref) -> Option<Scoped> fails { Error } {
     let near = relative_path(scope, r.path)?
     let tries: Vec<Vec<str>> = [near.clone()]
     if !(r.path.starts_with("this") || r.path.starts_with("^")) {
@@ -51,9 +62,12 @@ pub fn fetch(t: Tree, scope: Vec<str>, r: Ref) -> Option<Scoped> fails { Error }
         if sources(t, path).is_empty() {
             continue
         }
+        if vars.get_view(set_key(path, r.attr)) is .Some(text) {
+            return .Some(Scoped { text: text.to_owned(), scope: path.clone(), done: true })
+        }
         let made = builtin(t, path, r.attr)
         if made is .Some(text) {
-            return .Some(Scoped { text: text.clone(), scope: path.clone() })
+            return .Some(Scoped { text: text.clone(), scope: path.clone(), done: true })
         }
         let hit = lookup(t, path, r.attr)
         if hit is .Some(found) {
@@ -61,7 +75,7 @@ pub fn fetch(t: Tree, scope: Vec<str>, r: Ref) -> Option<Scoped> fails { Error }
             if r.attr == "value" && !owner.is_empty() {
                 let _ = owner.pop() ?? ""
             }
-            return .Some(Scoped { text: found.value.clone(), scope: owner })
+            return .Some(Scoped { text: found.value.clone(), scope: owner, done: false })
         }
     }
     .None
@@ -88,15 +102,17 @@ fn closing(text: str, open: u64) -> u64 fails { Error } {
 
 /// The expanded value of one variable or `path#attr`.
 fn refer(t: Tree, vars: Map<str, str>, scope: Vec<str>, name: str, depth: u64) -> str fails { Error } {
-    if vars.get_view(name) is .Some(v) {
-        return v.to_owned()
+    if !name.contains("#") {
+        if vars.get_view(name) is .Some(v) {
+            return v.to_owned()
+        }
     }
     let r = parse_ref(name)
-    let hit = fetch(t, scope, r)?
+    let hit = fetch(t, vars, scope, r)?
     let .Some(s) = hit else {
         fail missing(r)
     }
-    expand_at(t, vars, s.scope, s.text, depth + 1)?
+    if s.done { s.text.clone() } else { expand_at(t, vars, s.scope, s.text, depth + 1)? }
 }
 
 fn expand_at(t: Tree, vars: Map<str, str>, scope: Vec<str>, text: str, depth: u64) -> str fails { Error } {
@@ -140,9 +156,5 @@ pub fn expand(t: Tree, vars: Map<str, str>, scope: Vec<str>, text: str) -> str f
 
 /// The expanded value of an absolute `path#attr`.
 pub fn value_of(t: Tree, r: Ref) -> str fails { Error } {
-    let hit = fetch(t, [], r)?
-    let .Some(s) = hit else {
-        fail missing(r)
-    }
-    expand(t, Map.new<str, str>(), s.scope, s.text)?
+    refer(t, Map.new<str, str>(), [], "${r.path}#${r.attr}", 0)?
 }

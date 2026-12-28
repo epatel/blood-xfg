@@ -190,3 +190,19 @@ test "children keep their order, inherited ones first" {
         assert kind == .NotFound
     }
 }
+
+test "templates can mark places without touching the model" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let t = sample()?
+        // Both services inherit `port`, but only one of them is marked.
+        assert gen_one(t, "%set:site.stockholm.comp.shop.port#seen=yes%\n%block:site.stockholm.comp%\n$(this#name)%\n%ifdef:this.port#seen%\nseen $(this.port#seen)\n%endif%\n%endblock%\n")? == "shop%\nseen yes\nadmin%\n"
+        // A set value is final, and hides the stored one.
+        assert gen_one(t, "%set:site.stockholm.host#value=\\$(x)%\n$(site.stockholm.comp.shop.url)\n")? == "http://$(x):8080/\n"
+        assert gen_one(t, "%local:site.stockholm.comp.admin%\n$(this#name) $(port)\n%endlocal%\n")? == "admin 9090\n"
+        assert value(t, "site.stockholm.host")? == "sthlm1"
+        assert why(t, "%set:nope#x=1%\n") == "t:1: not found: nope"
+        assert why(t, "%set:site#name=1%\n") == "t:1: refused: #name is worked out, not set"
+        assert why(t, "%local:nope%\n%endlocal%\n") == "t:1: not found: nope"
+        assert why(t, "%local:site%\n") == "t:1: syntax error: no %endlocal%"
+    }
+}

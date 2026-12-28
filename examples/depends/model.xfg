@@ -1,0 +1,9 @@
+# What has to be running before what. They are written in another order than they have to start in.
+services {
+  website  { title = "The website"  needs { first { value = "services.api" } second { value = "services.pictures" } } }
+  api      { title = "The API"      needs { first { value = "services.database" } } }
+  mail     { title = "Outgoing mail" }
+  pictures { title = "Pictures"     needs { first { value = "services.disk" } } }
+  database { title = "The database" needs { first { value = "services.disk" } } }
+  disk     { title = "The disk" }
+}
