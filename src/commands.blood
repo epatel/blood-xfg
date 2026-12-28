@@ -87,6 +87,15 @@ pub enum Xfg {
     Template {
         command: TemplateCommand
     }
+    @cli.Command(help: "Take back the latest change")
+    Undo
+    @cli.Command(help: "Make the change that was undone last again")
+    Redo
+    @cli.Command(help: "List the changes, newest first; with PATH, those at or below it")
+    Log {
+        @cli.Command(positional: true)
+        path: Option<str>
+    }
     @cli.Command(help: "Generate files into DIR")
     Gen {
         @cli.Command(positional: true, default: "out")

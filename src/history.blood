@@ -1,0 +1,299 @@
+namespace xfg
+
+// A command that writes is one `change`, and triggers note every row it touches as an `edit`:
+// the row before and after, or NULL where there was none. Nothing is noted without an open change,
+// so undo and redo aren't changes themselves.
+
+fn node_json(row: str) -> str {
+    "json_object('parent', ${row}parent, 'name', ${row}name, 'isa', ${row}isa, 'pos', ${row}pos)"
+}
+
+fn template_json(row: str) -> str {
+    "json_object('body', ${row}body, 'entry', ${row}entry)"
+}
+
+/// The tables and triggers of the change log, one statement each.
+pub fn history_schema() -> Vec<str> {
+    let out = [
+        "CREATE TABLE change(id INTEGER PRIMARY KEY, at INTEGER NOT NULL, what TEXT NOT NULL, state TEXT NOT NULL)",
+        "CREATE TABLE edit(id INTEGER PRIMARY KEY, change INTEGER NOT NULL REFERENCES change(id) ON DELETE CASCADE, tab TEXT NOT NULL, node INTEGER, name TEXT, old TEXT, new TEXT, place TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '')",
+        "CREATE INDEX edit_change ON edit(change)",
+    ]
+    for op in ["INSERT", "UPDATE", "DELETE"] {
+        let row = if op == "DELETE" { "old" } else { "new" }
+        let had = op != "INSERT"
+        let has = op != "DELETE"
+        out.push(trigger(op, Watched { tab: "node", key: "$row.id, NULL", old: if had { node_json("old.") } else { "NULL" }, new: if has { node_json("new.") } else { "NULL" } }))
+        out.push(trigger(op, Watched { tab: "attr", key: "$row.node, $row.name", old: if had { "old.value" } else { "NULL" }, new: if has { "new.value" } else { "NULL" } }))
+        out.push(trigger(op, Watched { tab: "template", key: "NULL, $row.name", old: if had { template_json("old.") } else { "NULL" }, new: if has { template_json("new.") } else { "NULL" } }))
+    }
+    out
+}
+
+/// A table to note edits of, with SQL for the `node` and `name` of an edit and for its two states.
+struct Watched {
+    tab: str
+    key: str
+    old: str
+    new: str
+}
+
+fn trigger(op: str, w: Watched) -> str {
+    let differs = if op == "UPDATE" { " WHEN ${w.old} IS NOT ${w.new}" } else { "" }
+    "CREATE TRIGGER ${w.tab}_$op AFTER $op ON ${w.tab}$differs BEGIN INSERT INTO edit(change, tab, node, name, old, new) SELECT change.id, '${w.tab}', ${w.key}, ${w.old}, ${w.new} FROM change WHERE change.state = 'open'; END"
+}
+
+@derive(sql.Row)
+struct Edit {
+    id: i64
+    tab: str
+    node: Option<i64>
+    name: Option<str>
+    old: Option<str>
+    new: Option<str>
+}
+
+@derive(sql.Row)
+struct NodeState {
+    parent: Option<i64>
+    name: str
+    isa: Option<i64>
+    pos: i64
+}
+
+fn node_state(json: str) -> NodeState needs { sql.Db } fails { sql.Error } {
+    sql"SELECT json_extract($json, '$$.parent') AS parent, json_extract($json, '$$.name') AS name, json_extract($json, '$$.isa') AS isa, json_extract($json, '$$.pos') AS pos".query_one<NodeState>()?
+}
+
+/// Starts noting edits. Run it, the edits and [[xfg.close_change]] in one transaction.
+pub fn open_change(what: str) -> () needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let at = std.sys.Clock.wall().ns / 1000000000
+    let _ = sql"INSERT INTO change(at, what, state) VALUES($at, $what, 'open')".exec()?
+}
+
+/// Describes the edits while the nodes they are about can still be named, and stops noting.
+/// What was undone before can no longer be redone, but stays in the log. A command that changed
+/// nothing leaves no trace.
+pub fn close_change() -> bool needs { sql.Db } fails { sql.Error } {
+    let change = sql"SELECT id FROM change WHERE state = 'open'".scalar<i64>()?
+    let edits = sql"SELECT id, tab, node, name, old, new FROM edit WHERE change = $change ORDER BY id".query_as<Edit>()?
+    if edits.is_empty() {
+        let _ = sql"DELETE FROM change WHERE id = $change".exec()?
+        return false
+    }
+    let known = Map.new<i64, NodeState>()
+    for r in sql"SELECT id, parent, name, isa FROM node".query_as<NodeRow>()? {
+        known.insert(r.id, NodeState { parent: r.parent, name: r.name.clone(), isa: r.isa, pos: 0 })
+    }
+    for e in edits {
+        if e.tab == "node" && e.new.is_none() {
+            known.insert(e.node ?? 0, node_state(e.old ?? "")?)
+        }
+    }
+    for e in edits {
+        let id = e.id
+        let at = named(known, e.node)
+        let place = if e.tab == "template" { "" } else { at.clone() }
+        let note = describe_edit(known, e, at)?
+        let _ = sql"UPDATE edit SET place = $place, note = $note WHERE id = $id".exec()?
+    }
+    let _ = sql"UPDATE change SET state = 'dropped' WHERE state = 'undone'".exec()?
+    let _ = sql"UPDATE change SET state = 'done' WHERE id = $change".exec()?
+    true
+}
+
+fn named(known: Map<i64, NodeState>, id: Option<i64>) -> str {
+    let parts: Vec<str> = []
+    let at = id ?? 0
+    while at != 0 && known.get_view(at) is .Some(n) {
+        parts.push(n.name.clone())
+        at = n.parent ?? 0
+    }
+    let back = [parts[parts.len() - 1 - i].clone() for i in 0..parts.len()]
+    std.text.join(back, ".")
+}
+
+/// The first line of a value, cut to a readable length.
+fn brief(value: str) -> str {
+    let line = value.find("\n") ?? value.len()
+    let end = value.floor_char_boundary(std.num.min(line, 60))
+    let cut = if end < value.len() { ".." } else { "" }
+    "\"${value[0..end]}$cut\""
+}
+
+fn describe_edit(known: Map<i64, NodeState>, e: Edit, at: str) -> str needs { sql.Db } fails { sql.Error } {
+    let name = e.name.clone() ?? ""
+    if e.tab == "template" {
+        let how = if e.old.is_none() { "added" } else if e.new.is_none() { "removed" } else { "changed" }
+        return "template $name $how"
+    }
+    if e.tab == "attr" {
+        let what = if name == "value" { at.clone() } else { "$at#$name" }
+        if e.new is .Some(new) {
+            return if e.old is .Some(old) { "$what: ${brief(old)} -> ${brief(new)}" } else { "$what = ${brief(new)}" }
+        }
+        return "$what unset, was ${brief(e.old ?? "")}"
+    }
+    if e.old is .Some(old) {
+        if e.new is .Some(new) {
+            let before = node_state(old)?
+            let after = node_state(new)?
+            if before.isa != after.isa {
+                return if after.isa.is_some() { "$at is a ${named(known, after.isa)}" } else { "$at is no longer a ${named(known, before.isa)}" }
+            }
+            return "$at moved"
+        }
+        return "$at removed"
+    }
+    "$at added"
+}
+
+/// What the database says now about the row of an edit, written the same way as `old` and `new`.
+fn row_now(e: Edit) -> Option<str> needs { sql.Db } fails { sql.Error } {
+    let node = e.node ?? 0
+    let name = e.name.clone() ?? ""
+    if e.tab == "node" {
+        return sql"SELECT ${sql.unsafe_raw(node_json(""))} FROM node WHERE id = $node".scalar_opt<str>()?
+    }
+    if e.tab == "attr" {
+        return sql"SELECT value FROM attr WHERE node = $node AND name = $name".scalar_opt<str>()?
+    }
+    sql"SELECT ${sql.unsafe_raw(template_json(""))} FROM template WHERE name = $name".scalar_opt<str>()?
+}
+
+/// Takes one row from the state `from` to the state `to`.
+fn turn(e: Edit, from: Option<str>, to: Option<str>) -> () needs { sql.Db } fails { sql.Error, Error } {
+    let node = e.node ?? 0
+    let name = e.name.clone() ?? ""
+    let clash = row_now(e)? != from
+    if e.tab == "node" && to.is_none() {
+        // Its own rows are gone by now, so anything left came from somewhere else.
+        clash = clash || sql"SELECT (SELECT count(*) FROM node WHERE parent = $node) + (SELECT count(*) FROM attr WHERE node = $node)".scalar<i64>()? > 0
+    }
+    if clash {
+        fail error(.Refused, "the database was changed outside xfg since then")
+    }
+    let .Some(json) = to else {
+        let _ = if e.tab == "node" {
+            sql"DELETE FROM node WHERE id = $node".exec()?
+        } else if e.tab == "attr" {
+            sql"DELETE FROM attr WHERE node = $node AND name = $name".exec()?
+        } else {
+            sql"DELETE FROM template WHERE name = $name".exec()?
+        }
+        return
+    }
+    if e.tab == "node" {
+        let s = node_state(json)?
+        let parent = s.parent
+        let label = s.name.clone()
+        let isa = s.isa
+        let pos = s.pos
+        let _ = sql"INSERT INTO node(id, parent, name, isa, pos) VALUES($node, $parent, $label, $isa, $pos) ON CONFLICT(id) DO UPDATE SET parent = excluded.parent, name = excluded.name, isa = excluded.isa, pos = excluded.pos".exec()?
+    } else if e.tab == "attr" {
+        let _ = sql"INSERT INTO attr(node, name, value) VALUES($node, $name, $json) ON CONFLICT(node, name) DO UPDATE SET value = excluded.value".exec()?
+    } else {
+        let _ = sql"INSERT INTO template(name, body, entry) VALUES($name, json_extract($json, '$$.body'), json_extract($json, '$$.entry')) ON CONFLICT(name) DO UPDATE SET body = excluded.body, entry = excluded.entry".exec()?
+    }
+}
+
+@derive(sql.Row)
+struct Change {
+    id: i64
+    at: i64
+    what: str
+    state: str
+}
+
+fn replay(change: i64, back: bool) -> () needs { sql.Db } fails { sql.Error, Error } {
+    // A node can come back before the one it is a kind of.
+    let _ = sql"PRAGMA defer_foreign_keys = ON".exec()?
+    let edits = sql"SELECT id, tab, node, name, old, new FROM edit WHERE change = $change ORDER BY id".query_as<Edit>()?
+    for i in 0..edits.len() {
+        let e = edits[if back { edits.len() - 1 - i } else { i }].clone()
+        if back { turn(e, e.new, e.old)? } else { turn(e, e.old, e.new)? }
+    }
+    let state = if back { "undone" } else { "done" }
+    let _ = sql"UPDATE change SET state = $state WHERE id = $change".exec()?
+}
+
+/// Takes back the latest change and says what it was. Run it in a transaction.
+pub fn undo() -> str needs { sql.Db } fails { sql.Error, Error } {
+    let last = sql"SELECT id, at, what, state FROM change WHERE state = 'done' ORDER BY id DESC LIMIT 1".query_opt<Change>()?
+    let .Some(c) = last else {
+        fail error(.NotFound, "a change to undo")
+    }
+    replay(c.id, true)?
+    c.what.clone()
+}
+
+/// Makes the change that was undone last again. Run it in a transaction.
+pub fn redo() -> str needs { sql.Db } fails { sql.Error, Error } {
+    let next = sql"SELECT id, at, what, state FROM change WHERE state = 'undone' ORDER BY id LIMIT 1".query_opt<Change>()?
+    let .Some(c) = next else {
+        fail error(.NotFound, "a change to redo")
+    }
+    replay(c.id, false)?
+    c.what.clone()
+}
+
+@derive(sql.Row)
+struct Note {
+    change: i64
+    tab: str
+    gone: bool
+    place: str
+    note: str
+}
+
+/// How many edits of a change the log shows.
+const LOG_LINES: u64 = 8
+
+/// The changes, newest first; with a path, only what happened there and below. What went away
+/// along with a node above it isn't listed on its own.
+pub fn show_log(path: str) -> str needs { sql.Db } fails { sql.Error, Error } {
+    let _ = split_path(path)?
+    let rows = [n.clone() for n in sql"SELECT change, tab, new IS NULL AS gone, place, note FROM edit ORDER BY id".query_as<Note>()? if path.is_empty() || within(n.place, path)]
+    let removed = Set.new<str>()
+    for n in rows {
+        if n.gone && n.tab == "node" {
+            let _ = removed.insert("${n.change} ${n.place}")
+        }
+    }
+    let notes = Map.new<i64, Vec<str>>()
+    for n in rows {
+        let above = if n.tab == "node" { above_of(n.place) } else { n.place.clone() }
+        if !n.gone || !removed.contains("${n.change} $above") {
+            let list = notes.remove(n.change) ?? []
+            list.push(n.note.clone())
+            notes.insert(n.change, list)
+        }
+    }
+    let out = ""
+    for c in sql"SELECT id, at, what, state FROM change ORDER BY id DESC".query_as<Change>()? {
+        if notes.get_view(c.id) is .Some(list) {
+            let at = c.at
+            let day = sql"SELECT strftime('%Y-%m-%d %H:%M', $at, 'unixepoch')".scalar<str>()?
+            let mark = if c.state == "done" { "" } else { " (undone)" }
+            out.push("${c.id}  $day UTC  ${brief_command(c.what)}$mark\n")
+            for i in 0..std.num.min(list.len(), LOG_LINES) {
+                out.push("    ${list[i]}\n")
+            }
+            if list.len() > LOG_LINES {
+                out.push("    and ${list.len() - LOG_LINES} more\n")
+            }
+        }
+    }
+    out
+}
+
+fn above_of(place: str) -> str {
+    let parts = place.split(".")
+    std.text.join([parts[i].clone() for i in 0..parts.len() - 1], ".")
+}
+
+fn brief_command(what: str) -> str {
+    let line = what.find("\n") ?? what.len()
+    let end = what.floor_char_boundary(std.num.min(line, 100))
+    if end < what.len() { "${what[0..end]}.." } else { what.clone() }
+}

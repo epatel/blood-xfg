@@ -16,7 +16,8 @@ blood build xfg.main -o xfg
 ./xfg explain site.sthlm.comp.shop.port      # which node it comes from, and what that hides
 ```
 
-`xfg --help` lists the rest: `unset`, `tree`, `rm`, `move`, `template`, `gen`, `export`, `import`.
+`xfg --help` lists the rest: `unset`, `tree`, `rm`, `move`, `template`, `undo`, `redo`, `log`,
+`gen`, `export`, `import`.
 
 ## References
 
@@ -57,6 +58,13 @@ A tag has a line to itself.
 
 A `\` at the end of a line joins it to the next. `gen` runs the templates stored with `--entry`.
 It writes nothing if any of them fails, and only replaces a directory that it made itself.
+
+## History
+
+Each command that changes something is one change in the database. `xfg log` lists them, newest first, and
+`xfg log PATH` those at or below a path. `xfg undo` takes back the latest one and `xfg redo` makes it again,
+until something else is changed. Undo refuses if the same rows were changed with another SQLite tool since.
+An export has no history.
 
 ## Text
 

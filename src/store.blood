@@ -1,9 +1,9 @@
 namespace xfg
 
-const SCHEMA: str = "CREATE TABLE node(id INTEGER PRIMARY KEY, parent INTEGER REFERENCES node(id) ON DELETE CASCADE, name TEXT NOT NULL, isa INTEGER REFERENCES node(id), pos INTEGER NOT NULL DEFAULT 0, UNIQUE(parent, name)); CREATE TABLE attr(node INTEGER NOT NULL REFERENCES node(id) ON DELETE CASCADE, name TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(node, name)); CREATE TABLE template(name TEXT PRIMARY KEY, body TEXT NOT NULL, entry INTEGER NOT NULL); INSERT INTO node(id, parent, name) VALUES(0, NULL, ''); PRAGMA user_version = 1"
+const SCHEMA: str = "CREATE TABLE node(id INTEGER PRIMARY KEY, parent INTEGER REFERENCES node(id) ON DELETE CASCADE, name TEXT NOT NULL, isa INTEGER REFERENCES node(id), pos INTEGER NOT NULL DEFAULT 0, UNIQUE(parent, name)); CREATE TABLE attr(node INTEGER NOT NULL REFERENCES node(id) ON DELETE CASCADE, name TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(node, name)); CREATE TABLE template(name TEXT PRIMARY KEY, body TEXT NOT NULL, entry INTEGER NOT NULL); INSERT INTO node(id, parent, name) VALUES(0, NULL, '')"
 
 /// What `PRAGMA user_version` says in a database this version reads.
-const VERSION: i64 = 1
+const VERSION: i64 = 2
 
 @derive(sql.Row)
 struct NodeRow {
@@ -29,7 +29,7 @@ struct TemplateRow {
 
 /// Makes the tables in an empty database.
 pub fn create() -> () needs { sql.Db } fails { sql.Error } {
-    sql.exec_script(SCHEMA)?
+    sql.exec_script("$SCHEMA; ${std.text.join(history_schema(), "; ")}; PRAGMA user_version = $VERSION")?
 }
 
 @derive(sql.Row)
@@ -40,7 +40,7 @@ struct Sibling {
 }
 
 /// Brings a database from an earlier version up to date. Version 0 had no order of its own and
-/// used names, so that is the order it gets.
+/// used names, so that is the order it gets. Version 1 had no change log.
 pub fn upgrade() -> () needs { sql.Db, sql.sqlite.Sqlite } fails { sql.Error, Error } {
     let found = sql.sqlite.Sqlite.pragma_i64("user_version")?
     if found > VERSION {
@@ -50,14 +50,19 @@ pub fn upgrade() -> () needs { sql.Db, sql.sqlite.Sqlite } fails { sql.Error, Er
         return
     }
     sql.tx_write { mut tx =>
-        let _ = tx.exec(sql"ALTER TABLE node ADD COLUMN pos INTEGER NOT NULL DEFAULT 0")?
-        let rows = tx.query_as<Sibling>(sql"SELECT id, parent, name FROM node WHERE parent IS NOT NULL ORDER BY parent, name")?
-        for i in 0..rows.len() {
-            let id = rows[i].id
-            let pos = i.to_i64() + 1
-            let _ = tx.exec(sql"UPDATE node SET pos = $pos WHERE id = $id")?
+        if found == 0 {
+            let _ = tx.exec(sql"ALTER TABLE node ADD COLUMN pos INTEGER NOT NULL DEFAULT 0")?
+            let rows = tx.query_as<Sibling>(sql"SELECT id, parent, name FROM node WHERE parent IS NOT NULL ORDER BY parent, name")?
+            for i in 0..rows.len() {
+                let id = rows[i].id
+                let pos = i.to_i64() + 1
+                let _ = tx.exec(sql"UPDATE node SET pos = $pos WHERE id = $id")?
+            }
         }
-        let _ = tx.exec(sql"PRAGMA user_version = 1")?
+        for statement in history_schema() {
+            let _ = tx.exec(sql.unsafe_raw(statement))?
+        }
+        let _ = tx.exec(sql"PRAGMA user_version = 2")?
     }?
 }
 

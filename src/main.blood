@@ -1,6 +1,6 @@
 namespace xfg
 
-fn edit(name: str) -> () needs { sql.Db, std.sys.Env, std.sys.Fs, std.sys.Process } fails { sql.Error, std.sys.IoError, std.Malformed, Error } {
+fn edit(name: str) -> () needs { sql.Db, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { sql.Error, std.sys.IoError, std.Malformed, Error } {
     let x = template(name)?
     let file = std.fs_ops.TempFile.create("xfg-")?
     defer std.fs_ops.TempFile.remove(move file)
@@ -19,10 +19,17 @@ fn edit(name: str) -> () needs { sql.Db, std.sys.Env, std.sys.Fs, std.sys.Proces
     if exit != std.sys.Exit.Code(0) {
         fail error(.Refused, "the editor failed, so '$name' is unchanged")
     }
-    put_template(Template { name: x.name.clone(), body: std.sys.Fs.read_text(path)?, entry: x.entry })?
+    let made = Template { name: x.name.clone(), body: std.sys.Fs.read_text(path)?, entry: x.entry }
+    sql.tx_write { mut tx =>
+        provide { sql.InTx(tx.id()) } {
+            open_change("template edit $name")?
+            put_template(made)?
+            let _ = close_change()?
+        }
+    }?
 }
 
-fn run_template(c: TemplateCommand) -> () needs { sql.Db, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { sql.Error, std.sys.IoError, std.Malformed, Error } {
+fn run_template(c: TemplateCommand) -> () needs { sql.Db, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { sql.Error, std.sys.IoError, std.Malformed, Error } {
     match c {
         .List => {
             for x in templates()? {
@@ -37,7 +44,7 @@ fn run_template(c: TemplateCommand) -> () needs { sql.Db, std.sys.Env, std.sys.F
     }
 }
 
-fn run_command(c: Xfg) -> () needs { sql.Db, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { sql.Error, std.sys.IoError, std.Malformed, Error } {
+fn run_command(c: Xfg) -> () needs { sql.Db, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { sql.Error, std.sys.IoError, std.Malformed, Error } {
     match c {
         .Init => create()?
         .Set { path, value } => set(parse_ref(path), value)?
@@ -51,6 +58,9 @@ fn run_command(c: Xfg) -> () needs { sql.Db, std.sys.Env, std.sys.Fs, std.sys.Pr
         .Rm { path } => remove(path)?
         .Move { path, before } => move_node(path, before)?
         .Template { command } => run_template(command)?
+        .Undo => std.sys.Stdio.write_out("undone: ${brief_command(undo()?)}\n")?
+        .Redo => std.sys.Stdio.write_out("redone: ${brief_command(redo()?)}\n")?
+        .Log { path } => std.sys.Stdio.write_out(show_log(path ?? "")?)?
         .Gen { dir } => {
             let files = generate(load()?, templates()?)?
             write_out(files, dir)?
@@ -66,8 +76,22 @@ fn run_command(c: Xfg) -> () needs { sql.Db, std.sys.Env, std.sys.Fs, std.sys.Pr
     }
 }
 
+fn writes(c: Xfg) -> bool {
+    match c {
+        .Set { .. } => true
+        .Unset { .. } => true
+        .Isa { .. } => true
+        .Rm { .. } => true
+        .Move { .. } => true
+        .Import { .. } => true
+        .Template { command: .Put { .. } } => true
+        .Template { command: .Rm { .. } } => true
+        _ => false
+    }
+}
+
 /// Runs one command, in one transaction, so a failed command changes nothing.
-fn run_in(db: str, c: Xfg) -> () needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { sql.Error, std.sys.IoError, std.Malformed, Error } {
+fn run_in(db: str, c: Xfg, what: str) -> () needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { sql.Error, std.sys.IoError, std.Malformed, Error } {
     let there = std.sys.Fs.exists(db)?
     if c is .Init {
         if there {
@@ -87,16 +111,24 @@ fn run_in(db: str, c: Xfg) -> () needs { std.sys.Clock, std.sys.Env, std.sys.Fs,
             edit(name)?
         } else {
             sql.tx_write { mut tx =>
-                provide { sql.InTx(tx.id()) } { run_command(c)? }
+                provide { sql.InTx(tx.id()) } {
+                    if writes(c) {
+                        open_change(what)?
+                        run_command(c)?
+                        let _ = close_change()?
+                    } else {
+                        run_command(c)?
+                    }
+                }
             }?
         }
     }
 }
 
 /// Runs one command and says what went wrong, if anything did.
-fn report_run(db: str, c: Xfg) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+fn report_run(db: str, c: Xfg, command: str) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     try {
-        run_in(db, c)?
+        run_in(db, c, command)?
         0
     } catch {
         Error { kind, what, at } => {
@@ -122,7 +154,7 @@ pub fn main() -> u8 {
     provide { std.sys.Host } {
         let parsed = try cli.parse<Xfg>(std.os.args())
         match move parsed {
-            .Ok(c) => report_run(std.sys.Env.var("XFG_DB") ?? "xfg.db", c)
+            .Ok(c) => report_run(std.sys.Env.var("XFG_DB") ?? "xfg.db", c, std.text.join(std.os.args(), " "))
             .Err(u) => cli.report(move u)
         }
     }

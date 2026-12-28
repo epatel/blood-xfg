@@ -238,3 +238,102 @@ test "ifreal is about the place itself" {
         assert why(t, "%system:ls%\n") == "t:1: refused: %system% from the original xfg is not supported"
     }
 }
+
+@derive(sql.Row)
+struct Dump { line: str }
+
+/// Every row of the model, as text.
+fn dump() -> str needs { sql.Db } fails { sql.Error } {
+    let out = ""
+    for q in ["SELECT 'n' || id || '|' || coalesce(parent, '') || '|' || name || '|' || coalesce(isa, '') || '|' || pos AS line FROM node ORDER BY id", "SELECT 'a' || node || '|' || name || '|' || value AS line FROM attr ORDER BY node, name", "SELECT 't' || name || '|' || body || '|' || entry AS line FROM template ORDER BY name"] {
+        for d in sql.unsafe_raw(q).query_as<Dump>()? {
+            out.push("${d.line}\n")
+        }
+    }
+    out
+}
+
+fn step_of(i: u64) -> () needs { sql.Db } fails { sql.Error, Error } {
+    match i {
+        0 => set(parse_ref("top.a.x"), "1")?
+        1 => set(parse_ref("top.a.x"), "två 'quoted' \"text\"\nand more")?
+        2 => set(parse_ref("top.b#note"), "")?
+        3 => set_isa("top.b", "top.a")?
+        4 => move_node("top.b", .Some("a"))?
+        5 => put_template(Template { name: "t", body: "one\n", entry: true })?
+        6 => put_template(Template { name: "t", body: "$$(top.a.x)\n", entry: false })?
+        7 => unset(parse_ref("top.a.x"))?
+        8 => clear_isa("top.b")?
+        9 => set_isa("top.a", "top.b")?
+        10 => remove("top")?
+        11 => set(parse_ref("other"), "5")?
+        _ => remove_template("t")?
+    }
+}
+
+fn changed(what: str, i: u64) -> bool needs { sql.Db, std.sys.Clock } fails { sql.Error, Error } {
+    open_change(what)?
+    step_of(i)?
+    close_change()?
+}
+
+test "every change can be undone and redone" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        let states: Vec<str> = [dump()?]
+        for i in 0..13 {
+            assert changed("step $i", i)?
+            states.push(dump()?)
+        }
+        for i in 0..13 {
+            let what = sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { undo()? } }?
+            assert what == "step ${12 - i}"
+            assert dump()? == states[12 - i]
+        }
+        let none: Option<str> = try undo()
+        assert none is .None
+        for i in 0..13 {
+            let what = sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { redo()? } }?
+            assert what == "step $i"
+            assert dump()? == states[i + 1]
+        }
+        assert show_log("top.b")?.contains("top.b is a top.a")
+        assert show_log("top.b")?.contains("top.b removed")
+        assert !show_log("top.b")?.contains("template")
+        assert !show_log("other")?.contains("top")
+        assert show_log("")?.contains("step 10\n    top removed\n10")
+    }
+}
+
+test "a new change ends redo, and no change leaves no trace" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        assert changed("first", 0)?
+        assert changed("second", 1)?
+        let _ = sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { undo()? } }?
+        assert !changed("the same again", 0)?
+        assert !show_log("")?.contains("the same again")
+        assert show_log("")?.contains("second (undone)")
+        assert changed("third", 11)?
+        let gone: Option<str> = try redo()
+        assert gone is .None
+        assert show_log("")?.contains("second (undone)")
+    }
+}
+
+test "undo stops at what was changed outside xfg" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        assert changed("first", 0)?
+        let _ = sql"UPDATE attr SET value = 'outside'".exec()?
+        let before = dump()?
+        let made = try {
+            sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { undo()? } }?
+        } catch {
+            Error { kind, what, at } => describe(Error { kind, what: what.clone(), at: at.clone() })
+            e => "database: $e"
+        }
+        assert made == "refused: the database was changed outside xfg since then"
+        assert dump()? == before
+    }
+}
