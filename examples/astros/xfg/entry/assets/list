@@ -1,0 +1,7 @@
+%file:assets.txt%
+%block:screens%
+%ifdef:this.hero#value%
+$(hero)
+%endif%
+%endblock%
+%endfile%

@@ -56,6 +56,7 @@ kinds {
     empty { value = "Nothing here." form-help = "What to say when the list is empty." }
     opens { form-kind = "kinds.detail_screen" form-help = "The screen for one item." }
     icon { form-help = "A name from Flutter's Icons." }
+    hero { form-label = "Picture" form-type = "file" form-help = "Shown above the list. generate.sh copies it into the app." }
     # The type of the items, which follows from source and items.
     item { value = "$($($(source).data).fields.$(items).of)" form-readonly = "yes" }
   }
@@ -130,6 +131,7 @@ screens {
     isa = "kinds.group_screen"
     class { value = "CraftsScreen" }
     title { value = "Spacecraft" }
+    hero { value = "assets/station.jpg" }
     icon { value = "rocket_launch_outlined" }
     source { value = "sources.astros" }
     items { value = "people" }

@@ -8,6 +8,9 @@ class $(class) extends StatelessWidget {
     return Fetched<$($(source).class)>(
       title: $(dart:title),
       empty: $(dart:empty),
+%ifdef:this.hero#value%
+      hero: $(dart:hero),
+%endif%
       count: (source) => _groups(source)?.length,
       error: (source) => source.error,
       load: (source) => source.load(),

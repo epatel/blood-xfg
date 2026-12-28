@@ -66,6 +66,12 @@ void main() {
     expect(find.text('2'), findsOneWidget);
     expect(find.text('Sunita Williams'), findsNothing);
 
+    final picture = tester.widget<Image>(find.byType(Image)).image;
+    await tester.runAsync(
+      () => precacheImage(picture, tester.element(find.byType(Image))),
+    );
+    expect(tester.takeException(), isNull);
+
     await tester.tap(find.text('ISS'));
     await tester.pumpAndSettle();
     expect(find.text('Sunita Williams'), findsOneWidget);

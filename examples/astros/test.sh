@@ -21,7 +21,8 @@ sh "$here/generate.sh" "$work/lib" > /dev/null
 run "lib/ is what the model gives" diff -r "$work/lib" "$here/lib"
 
 mkdir "$work/app"
-cp -R "$here/lib" "$here/test" "$here/pubspec.yaml" "$here/pubspec.lock" "$here/analysis_options.yaml" "$work/app"
+cp -R "$here/xfg/assets" "$work/assets"
+cp -R "$here/lib" "$here/assets" "$here/test" "$here/pubspec.yaml" "$here/pubspec.lock" "$here/analysis_options.yaml" "$work/app"
 cd "$work/app"
 run "packages" flutter pub get --enforce-lockfile
 run "the app has nothing to remark on" flutter analyze --no-pub
@@ -47,6 +48,14 @@ export XFG_DB="$work/changed.db"
 "$XFG" set screens.crew.source sources.crew
 "$XFG" set screens.crew.items members
 "$XFG" set screens.crew.headline name
+"$XFG" set screens.crew.hero "assets/crew's.jpg"
+cp "$work/assets/launch.jpg" "$work/assets/crew's.jpg"
 run "the model can be changed" sh "$here/generate.sh" lib
 grep -q 'CrewProvider()..load()' lib/main.dart
+run "its pictures are in the app" cmp "$work/assets/crew's.jpg" "assets/crew's.jpg"
+run "and in pubspec.yaml" grep -q "    - 'assets/crew''s.jpg'" pubspec.yaml
 run "a changed model gives an app without remarks" flutter analyze --no-pub lib
+"$XFG" unset screens.crew.hero
+"$XFG" unset screens.crafts.hero
+run "an app can be without pictures" sh "$here/generate.sh" lib
+if grep -q '^  assets:' pubspec.yaml; then echo "FAILED: pubspec.yaml lists pictures that aren't used"; exit 1; fi

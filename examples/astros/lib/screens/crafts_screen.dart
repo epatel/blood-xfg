@@ -14,6 +14,7 @@ class CraftsScreen extends StatelessWidget {
     return Fetched<AstrosProvider>(
       title: "Spacecraft",
       empty: "No spacecraft has a crew right now.",
+      hero: "assets/station.jpg",
       count: (source) => _groups(source)?.length,
       error: (source) => source.error,
       load: (source) => source.load(),

@@ -21,12 +21,20 @@ flutter run
 sh test.sh          # checks lib/, runs the tests, and tries a changed model
 ```
 
+## Pictures
+
+A screen with a list can have a picture above it, in `hero`. That is a value of the type `file`, so "Choose…"
+beside it in `xfg-web` lists the files in the folder of the database; those of this example are in
+`xfg/assets/`. xfg itself only writes text. It lists the pictures that are used in `lib/assets.txt`, and
+`generate.sh` then copies those into the app and writes them between the two `# xfg:` lines in
+`pubspec.yaml`. A picture that is no longer used is taken off that list, but its copy in `assets/` stays.
+
 The name of a field is also its name in the JSON. Use `label` to call it something else in the app.
 
 ## Trying changes in a database
 
 ```sh
-export XFG_DB=$PWD/astros.db
+export XFG_DB=$PWD/xfg/astros.db
 xfg init && xfg import xfg
 xfg set app.color 0xFF8C2F5D
 sh generate.sh      # uses the database, because XFG_DB is set
@@ -36,5 +44,5 @@ sh generate.sh      # uses the database, because XFG_DB is set
 
 ## Outside of `lib/`
 
-`flutter create` made the rest. By hand: `provider` and `http` in `pubspec.yaml`, permission to use the
+`generate.sh` writes to `assets/` and `pubspec.yaml` as told above. `flutter create` made the rest. By hand: `provider` and `http` in `pubspec.yaml`, permission to use the
 network on macOS and in Android's release build, and `test/app_test.dart`.

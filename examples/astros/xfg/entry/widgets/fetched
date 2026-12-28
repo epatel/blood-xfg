@@ -10,6 +10,7 @@ class Fetched<T extends ChangeNotifier> extends StatelessWidget {
     super.key,
     required this.title,
     required this.empty,
+    this.hero,
     required this.count,
     required this.error,
     required this.load,
@@ -18,6 +19,9 @@ class Fetched<T extends ChangeNotifier> extends StatelessWidget {
 
   final String title;
   final String empty;
+
+  /// The asset to show above the list, if any.
+  final String? hero;
 
   /// How many items there are, or null before anything was fetched.
   final int? Function(T source) count;
@@ -52,17 +56,30 @@ class Fetched<T extends ChangeNotifier> extends StatelessWidget {
   }
 
   Widget _list(T source, int count) {
+    final hero = this.hero;
+    final above = hero == null ? 0 : 1;
     return RefreshIndicator(
       onRefresh: () => load(source),
       child: ListView.builder(
         physics: const AlwaysScrollableScrollPhysics(),
-        itemCount: count == 0 ? 1 : count,
-        itemBuilder: (context, index) => count == 0
-            ? Padding(
-                padding: const EdgeInsets.all(32),
-                child: Text(empty, textAlign: TextAlign.center),
-              )
-            : itemBuilder(context, source, index),
+        itemCount: above + (count == 0 ? 1 : count),
+        itemBuilder: (context, index) {
+          if (hero != null && index == 0) {
+            return Image.asset(
+              hero,
+              height: 200,
+              fit: BoxFit.cover,
+              excludeFromSemantics: true,
+            );
+          }
+          if (count == 0) {
+            return Padding(
+              padding: const EdgeInsets.all(32),
+              child: Text(empty, textAlign: TextAlign.center),
+            );
+          }
+          return itemBuilder(context, source, index - above);
+        },
       ),
     );
   }
