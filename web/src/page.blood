@@ -138,20 +138,43 @@ fn choice(mut b: html.Buffer, value: str, text: str, chosen: bool) -> () {
     }
 }
 
-/// A list has an item on each line.
-fn list_field(mut b: html.Buffer, r: Row, names: Vec<(str, str)>) -> () {
+/// A list has an item on each line, and boxes to tick instead when there is something to choose from.
+/// The script shows those. `short` leaves out where a node is.
+fn list_field(mut b: html.Buffer, r: Row, names: Vec<(str, str)>, short: bool) -> () {
     let attrs = names.clone()
     let each = xfg.expects(r.rule)
     attrs.push(("rows", "${std.num.min(r.raw.split("\n").len() + 1, 20)}"))
     attrs.push(("spellcheck", "false"))
     attrs.push(("placeholder", if each.is_empty() { "one on each line" } else { "one on each line, each $each" }))
     b.element("textarea", attrs, "\n${r.raw}")
+    if r.rule.choices.is_empty() {
+        return
+    }
+    b.open("div", [("class", "ticks"), ("role", "group"), ("aria-label", "Items of ${r.label}"), ("hidden", "")])
+    for c in r.rule.choices {
+        b.open("label", [])
+        b.void_element("input", [("type", "checkbox"), ("value", xfg.line_of_item(c))])
+        b.element("span", [], if short { plain(r.rule, c) } else { c.clone() })
+        b.close("label")
+    }
+    b.close("div")
+}
+
+/// What the script needs to put something beside the field.
+fn beside(rule: xfg.Rule) -> Vec<(str, str)> {
+    if rule.kind == "color" {
+        return [("data-color", "")]
+    }
+    if rule.look.is_empty() || !rule.broken.is_empty() {
+        return []
+    }
+    [("data-look", rule.look.clone()), ("data-min", "${rule.min ?? 0}"), ("data-max", "${rule.max ?? 0}")]
 }
 
 fn field(mut b: html.Buffer, r: Row) -> () {
     let label = "Value of ${r.place}"
     if r.rule.list {
-        list_field(mut b, r, [("name", "value"), ("aria-label", label)])
+        list_field(mut b, r, [("name", "value"), ("aria-label", label)], false)
     } else if !r.rule.choices.is_empty() {
         b.element_with("select", { mut tag =>
             tag.attr("name", "value")
@@ -171,8 +194,8 @@ fn field(mut b: html.Buffer, r: Row) -> () {
         b.element("textarea", [("name", "value"), ("rows", "$rows"), ("aria-label", label), ("spellcheck", "false")], "\n${r.raw}")
     } else {
         let attrs: Vec<(str, str)> = [("name", "value"), ("value", r.raw.clone()), ("aria-label", label), ("spellcheck", "false"), ("autocomplete", "off"), ("placeholder", xfg.expects(r.rule))]
-        if r.rule.kind == "color" {
-            attrs.push(("data-color", ""))
+        for a in beside(r.rule) {
+            attrs.push(a.clone())
         }
         b.void_element("input", attrs)
     }

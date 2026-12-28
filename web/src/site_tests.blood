@@ -629,3 +629,14 @@ test "a list is written with an item on each line" {
         assert xfg.to_text(xfg.load()?).contains("value = []\n")
     }
 }
+
+test "a list with choices has boxes, and a look its limits" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+        sample()?
+        xfg.read_texts(["mix { fx { value = [\"echo\"] form-choices = [\"echo\", \"[x]\"] } gain { value = 3 form-type = \"int\" form-min = -5 form-max = 10 form-look = \"knob\" } plain { value = [1] } }"])?
+        let page = get("/node?path=mix")
+        assert page.contains("<div class=\"ticks\" role=\"group\" aria-label=\"Items of fx\" hidden=\"\"><label><input type=\"checkbox\" value=\"echo\"><span>echo</span></label><label><input type=\"checkbox\" value=\"&quot;[x]&quot;\"><span>[x]</span></label></div>")
+        assert page.contains("data-look=\"knob\" data-min=\"-5\" data-max=\"10\"")
+        assert !page.contains("Items of plain")
+    }
+}

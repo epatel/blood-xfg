@@ -171,6 +171,7 @@ rule on a kind covers every node of that kind:
 | `form-help` | what the value is for |
 | `form-type` | `int`, `node` (the path of a node), `lines` (text of several lines) or `color` (`#2f5d8c` or `0xFF2F5D8C`, with a picker beside it) |
 | `form-min`, `form-max` | limits for an `int` |
+| `form-look` | `slider` or `knob`, beside an `int` with both limits. Drag a knob up or down, with Shift for small steps; double-click for what it was |
 | `form-choices` | what it can be, as a list, or separated by commas or lines; `$(databases#subitems)` offers the names below a node |
 | `form-kind` | the path of a kind: it has to name a node of that kind, and forms offer those there are |
 | `form-label` | what to call it, instead of its name |
@@ -184,7 +185,7 @@ xfg check                                    # lists what breaks its rules, and 
 ```
 
 A value that is a number has to stay one, and `true` or `false` is a choice of the two, without a rule. In a list each item
-has to follow the rule, and a form has an item on each line.
+has to follow the rule, and a form has an item on each line, or boxes to tick when there are choices.
 
 The browser makes a fitting field of it, refuses a value that breaks its rule, and lists what is left under
 "To fix". `xfg set` and `xfg gen` don't refuse what breaks a rule; run `xfg check` first to have a script stop. What a

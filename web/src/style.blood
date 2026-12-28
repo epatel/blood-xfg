@@ -84,7 +84,7 @@ td:first-child { font-weight: 600; }
 .sheet ~ .add label { padding-top: 5px; }
 .picks { columns: 220px; column-gap: 24px; margin: 10px 0 12px; }
 .picks label { padding: 0; font-weight: 400; }
-.picks li { padding: 3px 0; break-inside: avoid; }
+.picks li { padding: 3px 8px; break-inside: avoid; }
 .picks span { margin-left: 8px; color: var(--soft); font-size: 13px; }
 .picks [type=checkbox] { width: auto; accent-color: var(--accent); }
 .actions { display: flex; gap: 8px; margin: 12px 0 0 12px; }
@@ -127,6 +127,25 @@ h3 { margin: 16px 0 6px; font: 600 13.5px/1.5 var(--mono); overflow-wrap: anywhe
 .colour { display: flex; flex: 1; gap: 8px; min-width: 0; }
 .colour [type=color] { flex: none; width: 46px; height: auto; min-height: 32px; padding: 3px; border-style: solid !important; cursor: pointer; }
 .colour .unknown { opacity: .4; }
+.dial { display: flex; flex: 1; gap: 10px; align-items: center; min-width: 0; }
+.dial > [name] { flex: 0 0 84px; width: 84px; text-align: right; }
+.dial [type=range] { flex: 1; padding: 0; border: 0; background: none; accent-color: var(--accent); cursor: pointer; }
+.values .dial [type=range] { flex: 0 0 120px; }
+.knob { flex: none; width: 46px; height: 46px; border-radius: 50%; cursor: ns-resize; touch-action: none; user-select: none; }
+.knob svg { display: block; fill: none; stroke-width: 3.5; stroke-linecap: round; }
+.knob .way { stroke: var(--line); }
+.knob .done { stroke: var(--accent); }
+.knob .done[hidden] { display: none; }
+.knob .cap { fill: var(--raised); stroke: var(--line); stroke-width: 1; }
+.knob:hover .cap { stroke: var(--accent); }
+.knob .hand { stroke: var(--ink); stroke-width: 2.5; }
+.dial .unknown { opacity: .4; }
+.ticks { flex: 1; min-width: 0; max-height: 292px; overflow-y: auto; background: var(--raised); border: 1px solid var(--line); border-radius: 5px; }
+.ticks label { display: flex; gap: 9px; align-items: baseline; padding: 4px 10px; font-weight: 400; cursor: pointer; overflow-wrap: break-word; }
+.ticks label:nth-child(even), .picks li:nth-child(even) { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.ticks label:hover { background: color-mix(in srgb, var(--accent) 11%, transparent); }
+.ticks input { flex: none; width: auto; accent-color: var(--accent); }
+.ticks small { color: var(--soft); }
 .ink { position: relative; }
 .ink textarea { display: block; }
 .ink:not(.plain) textarea { color: transparent; caret-color: var(--ink); }

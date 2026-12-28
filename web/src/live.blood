@@ -37,7 +37,7 @@ const sheet = document.querySelector('form.sheet');
 const edits = [...document.querySelectorAll('form.edit')];
 const others = [...document.querySelectorAll('main form.add')];
 const stored = new Map([...document.querySelectorAll('form.sheet select, form.add select')].map(e => [e, ([...e.options].find(o => o.defaultSelected) ?? e.options[0])?.value]));
-const changed = e => e.type === 'checkbox' ? e.checked !== e.defaultChecked
+const changed = e => e.type === 'checkbox' ? e.name && e.checked !== e.defaultChecked
   : e.options ? e.value !== (stored.get(e) ?? '')
   : 'defaultValue' in e && e.name && e.type !== 'hidden' && e.value !== e.defaultValue;
 const typed = form => {
@@ -77,23 +77,26 @@ const choices = (mine, other) => {
 };
 const field = row => row.querySelector('[name^="value."], .fixed');
 const follow = (row, next) => {
-  const mine = field(row), other = field(next);
+  const mine = field(row), other = field(next), had = row.querySelector('.ticks'), ticks = next.querySelector('.ticks');
   if (mine.className === 'fixed' || other.className === 'fixed') {
     mine.replaceWith(other);
     if (other.options) stored.set(other, '');
   } else if (mine.options && other.options) choices(mine, other);
   else if ('placeholder' in other) mine.placeholder = other.placeholder;
+  if (had || ticks) renewTicks(field(row), had, ticks);
   row.querySelectorAll('.wrong, .result').forEach(e => e.remove());
-  (field(row).closest('.colour') ?? field(row)).after(...next.querySelectorAll('.wrong, .result'));
+  (row.querySelector('.colour, .dial, .ticks') ?? field(row)).after(...next.querySelectorAll('.wrong, .result'));
   row.className = next.className;
   if (row.matches('.lacks')) row.closest('details')?.setAttribute('open', '');
 };
 const followNode = (row, next) => {
   const mine = row.querySelector('.edit')?.elements.value, other = next.querySelector('.edit')?.elements.value;
+  const had = row.querySelector('.ticks'), ticks = next.querySelector('.ticks');
   if (mine && other) {
     if (mine.options && other.options) choices(mine, other);
     else if ((mine.options || other.options) && mine !== document.activeElement) mine.replaceWith(other);
     else if ('placeholder' in other) mine.placeholder = other.placeholder;
+    if (had || ticks) renewTicks(row.querySelector('.edit').elements.value, had, ticks);
   }
   row.querySelector('.below').replaceWith(next.querySelector('.below'));
 };

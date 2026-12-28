@@ -817,7 +817,7 @@ fn sheet_field(mut b: html.Buffer, r: Row, id: str) -> () {
         return
     }
     if r.rule.list {
-        list_field(mut b, r, [("id", id.clone()), ("name", name)])
+        list_field(mut b, r, [("id", id.clone()), ("name", name)], true)
     } else if !r.rule.choices.is_empty() || !r.rule.of.is_empty() || r.rule.waits {
         if r.rule.choices.is_empty() && r.raw.is_empty() {
             b.element("div", [("class", "fixed")], "There is nothing to choose from yet.")
@@ -843,8 +843,8 @@ fn sheet_field(mut b: html.Buffer, r: Row, id: str) -> () {
     } else {
         let hint = if is_usual(r) && !r.broken { r.result.clone() } else { xfg.expects(r.rule) }
         let attrs: Vec<(str, str)> = [("id", id.clone()), ("name", name), ("value", if is_usual(r) { "" } else { r.raw.clone() }), ("spellcheck", "false"), ("autocomplete", "off"), ("placeholder", hint)]
-        if r.rule.kind == "color" {
-            attrs.push(("data-color", ""))
+        for a in beside(r.rule) {
+            attrs.push(a.clone())
         }
         b.void_element("input", attrs)
     }

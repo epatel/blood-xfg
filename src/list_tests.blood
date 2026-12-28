@@ -102,3 +102,16 @@ test "names in a list are renamed too" {
         assert text.contains("value = [\"first\", \"other\"]\n")
     }
 }
+
+test "a look needs a whole number with both limits" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["k { form-type = \"int\" form-min = 0 form-max = 10 form-look = \"knob\" value = 3 } a { isa = \"k\" form-look = \"wheel\" } b { isa = \"k\" form-min = 10 } c { form-look = \"slider\" form-type = \"int\" form-max = 5 value = 1 }"])?
+        let t = load()?
+        assert rule_of(t, "k")?.look == "knob" && rule_of(t, "k")?.broken.is_empty()
+        assert rule_of(t, "a")?.broken == "its form-look is 'wheel', not slider or knob"
+        assert rule_of(t, "b")?.broken == "a knob needs form-type int, and a form-min below its form-max"
+        assert rule_of(t, "c")?.broken == "a slider needs form-type int, and a form-min below its form-max"
+        assert [line_of_item(x) for x in ["a b", "80", "true", "[x]", ""]] == ["a b", "80", "true", "\"[x]\"", "\"\""]
+    }
+}

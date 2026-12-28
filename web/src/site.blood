@@ -643,7 +643,7 @@ pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock } {
             return http.Response.text(200, STYLE.clone()).with_content_type("text/css; charset=utf-8")
         }
         if req.route_id() == 9 {
-            return http.Response.text(200, "$COLOUR$LIVE").with_content_type("text/javascript; charset=utf-8")
+            return http.Response.text(200, "$COLOUR$DIAL$LIVE").with_content_type("text/javascript; charset=utf-8")
         }
         if req.route_id() == 28 {
             return http.Response.text(200, HIGHLIGHT.clone()).with_content_type("text/javascript; charset=utf-8")

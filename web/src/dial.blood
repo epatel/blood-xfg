@@ -1,0 +1,150 @@
+namespace xfg.web
+
+/// Sliders and knobs beside a whole number, and boxes to tick instead of a list. The field stays what is
+/// sent and says what there is, so each works like typing in it.
+const DIAL: str = """
+// The number in a field, or the one that it shows is there by inheritance or by reference.
+const numberIn = field => {
+  for (const text of [field.value, field.placeholder, field.closest('li')?.querySelector('.result')?.textContent.replace(/^= /, '') ?? ''])
+    if (/^-?[0-9]+$$/.test(text.trim())) return Number(text);
+  return null;
+};
+const drawKnob = () => {
+  const space = 'http://www.w3.org/2000/svg', svg = document.createElementNS(space, 'svg');
+  svg.setAttribute('viewBox', '0 0 44 44');
+  svg.setAttribute('aria-hidden', 'true');
+  const part = (name, d, kind) => {
+    const e = document.createElementNS(space, name);
+    e.setAttribute('class', kind);
+    for (const k in d) e.setAttribute(k, d[k]);
+    svg.append(e);
+    return e;
+  };
+  // Three quarters of a turn, open below.
+  const arc = 'M 8.6 35.4 A 19 19 0 1 1 35.4 35.4';
+  part('path', { d: arc }, 'way');
+  const done = part('path', { d: arc, pathLength: 100 }, 'done');
+  part('circle', { cx: 22, cy: 22, r: 13.5 }, 'cap');
+  const hand = part('line', { x1: 22, y1: 11, x2: 22, y2: 17 }, 'hand');
+  return { svg, turn: (share, zero) => {
+    done.setAttribute('stroke-dasharray', Math.abs(share - zero) * 100 + ' 200');
+    done.setAttribute('stroke-dashoffset', Math.min(share, zero) * -100);
+    done.toggleAttribute('hidden', share === zero);
+    hand.setAttribute('transform', 'rotate(' + (share * 270 - 135) + ' 22 22)');
+  } };
+};
+const addDial = field => {
+  const min = Number(field.dataset.min), max = Number(field.dataset.max), knob = field.dataset.look === 'knob';
+  const box = document.createElement('div'), dial = document.createElement(knob ? 'div' : 'input');
+  const drawing = knob ? drawKnob() : null;
+  const within = n => Math.min(max, Math.max(min, Math.round(n)));
+  const show = () => {
+    const now = numberIn(field), at = within(now ?? min);
+    dial.classList.toggle('unknown', now === null);
+    if (!knob) { dial.value = at; return; }
+    // It fills from zero, which is in the middle for -50 to 50.
+    drawing.turn((at - min) / (max - min), (within(0) - min) / (max - min));
+    dial.setAttribute('aria-valuenow', at);
+    if (now === null) dial.setAttribute('aria-valuetext', 'not set'); else dial.removeAttribute('aria-valuetext');
+  };
+  const put = text => {
+    if (field.value === text) return;
+    field.value = text;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  box.className = 'dial';
+  dial.setAttribute('aria-label', field.getAttribute('aria-label') ?? field.labels[0]?.textContent ?? '');
+  field.before(box);
+  box.append(dial, field);
+  if (knob) {
+    dial.className = 'knob';
+    dial.tabIndex = 0;
+    dial.title = 'Drag up or down, with Shift for small steps. Double-click for what it was.';
+    dial.append(drawing.svg);
+    for (const [name, text] of [['role', 'slider'], ['aria-orientation', 'vertical'], ['aria-valuemin', min], ['aria-valuemax', max]]) dial.setAttribute(name, text);
+    let from = null, at = 0;
+    dial.addEventListener('pointerdown', e => {
+      if (e.button) return;
+      from = e.clientY;
+      at = within(numberIn(field) ?? min);
+      dial.setPointerCapture(e.pointerId);
+    });
+    dial.addEventListener('pointermove', e => {
+      if (from === null || e.clientY === from) return;
+      // The whole way takes 160 pixels, or ten times that for small steps.
+      at = Math.min(max, Math.max(min, at + (from - e.clientY) * (max - min) / (e.shiftKey ? 1600 : 160)));
+      from = e.clientY;
+      put(String(within(at)));
+    });
+    for (const end of ['pointerup', 'pointercancel']) dial.addEventListener(end, () => { from = null; });
+    dial.addEventListener('dblclick', () => put(field.defaultValue));
+    dial.addEventListener('keydown', e => {
+      const now = within(numberIn(field) ?? min), leap = Math.max(1, Math.round((max - min) / 10));
+      const to = { ArrowUp: now + 1, ArrowRight: now + 1, ArrowDown: now - 1, ArrowLeft: now - 1, PageUp: now + leap, PageDown: now - leap, Home: min, End: max }[e.key];
+      if (to === undefined || e.altKey || e.ctrlKey || e.metaKey) return;
+      e.preventDefault();
+      put(String(within(to)));
+    });
+  } else {
+    dial.type = 'range';
+    dial.min = min;
+    dial.max = max;
+    dial.addEventListener('input', () => put(dial.value));
+  }
+  field.addEventListener('input', show);
+  addEventListener('pageshow', show);
+  show();
+};
+// The items in the lines of a list; one in quotes can have lines of its own.
+const itemsIn = text => text.trim() === '[]' ? [] : (text.match(/"(?:\\\\[^]|[^"\\\\])*"|[^\\s"][^\\n]*/g) ?? []).map(i => i.trim());
+const said = item => item.startsWith('"') ? item.slice(1, -1).replace(/\\\\([^])/g, '$$1') : item;
+// Shows the boxes after a list instead of its lines. What isn't one of the choices gets a box as well, so
+// that it is seen and can be taken away. What was there keeps its order, and what is new comes last.
+const addTicks = area => {
+  const list = area.nextElementSibling;
+  if (!list?.matches('.ticks') || /^\\[(?!\\]$$)/.test(area.value.trim())) return;
+  const boxes = () => [...list.querySelectorAll('input')];
+  const base = itemsIn(area.defaultValue);
+  const before = [...base, ...itemsIn(area.value).filter(i => !base.some(b => said(b) === said(i)))];
+  const show = () => {
+    const now = itemsIn(area.value).map(said);
+    boxes().forEach(b => { b.checked = now.includes(said(b.value)); });
+  };
+  for (const item of before) {
+    if (boxes().some(b => said(b.value) === said(item))) continue;
+    const label = document.createElement('label'), box = document.createElement('input'), text = document.createElement('span'), note = document.createElement('small');
+    box.type = 'checkbox';
+    box.value = item;
+    text.textContent = said(item);
+    note.textContent = item.includes('$$(') ? 'refers to others' : 'not one of the choices';
+    label.append(box, text, note);
+    list.append(label);
+  }
+  list.addEventListener('change', () => {
+    const on = boxes().filter(b => b.checked).map(b => b.value), has = (all, i) => all.some(a => said(a) === said(i));
+    const now = [...before.filter(i => has(on, i)), ...on.filter(i => !has(before, i))];
+    area.value = now.length ? now.join('\\n') : area.defaultValue.trim() ? '[]' : '';
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  addEventListener('pageshow', show);
+  area.hidden = true;
+  list.hidden = false;
+  show();
+};
+// Takes over the choices of a list from a newer page.
+const renewTicks = (area, had, next) => {
+  const values = list => [...list.querySelectorAll('input')].map(b => b.value).join('\\n');
+  if (had && next && had.dataset.of === values(next)) return;
+  had?.remove();
+  area.hidden = false;
+  if (!next) return;
+  next.dataset.of = values(next);
+  area.after(next);
+  addTicks(area);
+};
+for (const list of document.querySelectorAll('.ticks')) {
+  list.dataset.of = [...list.querySelectorAll('input')].map(b => b.value).join('\\n');
+  addTicks(list.previousElementSibling);
+}
+document.querySelectorAll('input[data-look]').forEach(addDial);
+"""
