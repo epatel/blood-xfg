@@ -136,6 +136,7 @@ pub fn show_model(t: Tree, lib: Vec<Template>) -> str fails { Error } {
     out.push("\nTo change it:\n")
     table([
         ("xfg uses PATH", "first, to see which lines of the files a value ends up in"),
+        ("xfg from FILE:LINE", "the other way: what made a line of a generated file"),
         ("xfg try COMMAND", "what a command here would do to the files, without saving: xfg try set PATH VALUE"),
         ("xfg set PATH VALUE", "a value, or with PATH#note why something is as it is"),
         ("xfg do FILE", "several such commands as one change; try do FILE first"),

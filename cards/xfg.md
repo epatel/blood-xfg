@@ -17,6 +17,7 @@ setup files. One value can end up in many files, so change the description, not 
 1. `xfg show`: what this model is for, what is in it, and which files it makes. Don't begin with `tree` or `export`.
 2. `xfg show PATH`: one node, what its values can be, and how to make another like it.
 3. `xfg uses PATH`: the lines of the files that it ends up in. Look before you change something.
+   `xfg from FILE:LINE` goes the other way: what made that line of a generated file, and how to change it.
 4. Put `try` before a command that changes something, `xfg try set PATH VALUE`, to see how the files would differ. It
    saves nothing. Then change it with `set`, `isa`, `rename`, `rm` or `template put`. Each is one change, and `xfg undo` takes back the last.
 5. `xfg check` lists the values that break their rules. `xfg gen DIR` makes the files. It replaces all of DIR,
@@ -61,6 +62,7 @@ it, and otherwise a kind of what the closest is a kind of: `xfg isa kinds.NEW BA
 | `xfg card` | Print what an agent, or anyone new, needs to know of xfg; it needs no database |
 | `xfg show [path]` | Tell what the model is and makes; with PATH, what is known of one node |
 | `xfg uses <path>` | Tell which lines of the files PATH ends up in |
+| `xfg from <line>` | Tell what made a line of a generated file, such as lib/app.dart:56 |
 | `xfg get <path>` | Print an expanded value |
 | `xfg explain <path>` | Say where a value comes from |
 | `xfg tree [path]` | Show the stored nodes |

@@ -33,6 +33,7 @@ says how to go on, and none needs to know the paths beforehand:
 | `xfg` or `xfg show` | what the model is for, what is in it, which kinds there are, and which files it makes |
 | `xfg show PATH` | what is known of one node: its note, its values, where they are from and what they can be, and how to make another |
 | `xfg uses PATH` | the lines of the files that it ends up in, and the lines of the templates that wrote them |
+| `xfg from FILE:LINE` | the other way: which values and which line of a template made a line of a generated file, also after a formatter has been at it |
 | `xfg try COMMAND` | what a change would do to the files and to what breaks a rule, such as `xfg try set site.sthlm.host sthlm2`; nothing is saved |
 
 An agent can know this from the start. `xfg card` prints a page with the idea, a way to work, all commands, and how

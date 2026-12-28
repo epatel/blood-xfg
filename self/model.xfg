@@ -58,6 +58,7 @@ enums {
         args { path { isa = "kinds.optional" } }
       }
       Uses { help = "Tell which lines of the files PATH ends up in" args { path { isa = "kinds.arg" } } }
+      From { help = "Tell what made a line of a generated file, such as lib/app.dart:56" args { line { isa = "kinds.arg" } } }
       Get { help = "Print an expanded value" args { path { isa = "kinds.arg" } } }
       Explain { help = "Say where a value comes from" args { path { isa = "kinds.arg" } } }
       Tree { help = "Show the stored nodes" args { path { isa = "kinds.optional" } } }

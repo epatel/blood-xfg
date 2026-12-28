@@ -70,6 +70,11 @@ pub enum Xfg {
         @cli.Command(positional: true)
         path: str
     }
+    @cli.Command(help: "Tell what made a line of a generated file, such as lib/app.dart:56")
+    From {
+        @cli.Command(positional: true)
+        line: str
+    }
     @cli.Command(help: "Print an expanded value")
     Get {
         @cli.Command(positional: true)
@@ -161,6 +166,7 @@ fn card_commands() -> Vec<(str, str, str, str)> {
         ("", "Card", "", "Print what an agent, or anyone new, needs to know of xfg; it needs no database"),
         ("", "Show", " [path]", "Tell what the model is and makes; with PATH, what is known of one node"),
         ("", "Uses", " <path>", "Tell which lines of the files PATH ends up in"),
+        ("", "From", " <line>", "Tell what made a line of a generated file, such as lib/app.dart:56"),
         ("", "Get", " <path>", "Print an expanded value"),
         ("", "Explain", " <path>", "Say where a value comes from"),
         ("", "Tree", " [path]", "Show the stored nodes"),

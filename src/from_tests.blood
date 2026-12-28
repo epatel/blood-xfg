@@ -1,0 +1,48 @@
+namespace xfg
+
+fn from_line(place: str, there: Option<str>) -> str needs { sql.Db } fails { sql.Error, Error } {
+    show_from(load()?, templates()?, parse_spot(place)?, there)?
+}
+
+fn placed(there: str, made: str, at: u64) -> str {
+    let m = match_line(body_lines(there), body_lines(made), at - 1)
+    "${m.from + 1}-${m.to}${if m.sure { "" } else { "?" }}"
+}
+
+test "a line is found again after a formatter" {
+    let made = "f(\n  a,\n  b,\n);\n\nx = 1;\n)\n"
+    assert placed(made, made, 3) == "3-3" && placed("f(a, b);\n\nx = 1;\n)\n", made, 1) == "1-4"
+    assert placed("f(a, b);\n\nx = 1;\n)\n", made, 2) == "5-5" && placed("f(a, b);\n\nx = 1;\n)\n", made, 4) == "7-7"
+    // One line can become several.
+    assert placed("x =\n    1;\ny\n", "x = 1;\ny\n", 2) == "1-1" && placed("x =\n    1;\ny\n", "x = 1;\ny\n", 3) == "2-2"
+}
+
+test "a line that was changed by hand is told with what is made in its place" {
+    let made = "a\nb\nc\nd\n"
+    assert placed("a\nB\nc\nd\n", made, 2) == "2-2?" && placed("a\nB\nc\nd\n", made, 4) == "4-4"
+    assert placed("a\nnew\nb\nc\nd\n", made, 2) == "2-1?" && placed("a\nnew\nb\nc\nd\n", made, 3) == "2-2"
+    assert placed("a\nb\nc\nd\nmore\n", made, 5) == "5-4?"
+}
+
+test "what made a line is told, and what to do next" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["k { url { value = \"http://$$(host)/\" } host { value = \"h\" } } sites { a { isa = \"k\" } b { isa = \"k\" host { value = \"x\" } } }"])?
+        put_template(Template { name: "t", body: "%file:lib/s.txt%\nSites\n%block:sites%\n$$(this#name) at $$(url)\n%endblock%\n%endfile%\n%file:lib/deep/s.txt%\n%endfile%\n", entry: true })?
+        let a = from_line("lib/s.txt:2", .None)?
+        assert a.starts_with("lib/s.txt:2\n  a at http://h/\n\nMade of:\n") && a.contains("  h        sites.a.host = h  (from k.host; by way of sites.a.url)\n")
+        assert a.contains("\n  t:4  $$(this#name) at $$(url)\n") && a.contains("\n  t:3  Once for each node in sites\n")
+        assert a.contains("  xfg try rename sites.a NAME ") && a.contains("  xfg try set sites.a.url VALUE ") && a.contains("  xfg template show t ")
+        assert from_line("/home/x/lib/s.txt:1", .None)?.contains("It is the template's own text")
+        let changed = from_line("lib/s.txt:2", .Some("Sites\nmine\nb at http://x/\n"))?
+        assert changed.contains("This is not what xfg makes now") && changed.contains("  2: a at http://h/\n") && changed.contains("sites.a.url")
+        assert from_line("lib/s.txt:4", .Some("Sites\na at http://h/\nb at http://x/\nmine\n"))?.contains("There is nothing in its place; the line before it is line 3")
+        for (place, want) in [("s.txt:1", "'s.txt' can be lib/s.txt or lib/deep/s.txt"), ("t.txt:1", "xfg makes no file 't.txt'; it makes lib/s.txt, "), ("lib/s.txt:9", "has 3 lines"), ("lib/s.txt", "say which line"), ("lib/s.txt:0", "say which line")] {
+            let what = try { from_line(place, .None)? } catch {
+                Error { kind, what, at } => "$kind ${what} $at"
+                e => "$e"
+            }
+            assert what.contains(want)
+        }
+    }
+}

@@ -298,26 +298,6 @@ fn part_after(f: xfg.OutFile, form: Vec<(str, str)>, was: u64) -> Option<u64> {
     .None
 }
 
-/// A tag in words.
-fn tag_words(a: xfg.Around) -> str {
-    let eq = a.says.find("=") ?? a.says.len()
-    let right = if eq < a.says.len() { a.says[eq + 1..a.says.len()].clone() } else { "" }
-    let equal = if right.is_empty() { "empty" } else { right }
-    let not = a.other != (a.word == "ifndef" || a.word == "ifnreal" || a.word == "ifneq" || a.word == "ifnlast")
-    match a.word {
-        "block" => "Once for each node in ${a.says}"
-        "each" => "Once for each item of ${a.says}"
-        "local" => "With ${a.says} as this"
-        "include" => "Included with ${a.says}"
-        "file" => "In the file ${a.says}"
-        "file+" => "Added to the file ${a.says}"
-        "ifdef" | "ifndef" => if not { "Only if there is no ${a.says}" } else { "Only if there is ${a.says}" }
-        "ifreal" | "ifnreal" => if not { "Only if ${a.says} is not set right there" } else { "Only if ${a.says} is set right there" }
-        "ifeq" | "ifneq" => if not { "Only if ${a.says[0..eq]} is not $equal" } else { "Only if ${a.says[0..eq]} is $equal" }
-        _ => if not { "Not for the last one" } else { "Only for the last one" }
-    }
-}
-
 /// Which line a form was opened from, to find it again.
 fn near_of(m: xfg.Span) -> Vec<(str, str)> {
     [("near_name", m.template.clone()), ("near_line", "${m.line}"), ("scope", m.scope.clone())]
@@ -459,7 +439,7 @@ fn around_it(mut b: html.Buffer, t: xfg.Tree, m: xfg.Span, lib: Vec<xfg.Template
             attrs.push(("open", ""))
         }
         b.open("details", attrs)
-        b.element("summary", [], tag_words(a))
+        b.element("summary", [], xfg.tag_words(a))
         let names: Vec<str> = if a.word == "block" && !a.says.is_empty() && !a.unread { xfg.child_names(t, xfg.split_path(a.says)?) } else { [] }
         if stopped {
             stop_note(mut b, t, a, m, at)?

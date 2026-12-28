@@ -1,0 +1,276 @@
+namespace xfg
+
+// The way back, for `xfg from`: from a line of a generated file to the values and templates that made it.
+
+/// A line of a file, as `NAME:LINE`.
+pub struct Spot {
+    pub file: str
+    /// Counts from 1.
+    pub line: u64
+}
+
+pub fn parse_spot(text: str) -> Spot fails { Error } {
+    let parts = text.split(":")
+    let last = parts.pop() ?? ""
+    let line: Option<u64> = try std.num.parse_u64(last)
+    if parts.is_empty() || line.is_none() || line == .Some(0) {
+        fail error(.Refused, "say which line, as in app.txt:12")
+    }
+    Spot { file: std.text.join(parts, ":"), line: line ?? 1 }
+}
+
+/// Which of the files is meant: the path may go on before it, as in `lib/app.dart`, or be only its end.
+fn meant_file(files: Vec<OutFile>, name: str) -> u64 fails { Error } {
+    let best: Option<u64> = .None
+    for i in 0..files.len() {
+        let path = files[i].path
+        if name == path {
+            return i
+        }
+        if name.ends_with("/$path") {
+            let had = if best is .Some(b) { files[b].path.len() } else { 0 }
+            if path.len() > had {
+                best = .Some(i)
+            }
+        }
+    }
+    if best is .Some(b) {
+        return b
+    }
+    let ends = [i for i in 0..files.len() if files[i].path.ends_with("/$name")]
+    if ends.len() == 1 {
+        return ends[0]
+    }
+    if ends.len() > 1 {
+        fail error(.Refused, "'$name' can be ${std.text.join([files[i].path.clone() for i in ends], " or ")}")
+    }
+    let some = [files[i].path.clone() for i in 0..std.num.min(files.len(), SHOW_MAX)]
+    fail error(.NotFound, "xfg makes no file '$name'; it makes ${if some.is_empty() { "none" } else { std.text.join(some, ", ") }}")
+}
+
+/// A text without its blanks.
+fn squeezed(text: str) -> str {
+    text.replace(" ", "").replace("\t", "").replace("\r", "")
+}
+
+/// Without commas too: a formatter adds one last in a list, or takes it away, when it splits and joins lines.
+fn bare(lines: Vec<str>, from: u64, to: u64) -> str {
+    std.text.join([squeezed(lines[k]).replace(",", "") for k in from..to], "")
+}
+
+/// Lines `from..to` of what xfg makes, counted from 0, that are line `at` of a file that was formatted or
+/// changed since. `sure` is false when they are only those around it.
+@derive(Copy)
+struct Match {
+    from: u64
+    to: u64
+    sure: bool
+}
+
+/// The lines, from `first` on, that have `len` bytes from `p` on of what [[xfg.bare]] makes of them.
+fn cover(made: Vec<str>, first: u64, p: u64, len: u64) -> Match {
+    let from: Option<u64> = .None
+    let k = first
+    let end: u64 = 0
+    while k < made.len() {
+        end += (bare(made, k, k + 1)).len()
+        if from.is_none() && end > p {
+            from = .Some(k)
+        }
+        if end >= p + len {
+            break
+        }
+        k += 1
+    }
+    Match { from: from ?? k, to: k + 1, sure: true }
+}
+
+fn match_line(there: Vec<str>, made: Vec<str>, at: u64) -> Match {
+    let want = bare(there, at, at + 1)
+    // When it was only formatted, it says the same in the same order.
+    if !want.is_empty() && bare(there, 0, there.len()) == bare(made, 0, made.len()) {
+        return cover(made, 0, (bare(there, 0, at)).len(), want.len())
+    }
+    let old = std.text.join([squeezed(l) for l in there], "\n")
+    let new = std.text.join([squeezed(l) for l in made], "\n")
+    let i: u64 = 0
+    let j: u64 = 0
+    // Where the lines that differ, and this one is among, begin.
+    let began: (u64, u64) = (0, 0)
+    let within = false
+    for l in compare("$old\n", "$new\n") {
+        if l.mark == " " {
+            if within {
+                break
+            }
+            if i == at {
+                return Match { from: j, to: j + 1, sure: true }
+            }
+            i += 1
+            j += 1
+            began = (i, j)
+        } else if l.mark == "-" {
+            within = within || i == at
+            i += 1
+        } else {
+            j += 1
+        }
+    }
+    let all = bare(made, began.1, j)
+    if !want.is_empty() && bare(there, began.0, i) == all {
+        return cover(made, began.1, (bare(there, began.0, at)).len(), want.len())
+    }
+    // Only if it can't be another line that says the same.
+    let hit: Option<u64> = if want.is_empty() { .None } else { try all.find(want) }
+    if hit is .Some(p) {
+        let again: Option<u64> = try all.find_from(want, p + 1)
+        if again.is_none() {
+            return cover(made, began.1, p, want.len())
+        }
+    }
+    Match { from: began.1, to: j, sure: false }
+}
+
+/// A tag in words.
+pub fn tag_words(a: Around) -> str {
+    let eq = a.says.find("=") ?? a.says.len()
+    let right = if eq < a.says.len() { a.says[eq + 1..a.says.len()].clone() } else { "" }
+    let equal = if right.is_empty() { "empty" } else { right }
+    let not = a.other != (a.word == "ifndef" || a.word == "ifnreal" || a.word == "ifneq" || a.word == "ifnlast")
+    match a.word {
+        "block" => "Once for each node in ${a.says}"
+        "each" => "Once for each item of ${a.says}"
+        "local" => "With ${a.says} as this"
+        "include" => "Included with ${a.says}"
+        "file" => "In the file ${a.says}"
+        "file+" => "Added to the file ${a.says}"
+        "ifdef" | "ifndef" => if not { "Only if there is no ${a.says}" } else { "Only if there is ${a.says}" }
+        "ifreal" | "ifnreal" => if not { "Only if ${a.says} is not set right there" } else { "Only if ${a.says} is set right there" }
+        "ifeq" | "ifneq" => if not { "Only if ${a.says[0..eq]} is not $equal" } else { "Only if ${a.says[0..eq]} is $equal" }
+        _ => if not { "Not for the last one" } else { "Only for the last one" }
+    }
+}
+
+/// What a value is and where it is from, on one line.
+fn told_origin(t: Tree, by: Vec<Origin>) -> str fails { Error } {
+    let first = by[0]
+    let r = parse_ref(first.place)
+    let out = first.place.clone()
+    if lookup(t, split_path(r.path)?, r.attr) is .Some(f) {
+        out.push(" = ${on_a_line(shown(Value { text: f.value.clone(), kind: f.kind }))}")
+    }
+    let more: Vec<str> = []
+    if !first.stored.is_empty() && first.stored != r.path {
+        more.push("from ${first.stored}")
+    }
+    if by.len() > 1 {
+        more.push("by way of ${std.text.join([by[i].place.clone() for i in 1..by.len()], ", ")}")
+    }
+    if more.is_empty() { out } else { "$out  (${std.text.join(more, "; ")})" }
+}
+
+fn add_once(mut list: Vec<(str, str)>, a: str, b: str) -> () {
+    for x in list {
+        if x.0 == a && x.1 == b {
+            return
+        }
+    }
+    list.push((a.clone(), b.clone()))
+}
+
+/// What made a line of a generated file. `there` is the text of the file that was asked about, if there is one:
+/// it may have been formatted since.
+pub fn show_from(t: Tree, lib: Vec<Template>, spot: Spot, there: Option<str>) -> str fails { Error } {
+    let files = generate_traced(t, lib)?
+    let f = files[meant_file(files, spot.file)?]
+    let made = body_lines(f.text)
+    let now = if there is .Some(text) { body_lines(text) } else { made.clone() }
+    if spot.line > now.len() {
+        fail error(.NotFound, "line ${spot.line}; '${spot.file}' has ${number_of(now.len(), "line", "lines")}")
+    }
+    let at = spot.line - 1
+    let m = if there is .Some(text) { if text == f.text { Match { from: at, to: at + 1, sure: true } } else { match_line(now, made, at) } } else { Match { from: at, to: at + 1, sure: true } }
+    let out = "${f.path}:${spot.line}\n  ${on_a_line(now[at])}\n"
+    if !m.sure {
+        out.push("\nThis is not what xfg makes now, so the file was changed by hand or is older than the model.\n")
+        if m.from == m.to {
+            out.push("There is nothing in its place${if m.from > 0 { "; the line before it is line ${m.from} of what xfg makes" } else { "" }}.\n")
+            return out
+        }
+        out.push("In its place xfg makes:\n")
+        for k in m.from..std.num.min(m.to, m.from + SHOW_MAX) {
+            out.push("  ${k + 1}: ${on_a_line(made[k])}\n")
+        }
+        if m.to > m.from + SHOW_MAX {
+            out.push("  and ${number_of(m.to - m.from - SHOW_MAX, "more line", "more lines")}\n")
+            return out
+        }
+    } else if m.from != at || m.to != at + 1 {
+        out.push("  ${if m.to == m.from + 1 { "line ${m.to}" } else { "lines ${m.from + 1} to ${m.to}" }} of what xfg makes, before it was formatted\n")
+    }
+    let from: u64 = 0
+    for k in 0..m.from {
+        from += made[k].len() + 1
+    }
+    let to = from
+    for k in m.from..m.to {
+        to += made[k].len() + 1
+    }
+    let values: Vec<(str, str)> = []
+    let places: Vec<str> = []
+    let wrote: Vec<(str, str)> = []
+    let why: Vec<(str, str)> = []
+    for x in f.marks {
+        if x.from < from || x.from >= to {
+            continue
+        }
+        if !x.by.is_empty() {
+            add_once(mut values, on_a_line(f.text[x.from..x.to].clone(), 40), told_origin(t, x.by)?)
+            if !places.contains(x.by[0].place) {
+                places.push(x.by[0].place.clone())
+            }
+        }
+        for y in lib {
+            if y.name == x.template {
+                add_once(mut wrote, "${x.template}:${x.line}", on_a_line((body_lines(y.body))[x.line - 1]))
+            }
+        }
+        for a in x.around {
+            if a.word != "file" && a.word != "file+" {
+                add_once(mut why, "${a.template}:${a.line}", tag_words(a))
+            }
+        }
+    }
+    if values.is_empty() {
+        out.push("\nIt is the template's own text, and has no value from the model in it.\n")
+    } else {
+        out.push("\nMade of:\n")
+        table(values, mut out)
+    }
+    out.push("\nWritten by this line of a template:\n")
+    table(wrote, mut out)
+    if !why.is_empty() {
+        out.push("\nIt is there because of:\n")
+        table(why, mut out)
+    }
+    let next: Vec<(str, str)> = []
+    for i in 0..std.num.min(places.len(), 3) {
+        let r = parse_ref(places[i])
+        if r.attr == "name" {
+            next.push(("xfg try rename ${r.path} NAME", "what another name would do"))
+        } else if !is_builtin(r.attr) {
+            let quoted = if places[i].contains("#") { "'${places[i]}'" } else { places[i].clone() }
+            next.push(("xfg try set $quoted VALUE", "what another value would do; without try it is saved"))
+        }
+        if !is_builtin(r.attr) || r.attr == "name" {
+            next.push(("xfg show ${r.path}", "what is known of it"))
+        }
+    }
+    for i in 0..std.num.min(wrote.len(), 2) {
+        let name = wrote[i].0.split(":")[0].clone()
+        add_once(mut next, "xfg template show $name", "the template, to change what isn't from the model")
+    }
+    out.push("\nGo on with:\n")
+    table(next, mut out)
+    out
+}

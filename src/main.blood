@@ -97,6 +97,12 @@ fn run_command(c: Xfg) -> () needs { Home, sql.Db, std.sys.Clock, std.sys.Env, s
         .Card => std.sys.Stdio.write_out(card())?
         .Show { path } => std.sys.Stdio.write_out(if path is .Some(p) { show_node(load_with_files()?, p)? } else { show_model(load_with_files()?, templates()?)? })?
         .Uses { path } => std.sys.Stdio.write_out(show_uses(load_with_files()?, templates()?, path)?)?
+        .From { line } => {
+            let spot = parse_spot(line)?
+            // Without such a file it is about what xfg makes.
+            let there: Option<str> = try std.sys.Fs.read_text(spot.file)
+            std.sys.Stdio.write_out(show_from(load_with_files()?, templates()?, spot, there)?)?
+        }
         .Get { path } => std.sys.Stdio.write_out("${found_value(path)?}\n")?
         .Explain { path } => {
             let t = load_with_files()?
