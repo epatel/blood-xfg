@@ -110,7 +110,8 @@ Each node in the list has a page with a form for its values, where the `form-` r
 what there is to choose from. `form-kind = "kinds.source"` gives a choice of the nodes of that kind. Lists within
 each one go in `inside`. A list can also be boxes to tick: `pick` offers the nodes in a place, such as a list of
 tags, and `pick_level` those of another list. Values and boxes on a page are saved
-together, as one change, and the page asks before it is left with something unsaved. `web/src/ui.blood` starts with all that can be said, and `examples/astros` uses most of it.
+together, as one change, and the page asks before it is left with something unsaved. Choices that depend on
+another value follow it while the page is filled in. `web/src/ui.blood` starts with all that can be said, and `examples/astros` uses most of it.
 
 "Change this node" on a node's page renames it, sets its kind, moves it among the nodes beside it, or
 deletes it with all that is in it. Renaming and deleting always show first what follows and which files change.

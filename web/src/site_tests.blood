@@ -486,3 +486,42 @@ test "nodes and values are ticked in a list" {
         assert ann.contains("> bob</label>") && !ann.contains("cid") && !ann.contains("> ann</label>")
     }
 }
+
+test "choices follow what is filled in, before it is saved" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+        xfg.create()?
+        xfg.read_texts(["""
+kinds { visit {
+  town { form-choices = "$(towns#subitems)" form-required = "yes" }
+  who { form-choices = "$(towns.$(^.town)#subitems)" form-required = "yes" }
+} }
+towns { x { ann { } bob { } } y { cid { } } }
+visits { a { isa = "kinds.visit" } }
+ui { visits { of { value = "visits" } } }
+"""])?
+        let at = "/ui?view=ui.visits&item=visits.a"
+        assert get(at).contains("Fill them in first.")
+        let form: Vec<(str, str)> = [("view", "ui.visits"), ("place", "visits.a"), ("at", at.clone()), ("was.town", ""), ("from.town", ""), ("value.town", "y"), ("was.who", ""), ("from.who", "")]
+        let page = send("/ui/form", form)
+        assert page.contains("<option value=\"cid\">") && !page.contains("<option value=\"ann\">")
+        // Nothing is stored, not even in the history.
+        assert xfg.lookup(xfg.load()?, xfg.split_path("visits.a.town")?, "value").is_none()
+        assert xfg.next_undo()?.is_none() || !(xfg.show_log("")?.contains("suppose"))
+        // What no longer fits is kept, and said to be wrong.
+        form.push(("value.who", "ann"))
+        let odd = send("/ui/form", form)
+        assert odd.contains("<option value=\"ann\" selected") && odd.contains("class=\"wrong\"")
+        assert send("/ui/save", form).starts_with("409 ")
+        // Neither are the inner workings, when that can't be told.
+        let lost = send("/ui/form", [("view", "ui.visits"), ("place", "visits.a"), ("was.town", ""), ("from.town", ""), ("value.town", "z"), ("was.who", ""), ("from.who", ""), ("value.who", "ann")])
+        assert lost.contains("Choose those first.") && !lost.contains("form-choices") && lost.contains("<option value=\"ann\" selected")
+        let _ = form.pop()?
+        form.push(("value.who", "cid"))
+        assert send("/ui/save", form) == "303 $at"
+        assert value("visits.a.town")? == "y" && value("visits.a.who")? == "cid"
+        // The same form again is about values that have changed since.
+        form.pop()?
+        form.push(("value.who", "bob"))
+        assert send("/ui/form", form).starts_with("409 ")
+    }
+}

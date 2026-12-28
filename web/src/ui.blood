@@ -795,7 +795,7 @@ fn sheet_row(mut b: html.Buffer, r: Row) -> () {
     hidden(mut b, "from.${r.label}", r.from)
     sheet_field(mut b, r, id)
     if !r.complaint.is_empty() {
-        b.element("div", [("class", "wrong")], if r.raw.is_empty() { "To fill in" } else { r.complaint })
+        b.element("div", [("class", "wrong")], if r.raw.is_empty() { "To fill in" } else if r.rule.waits { "What it can be follows from the others. Choose those first." } else { r.complaint })
     }
     if !r.broken && r.result != r.raw && !is_usual(r) {
         b.element("output", [("class", "result")], r.result)
@@ -810,10 +810,10 @@ fn sheet_row(mut b: html.Buffer, r: Row) -> () {
 fn sheet_field(mut b: html.Buffer, r: Row, id: str) -> () {
     let name = "value.${r.label}"
     if r.rule.waits && r.raw.is_empty() {
-        b.element("div", [("class", "fixed")], "What there is to choose from follows from the others. Save them first.")
+        b.element("div", [("class", "fixed")], "What there is to choose from follows from the others. Fill them in first.")
         return
     }
-    if !r.rule.choices.is_empty() || !r.rule.of.is_empty() {
+    if !r.rule.choices.is_empty() || !r.rule.of.is_empty() || r.rule.waits {
         if r.rule.choices.is_empty() && r.raw.is_empty() {
             b.element("div", [("class", "fixed")], "There is nothing to choose from yet.")
             return
@@ -867,8 +867,23 @@ fn edits_in(t: xfg.Tree, form: Vec<(str, str)>) -> Vec<Edit> fails { xfg.Error }
     out
 }
 
-/// Saves the values and boxes that were changed on a page, as one change. Emptying one that is set here gives it
-/// back its usual value. What is still to be filled in may stay empty.
+/// Stores the values and boxes that were changed on a page, whatever the rules say of them.
+fn put_item(t: xfg.Tree, form: Vec<(str, str)>, edits: Vec<Edit>, ticks: Vec<Ticks>) -> () needs { sql.Db } fails { sql.Error, xfg.Error } {
+    for e in edits {
+        let r = xfg.parse_ref(e.row.place)
+        check_seen(t, [("was", text_in(form, "was.${e.row.label}")), ("from", text_in(form, "from.${e.row.label}"))], r)?
+        if e.value.is_empty() && e.row.own {
+            xfg.reset(r)?
+        } else {
+            xfg.set(r, with_ends(e.value, e.row.raw))?
+        }
+    }
+    for x in ticks {
+        save_ticks(x)?
+    }
+}
+
+/// Saves the values and boxes that were changed on a page, as one change.
 fn save_item(t: xfg.Tree, form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error } {
     let edits = edits_in(t, form)?
     let ticks = ticks_in(t, form)?
@@ -883,18 +898,7 @@ fn save_item(t: xfg.Tree, form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.C
     }
     let item = if ticks.is_empty() || !edits.is_empty() || ticks.len() > 1 { text_in(form, "place") } else { ticks[0].place.clone() }
     xfg.open_change("web: set $item ${std.text.join(told, ", ")}")?
-    for e in edits {
-        let r = xfg.parse_ref(e.row.place)
-        check_seen(t, [("was", text_in(form, "was.${e.row.label}")), ("from", text_in(form, "from.${e.row.label}"))], r)?
-        if e.value.is_empty() && e.row.own {
-            xfg.reset(r)?
-        } else {
-            xfg.set(r, with_ends(e.value, e.row.raw))?
-        }
-    }
-    for x in ticks {
-        save_ticks(x)?
-    }
+    put_item(t, form, edits, ticks)?
     let after = xfg.load()?
     for e in edits {
         let r = xfg.parse_ref(e.row.place)
@@ -906,6 +910,35 @@ fn save_item(t: xfg.Tree, form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.C
         }
     }
     let _ = xfg.close_change()?
+}
+
+/// Carries the model out of the transaction that is rolled back by failing with it.
+struct Supposed {
+    tree: xfg.Tree
+}
+
+/// Always fails, with the model as it is once the form is stored.
+fn suppose(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error, Supposed } {
+    let t = xfg.load()?
+    xfg.open_change("web: suppose")?
+    put_item(t, form, edits_in(t, form)?, ticks_in(t, form)?)?
+    fail Supposed { tree: xfg.load()? }
+}
+
+/// The page as it is once its form is stored, for what there is to choose from then. Stores nothing.
+fn supposed_page(form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error } {
+    let t = xfg.load()?
+    try {
+        sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { suppose(form)? } }?
+    } catch {
+        Supposed { tree } => {
+            t = tree.clone()
+        }
+        e => fail e
+    }
+    let view = text_in(form, "view")
+    let item = text_in(form, "place")
+    http.Response.html(200, item_page(t, frame("", "", ui_link(view, item))?, view, item)?)
 }
 
 fn told_edits(t: xfg.Tree, form: Vec<(str, str)>) -> Vec<Line> fails { xfg.Error } {

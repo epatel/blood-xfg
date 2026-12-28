@@ -2,8 +2,8 @@ namespace xfg.web
 
 /// Refreshes what a template's change does while it is being written, and remembers which folders are
 /// open. It also gives a file colours, if highlight.js knows what its name ends with. A page with
-/// values that aren't saved asks before it is left. The pages work
-/// without it, the first with the Preview button.
+/// values that aren't saved asks before it is left, and what there is to choose from follows what is
+/// filled in. The pages work without it: the first with the Preview button, the last by saving.
 const LIVE: str = """
 const form = document.querySelector('form.template');
 let timer, latest = 0;
@@ -34,12 +34,45 @@ if (code && window.hljs) {
 }
 const sheet = document.querySelector('form.sheet');
 let sent = false;
+const stored = new Map([...sheet?.querySelectorAll('select') ?? []].map(e => [e.name, ([...e.options].find(o => o.defaultSelected) ?? e.options[0])?.value]));
 const changed = e => e.type === 'checkbox' ? e.checked !== e.defaultChecked
-  : e.options ? e.selectedIndex !== Math.max(0, [...e.options].findIndex(o => o.defaultSelected))
+  : e.options ? e.value !== (stored.get(e.name) ?? '')
   : 'defaultValue' in e && e.type !== 'hidden' && e.value !== e.defaultValue;
 sheet?.addEventListener('submit', () => { sent = true; });
 addEventListener('pageshow', () => { sent = false; });
 addEventListener('beforeunload', e => { if (sheet && !sent && [...sheet.elements].some(changed)) e.preventDefault(); });
+const field = row => row.querySelector('[name^="value."], .fixed');
+const follow = (row, next) => {
+  const mine = field(row), other = field(next);
+  if (mine.className === 'fixed' || other.className === 'fixed') mine.replaceWith(other);
+  else if (mine.options && other.options) {
+    const kept = mine.selectedOptions[0];
+    mine.replaceChildren(...other.options);
+    if (kept && ![...mine.options].some(o => o.value === kept.value)) mine.prepend(kept);
+    if (kept) mine.value = kept.value;
+  } else if ('placeholder' in other) mine.placeholder = other.placeholder;
+  row.querySelectorAll('.wrong, .result').forEach(e => e.remove());
+  field(row).after(...next.querySelectorAll('.wrong, .result'));
+  row.className = next.className;
+  if (row.matches('.lacks')) row.closest('details')?.setAttribute('open', '');
+};
+let asking, asked = 0;
+const suppose = async () => {
+  const mine = ++asked;
+  try {
+    const reply = await fetch('/ui/form', { method: 'POST', body: new URLSearchParams(new FormData(sheet)) });
+    const page = new DOMParser().parseFromString(await reply.text(), 'text/html');
+    if (!reply.ok || mine !== asked) return;
+    for (const next of page.querySelectorAll('form.sheet .row')) {
+      const id = next.querySelector('label').htmlFor;
+      const row = [...sheet.querySelectorAll('.row')].find(r => r.querySelector('label').htmlFor === id);
+      if (row) follow(row, next);
+    }
+  } catch {
+    // Saving tells what is wrong.
+  }
+};
+sheet?.addEventListener('input', () => { asked++; clearTimeout(asking); asking = setTimeout(suppose, 200); });
 for (const folder of document.querySelectorAll('details[data-folder]')) {
   const key = 'folder ' + folder.dataset.folder;
   const was = sessionStorage.getItem(key);

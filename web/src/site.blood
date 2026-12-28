@@ -466,6 +466,8 @@ fn answer(req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock } {
             preview(26, form)?
         } else if req.route_id() == 32 {
             preview(30, form)?
+        } else if req.route_id() == 33 {
+            supposed_page(form)?
         } else if req.route_id() == 21 {
             sql.tx { mut tx => provide { sql.InTx(tx.id()) } { preview_template(form)? } }?
         } else if post {
@@ -522,6 +524,7 @@ pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock } {
         b.add(.Post, "/ui/save", 30)?
         b.add(.Post, "/ui/new", 31)?
         b.add(.Post, "/preview/ui/save", 32)?
+        b.add(.Post, "/ui/form", 33)?
         b.add(.Post, "/undo", 13)?
         b.add(.Post, "/redo", 14)?
     }
