@@ -1,0 +1,208 @@
+namespace xfg
+
+// A node can have more in it than its kind says, and a template can ask for that with `%ifdef:`. But a name
+// that the kind doesn't have, and that nothing reads either, is often one that was written wrong. These are
+// told of as doubts: they break no rule, and never stop anything.
+
+/// A name that is perhaps written wrong.
+pub struct Doubt {
+    pub path: str
+    pub what: str
+    /// The name that it looks like, or empty.
+    pub near: str
+}
+
+/// Splits a text at what can't be in a name, and keeps the names.
+fn add_words(text: str, mut out: Set<str>) -> () {
+    let from: u64 = 0
+    for i in 0..text.len() + 1 {
+        let b = if i == text.len() { ' ' } else { text.byte(i) }
+        let ends = b <= ' ' || b == '.' || b == '#' || b == '=' || b == '$' || b == '(' || b == ')' || b == '{' || b == '}' || b == '"' || b == '%' || b == '^' || b == ',' || b == ':' || b == '\\' || b == '|' || b == '[' || b == ']'
+        if ends {
+            if i > from {
+                let _ = out.insert(text[from..i].clone())
+            }
+            from = i + 1
+        }
+    }
+}
+
+/// All names that a template or a value could read something by. A value counts as a whole too, since it can be
+/// the last part of a reference: `$(themes.$(theme).colours)`.
+fn words_read(t: Tree, lib: Vec<Template>) -> Set<str> {
+    let out = Set.new<str>()
+    for x in lib {
+        for line in x.body.lines() {
+            let start = line.trim()
+            if start.starts_with("%note%") {
+                continue
+            }
+            if start.starts_with("%") {
+                add_words(line, mut out)
+            } else {
+                add_words(line[(line.find("$(") ?? line.len())..line.len()].clone(), mut out)
+            }
+        }
+    }
+    for n in t.nodes {
+        for name in n.attrs.keys_view() {
+            if name != NOTE && name != "form-help" && name != "form-label" {
+                if n.attrs.get_view(name) is .Some(v) {
+                    add_words(v.text, mut out)
+                }
+            }
+        }
+    }
+    out
+}
+
+fn without_digits(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b < '0' || b > '9' {
+            out.push_byte(b)
+        }
+    }
+    out.to_str() ?? text.clone()
+}
+
+/// How many letters have to be changed, added, left out or swapped with the next to make one of the other.
+fn letters_apart(a: str, b: str) -> u64 {
+    let wide = b.len() + 1
+    let d = Vec.filled<u64>((a.len() + 1) * wide, 0)
+    for i in 0..a.len() + 1 {
+        for j in 0..b.len() + 1 {
+            if i == 0 || j == 0 {
+                d[i * wide + j] = i + j
+                continue
+            }
+            let same: u64 = if a.byte(i - 1) == b.byte(j - 1) { 0 } else { 1 }
+            let least = std.num.min(std.num.min(d[(i - 1) * wide + j], d[i * wide + j - 1]) + 1, d[(i - 1) * wide + j - 1] + same)
+            if i > 1 && j > 1 && a.byte(i - 1) == b.byte(j - 2) && a.byte(i - 2) == b.byte(j - 1) {
+                least = std.num.min(least, d[(i - 2) * wide + j - 2] + 1)
+            }
+            d[i * wide + j] = least
+        }
+    }
+    d[a.len() * wide + b.len()]
+}
+
+/// The name that another one looks most like, or empty. Short ones, and those that differ in a number, are
+/// often different on purpose.
+fn looks_most_like(name: str, known: Vec<str>) -> str {
+    let best = ""
+    let least: u64 = if name.len() > 4 { 3 } else { 2 }
+    if name.len() < 3 {
+        return best
+    }
+    for k in known {
+        if k.len() < 3 || without_digits(k) == without_digits(name) {
+            continue
+        }
+        let apart = letters_apart(name, k)
+        if apart < least {
+            least = apart
+            best = k.clone()
+        }
+    }
+    best
+}
+
+/// Whether a node is in one that is only there for others to be of. One that is of a kind elsewhere is
+/// something itself, also when others build on it.
+fn is_in_pattern(t: Tree, node: u64) -> bool {
+    let at = node
+    while at != 0 {
+        if !is_something(t, at) {
+            // It stands beside what it is of, or something is of it.
+            if t.nodes[at].isa.is_some() {
+                return true
+            }
+            for n in t.nodes {
+                if n.isa is .Some(base) {
+                    if base == at {
+                        return true
+                    }
+                }
+            }
+        }
+        at = t.nodes[at].parent
+    }
+    false
+}
+
+/// The names in the nodes of a kind that the kind doesn't have, and that nothing reads: no template and no
+/// value mentions them, and they end up in no file. What is in a kind is left out, since that is where new
+/// names are made.
+pub fn doubts(t: Tree, lib: Vec<Template>) -> Vec<Doubt> fails { Error } {
+    let out: Vec<Doubt> = []
+    let words = words_read(t, lib)
+    for i in 1..t.nodes.len() {
+        if t.nodes[i].children.is_empty() {
+            continue
+        }
+        let place = path_of(t, i)
+        let from = sources(t, split_path(place)?)
+        // Those of the browser's own pages are read by the browser.
+        if from.len() < 2 || place == "ui" || place.starts_with("ui.") {
+            continue
+        }
+        let known: Vec<str> = []
+        for k in 1..from.len() {
+            for c in t.nodes[from[k]].children {
+                known.push(t.nodes[c].name.clone())
+            }
+        }
+        // It is for the nodes to say what is in it, or for a rule that is looked at elsewhere.
+        if known.is_empty() || lookup(t, split_path(place)?, NAMES).is_some() {
+            continue
+        }
+        for c in t.nodes[i].children {
+            let n = t.nodes[c]
+            let ruled = false
+            for name in all_rule_names() {
+                ruled = ruled || n.attrs.contains(name)
+            }
+            let empty = n.children.is_empty() && !n.attrs.contains("value")
+            if n.given || n.isa.is_some() || ruled || empty || known.contains(n.name) || words.contains(n.name) {
+                continue
+            }
+            if is_in_pattern(t, i) {
+                break
+            }
+            out.push(Doubt { path: path_of(t, c), what: "perhaps a mistake: ${path_of(t, from[1])} has no '${n.name}', and nothing reads it", near: looks_most_like(n.name, known) })
+        }
+    }
+    if out.is_empty() {
+        return out
+    }
+    // A loop can write what is in a node without mentioning any of it.
+    let made: Option<Vec<OutFile>> = try generate_traced(t, lib)
+    let kept: Vec<Doubt> = []
+    for d in out {
+        let read = if made is .Some(files) { !endings(files, d.path).is_empty() } else { false }
+        // Without files there is nothing to say yet about one that looks like no other.
+        let some = if made is .Some(files) { !files.is_empty() } else { false }
+        if !read && (some || !d.near.is_empty()) {
+            kept.push(Doubt { path: d.path.clone(), what: if d.near.is_empty() { d.what.clone() } else { "${d.what}. Did you mean '${d.near}'?" }, near: d.near.clone() })
+        }
+    }
+    kept
+}
+
+/// The doubts about what was just set at some paths: only names that look like another, since what is to read a
+/// new one may come next.
+pub fn doubts_about(t: Tree, lib: Vec<Template>, paths: Vec<str>) -> Vec<Doubt> fails { Error } {
+    let out: Vec<Doubt> = []
+    for d in doubts(t, lib)? {
+        let asked = false
+        for p in paths {
+            asked = asked || is_at(p, d.path)
+        }
+        if asked && !d.near.is_empty() {
+            out.push(d.clone())
+        }
+    }
+    out
+}

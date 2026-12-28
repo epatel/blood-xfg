@@ -134,7 +134,7 @@ pub enum Xfg {
         @cli.Command(positional: true)
         path: Option<str>
     }
-    @cli.Command(help: "List the values that break their form- rules")
+    @cli.Command(help: "List the values that break their form- rules, and names that are perhaps wrong")
     Check
     @cli.Command(help: "Generate files into DIR")
     Gen {
@@ -180,7 +180,7 @@ fn card_commands() -> Vec<(str, str, str, str)> {
         ("", "Undo", "", "Take back the latest change"),
         ("", "Redo", "", "Make the change that was undone last again"),
         ("", "Log", " [path]", "List the changes, newest first; with PATH, those at or below it"),
-        ("", "Check", "", "List the values that break their form- rules"),
+        ("", "Check", "", "List the values that break their form- rules, and names that are perhaps wrong"),
         ("", "Gen", " [dir]", "Generate files into DIR"),
         ("", "Export", " <dir>", "Write the database as text files"),
         ("", "Import", " <dir>", "Fill an empty database from text files"),

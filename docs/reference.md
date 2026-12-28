@@ -201,6 +201,17 @@ doesn't look at rules; run `xfg check` first to have a script stop. What a
 kind itself lacks is not listed, since that is for the nodes of the kind to fill in. A value that can't be
 worked out without a template is not listed there.
 
+A node can have more in it than its kind says, for a template to ask for with `%ifdef:`. But when the kind doesn't
+have a name, and nothing reads it either, it is often written wrong. `xfg check` and "To fix" tell of those too:
+
+```
+site.shop.prot: perhaps a mistake: kinds.web has no 'prot', and nothing reads it. Did you mean 'port'?
+```
+
+That breaks no rule, so it doesn't make `xfg check` fail. `xfg set`, `isa`, `do` and `try` say it right away about a name that looks
+like one that the kind has. "Nothing reads it" means that no template and no value mentions the name, and that it ends up in no
+file. To allow only some names, and have others fail, use `form-names`.
+
 ## In the browser
 
 ```sh

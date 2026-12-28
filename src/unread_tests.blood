@@ -1,0 +1,52 @@
+namespace xfg
+
+fn doubted(body: str) -> str needs { sql.Db } fails { sql.Error, Error } {
+    let lib: Vec<Template> = if body.is_empty() { [] } else { [Template { name: "x", body: body.clone(), entry: true }] }
+    std.text.join(["${d.path}>${d.near}" for d in doubts(load()?, lib)?], " ")
+}
+
+test "a name that the kind doesn't have and nothing reads is doubted" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["kinds { web { port { value = 80 } tls { cert { value = \"c\" } } } big { isa = \"kinds.web\" memmory { value = 1 } } } site { shop { isa = \"kinds.web\" prot { value = 81 } tls { cret { value = \"d\" } } } }"])?
+        let body = "%file:a%\n%block:site%\n$(port)\n%endblock%\n%endfile%"
+        // In a kind, new names are made.
+        assert doubted(body)? == "site.shop.prot>port site.shop.tls.cret>cert"
+        assert doubts(load()?, [])?[0].what == "perhaps a mistake: kinds.web has no 'prot', and nothing reads it. Did you mean 'port'?"
+        assert problems(load()?)?.is_empty()
+        // One that a template asks for is no mistake, and a note about it doesn't count.
+        assert doubted("%note% prot\n%file:a%\n%block:site%\n%ifdef:prot%\n$(prot)\n%endif%\n%endblock%\n%endfile%")? == "site.shop.tls.cret>cert"
+        // Nor is one that a value reads, or chooses by its name.
+        set(parse_ref("site.shop.tls.cert"), "$(^.prot)")?
+        assert doubted(body)? == "site.shop.tls.cret>cert"
+        set(parse_ref("other"), "cret")?
+        assert doubted(body)? == ""
+        remove("other")?
+        // What another one builds on is still something itself.
+        set_isa("site.small", "site.shop")?
+        assert doubted(body)? == "site.shop.tls.cret>cert"
+        // A loop reads without mentioning a name.
+        assert doubted("%file:a%\n%block:site.shop.tls%\n$(this)\n%endblock%\n%endfile%")? == ""
+    }
+}
+
+test "one that looks like no other is doubted only when files are made" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["kinds { web { port { value = 80 } disk1 { value = 1 } } } site { shop { isa = \"kinds.web\" colour { value = \"red\" } disk2 { value = 2 } } }"])?
+        assert doubted("")? == ""
+        assert doubted("%file:a%\nx\n%endfile%")? == "site.shop.colour> site.shop.disk2>"
+        assert doubts_about(load()?, [], ["site.shop.colour"])?.is_empty()
+        // A rule says that it is meant to be there.
+        set(parse_ref("site.shop.colour#form-help"), "Of the page.")?
+        assert doubted("%file:a%\nx\n%endfile%")? == "site.shop.disk2>"
+        // These names are already told of, as wrong.
+        set(parse_ref("kinds.web#form-names"), "port, disk1, colour")?
+        assert doubted("%file:a%\nx\n%endfile%")? == "" && problems(load()?)?.len() == 1
+    }
+}
+
+test "how far names are apart" {
+    assert "${letters_apart("prot", "port")} ${letters_apart("prt", "port")} ${letters_apart("cat", "dog")} ${letters_apart("", "ab")}" == "1 1 3 2"
+    assert looks_most_like("featurs", ["feature", "features"]) != "" && looks_most_like("root", ["on"]) == "" && looks_most_like("pan", ["gain"]) == ""
+}

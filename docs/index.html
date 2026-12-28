@@ -100,7 +100,7 @@ blog,http://blog.example.org:8080/</code></pre></div></div><pre class="term"><co
 <i>xfg: saved, but site.blog.port: '99999' is not a whole number, at most 65535</i>
 <b>xfg check</b>
 <i>site.blog.port: '99999' is not a whole number, at most 65535</i>
-<i>xfg: 1 to fix</i></code></pre><p><code>xfg check</code> ends with an error when something is wrong, so a script can run it before <code>xfg gen</code>. <code>xfg set</code> saves the value all the same, and <code>gen</code> doesn't look at the rules. A value that depends on what a template sets is let through, since it can't be worked out beforehand.</p></section>
+<i>xfg: 1 to fix</i></code></pre><p><code>xfg check</code> ends with an error when something is wrong, so a script can run it before <code>xfg gen</code>. It also tells of names that are perhaps written wrong, such as <code>prot</code> where the kind has <code>port</code> and nothing reads the other. That alone is no error. <code>xfg set</code> saves the value all the same, and <code>gen</code> doesn't look at the rules. A value that depends on what a template sets is let through, since it can't be worked out beforehand.</p></section>
 <section id="history"><h2>Every change can be taken back</h2><p>Each command, and each save in the browser, is one change in the database. Undo and redo say what they did and how things are afterwards.</p><pre class="term"><code><b>xfg undo</b>
 <i>undone: set site.blog.port 99999</i>
 <i>    site.blog.port is "8080" again</i>

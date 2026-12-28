@@ -26,7 +26,7 @@ setup files. One value can end up in many files, so change the description, not 
    `xfg from FILE:LINE` goes the other way: what made that line of a generated file, and how to change it.
 4. Put `try` before a command that changes something, `xfg try set PATH VALUE`, to see how the files would differ. It
    saves nothing. Then change it with `set`, `isa`, `rename`, `rm` or `template put`. Each is one change, and `xfg undo` takes back the last.
-5. `xfg check` lists the values that break their rules. `xfg gen DIR` makes the files. It replaces all of DIR,
+5. `xfg check` lists the values that break their rules, and names that are perhaps written wrong. `xfg gen DIR` makes the files. It replaces all of DIR,
    but only if xfg made it. If the project has a script for this, use that.
 6. When you find out why something is as it is, write it: `xfg set 'PATH#note' '…'`, or a `%note%` line at the
    top of a template.
@@ -113,7 +113,8 @@ const CARD_END: str = """
 | `#form-look` | `slider` or `knob`, in the browser |
 
 `xfg set` saves what breaks a rule too, and says so. `xfg check` lists all that does, where it is written. What a kind only lacks
-is not listed, since that is for those of the kind to say.
+is not listed, since that is for those of the kind to say. A name that the kind doesn't have, and that nothing reads, is listed
+as "perhaps a mistake". That alone doesn't make `check` fail, so read what it says.
 
 ## References
 

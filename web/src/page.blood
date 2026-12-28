@@ -454,6 +454,19 @@ fn problems_page(f: Frame, t: xfg.Tree, x: ToFix, typed: Vec<str>) -> html.Html 
     if x.list.len() > MAX_HITS {
         b.element("p", [], "Only the first $MAX_HITS are shown.")
     }
+    if !x.doubts.is_empty() {
+        b.element("h2", [], "Perhaps a mistake")
+        b.element("p", [("class", "help")], "These stop nothing. A name can be more than its kind has, but nothing reads these.")
+        for i in 0..std.num.min(x.doubts.len(), MAX_HITS) {
+            let d = x.doubts[i]
+            b.open("p", [])
+            node_link(mut b, d.path, d.path)
+            if !d.near.is_empty() {
+                b.text(": did you mean ${d.near}?")
+            }
+            b.close("p")
+        }
+    }
     if !x.wrong.is_empty() {
         b.element("h2", [], "The files can't be made")
         b.open("p", [])

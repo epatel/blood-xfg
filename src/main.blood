@@ -130,9 +130,14 @@ fn run_command(c: Xfg) -> () needs { Home, sql.Db, std.sys.Clock, std.sys.Env, s
         .Redo => tell(redo()?)?
         .Log { path } => std.sys.Stdio.write_out(show_log(path ?? "")?)?
         .Check => {
-            let found = problems(load_with_files()?)?
+            let t = load_with_files()?
+            let found = problems(t)?
             for p in found {
                 std.sys.Stdio.write_out("${p.path}: ${p.what}\n")?
+            }
+            // They are only told of: what breaks no rule doesn't make it fail.
+            for d in doubts(t, templates()?)? {
+                std.sys.Stdio.write_out("${d.path}: ${d.what}\n")?
             }
             if !found.is_empty() {
                 fail error(.Wrong, "${found.len()} to fix")
@@ -196,6 +201,18 @@ fn run_steps(c: Xfg, steps: Vec<Step>) -> () needs { Home, sql.Db, std.sys.Clock
     }
 }
 
+/// The paths of what a command and its steps set or make.
+fn set_paths(c: Xfg, steps: Vec<Step>) -> Vec<str> {
+    let out: Vec<str> = []
+    if c is .Set { path, .. } { out.push(parse_ref(path).path.clone()) }
+    if c is .Isa { path, .. } { out.push(path.clone()) }
+    for s in steps {
+        if s.command is .Set { path, .. } { out.push(parse_ref(path).path.clone()) }
+        if s.command is .Isa { path, .. } { out.push(path.clone()) }
+    }
+    out
+}
+
 /// What is wrong with the values that were set, as things are after all of it.
 fn wrong_sets(t: Tree, c: Xfg, steps: Vec<Step>) -> Vec<str> fails { Error } {
     let paths: Vec<str> = []
@@ -252,7 +269,11 @@ fn try_command(c: Xfg, steps: Vec<Step>) -> () needs { Home, sql.Db, std.sys.Clo
         if !now.contains(line) { now.push(line.clone()) }
     }
     let after = make_files(next, templates()?)
-    fail Tried { told: tell_effect(before, after, was, now), good: does_well(after, was, now) }
+    let told = tell_effect(before, after, was, now)
+    for d in doubts_about(next, templates()?, set_paths(c, steps))? {
+        told.push("\n${d.path}: ${d.what}\n")
+    }
+    fail Tried { told, good: does_well(after, was, now) }
 }
 
 fn ref_text(r: Ref) -> str {
@@ -264,6 +285,9 @@ fn warn(c: Xfg, steps: Vec<Step>, before: Made) -> () needs { Home, sql.Db, std.
     if c is .Set { .. } || c is .Isa { .. } || !steps.is_empty() {
         for line in wrong_sets(load_with_files()?, c, steps)? {
             std.sys.Stdio.eprintln("xfg: saved, but $line")
+        }
+        for d in doubts_about(load_with_files()?, templates()?, set_paths(c, steps))? {
+            std.sys.Stdio.eprintln("xfg: saved, but ${d.path}: ${d.what}")
         }
     }
     let stopped = stops_files(before, make_files(load_with_files()?, templates()?))
