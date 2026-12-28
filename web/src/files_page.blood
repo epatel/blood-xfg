@@ -218,7 +218,14 @@ fn template_page(f: Frame, typed: xfg.Template, stored: Option<xfg.Template>, be
     b.element("h1", [], typed.name)
     b.open("div", [("class", "sides")])
     b.open("div", [])
-    b.open("form", [("method", "post"), ("action", "/template"), ("class", "template")])
+    // An included template is in the language of a file it writes in.
+    let file = ""
+    for x in after.files {
+        if file.is_empty() && x.from.contains(typed.name) {
+            file = x.path.clone()
+        }
+    }
+    b.open("form", [("method", "post"), ("action", "/template"), ("class", "template"), ("data-file", file)])
     hidden(mut b, "name", typed.name)
     hidden(mut b, "at", template_link(typed.name))
     if stored is .Some(s) {

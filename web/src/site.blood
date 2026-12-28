@@ -194,7 +194,9 @@ fn preview(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.
         e => fail e
     }
     let plan = plan_of(xfg.load()?, xfg.templates()?, id, form)?
-    http.Response.html(200, preview_page(frame("Preview", "", text_in(form, "at"))?, plan, form, before, after)?)
+    let f = frame("Preview", "", text_in(form, "at"))?
+    f.code = true
+    http.Response.html(200, preview_page(f, plan, form, before, after)?)
 }
 
 fn show(id: u32, query: Vec<(str, str)>) -> http.Response needs { sql.Db } fails { sql.Error, xfg.Error } {
@@ -644,7 +646,7 @@ pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock } {
             return http.Response.text(200, STYLE.clone()).with_content_type("text/css; charset=utf-8")
         }
         if req.route_id() == 9 {
-            return http.Response.text(200, LIVE.clone()).with_content_type("text/javascript; charset=utf-8")
+            return http.Response.text(200, "$COLOUR$LIVE").with_content_type("text/javascript; charset=utf-8")
         }
         if req.route_id() == 28 {
             return http.Response.text(200, HIGHLIGHT.clone()).with_content_type("text/javascript; charset=utf-8")

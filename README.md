@@ -89,7 +89,8 @@ and what the files become is shown while you type. "Preview" next to a value doe
 makes the change, generates everything, shows the lines that differ, and takes the change back. Nothing is
 saved until "Save", and the browser never writes the files themselves; that is for `xfg gen`.
 
-A file is shown in colours when its name ends with something [highlight.js](https://highlightjs.org) knows.
+Files, the lines a preview shows, and templates in the editor have colours when the name of the file ends with
+something [highlight.js](https://highlightjs.org) knows. In a template, tags and references have their own.
 That script is part of `xfg-web`; `sh web/highlight.sh VERSION` fetches another version of it.
 
 The model can also describe pages for those who shouldn't have to know it, in a node called `ui`. The front

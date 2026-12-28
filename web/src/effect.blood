@@ -151,8 +151,13 @@ fn count_of(n: u64, one: str, many: str) -> str {
     if n == 1 { "1 $one" } else { "$n $many" }
 }
 
-fn show_lines(mut b: html.Buffer, lines: Vec<Line>) -> () {
-    b.open("pre", [("class", "diff")])
+/// `file` is the one they are from, for its colours, or empty.
+fn show_lines(mut b: html.Buffer, lines: Vec<Line>, file: str = "") -> () {
+    let attrs: Vec<(str, str)> = [("class", "diff")]
+    if !file.is_empty() {
+        attrs.push(("data-file", file.clone()))
+    }
+    b.open("pre", attrs)
     for i in 0..std.num.min(lines.len(), MAX_LINES) {
         let kind = match lines[i].mark {
             "+" => "added"
@@ -201,7 +206,7 @@ fn effect(mut b: html.Buffer, before: Made, after: Made, name: str, line: str) -
         b.element("h2", [], if before.wrong.is_empty() { "${list.len()} of ${count_of(total, "file", "files")} would change" } else { "The files can be made again" })
         for i in 0..std.num.min(list.len(), MAX_FILES) {
             b.element("h3", [], if list[i].how == "changed" { list[i].path } else if list[i].how == "new" { "${list[i].path}, a new file" } else { "${list[i].path}, no longer made" })
-            show_lines(mut b, list[i].lines)
+            show_lines(mut b, list[i].lines, list[i].path)
         }
         if list.len() > MAX_FILES {
             b.element("p", [], "And ${count_of(list.len() - MAX_FILES, "more file", "more files")}.")
@@ -219,7 +224,7 @@ fn effect(mut b: html.Buffer, before: Made, after: Made, name: str, line: str) -
         for k in 0..std.num.min(mine.len(), 3) {
             let f = mine[k]
             b.element("h3", [], after.files[f].path)
-            b.element("pre", [], "\n${cut_text(after.files[f].text)}")
+            b.element("pre", [("data-file", after.files[f].path.clone())], "\n${cut_text(after.files[f].text)}")
         }
         if mine.len() > 3 {
             b.open("p", [])

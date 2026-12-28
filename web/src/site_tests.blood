@@ -336,6 +336,10 @@ test "files and templates are listed in folders" {
         assert file.contains("<pre class=\"code\" data-file=\"lib/a/x.dart\">\nhi\n</pre>")
         assert file.contains("src=\"/highlight.js\"") && !page.contains("/highlight.js")
         assert get("/highlight.js").contains("registerLanguage(\"dart\"")
+        // The editor of an included template and the lines of a preview know which file it is about.
+        assert get("/template?name=screens%2Flist").contains("class=\"template\" data-file=\"lib/a/x.dart\"")
+        let shown = send("/preview/template", [("name", "screens/list"), ("known", "part"), ("was", "hi\n"), ("value", "ho\n")])
+        assert shown.contains("<pre class=\"diff\" data-file=\"lib/a/x.dart\">") && shown.contains("src=\"/highlight.js\"")
         assert get("/template?name=screens%2Flist").starts_with("200 ")
         assert send("/template", [("name", "screens"), ("known", ""), ("value", "x\n")]).contains("because &#39;screens/")
     }

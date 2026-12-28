@@ -1,8 +1,7 @@
 namespace xfg.web
 
 /// Refreshes what a template's change does while it is being written, and remembers which folders are
-/// open. It also gives a file colours, if highlight.js knows what its name ends with. Pages with
-/// values, and the template editor, ask before they are left with something unsaved, and what there is
+/// open. Pages with values, and the template editor, ask before they are left with something unsaved, and what there is
 /// to choose from follows what is filled in. On a node's page each value has a form of its own; sending
 /// one sends all that is changed. The pages work without it: the first with the Preview button, the
 /// choices by saving one at a time.
@@ -22,18 +21,17 @@ const refresh = async () => {
     const page = new DOMParser().parseFromString(await reply.text(), 'text/html');
     if (mine !== latest) return;
     const next = page.getElementById('effect');
-    if (next) document.getElementById('effect').replaceWith(next);
-    else say(page.querySelector('main p')?.textContent ?? 'No preview.');
+    if (next) {
+      paint(next);
+      document.getElementById('effect').replaceWith(next);
+    } else say(page.querySelector('main p')?.textContent ?? 'No preview.');
   } catch {
     if (mine === latest) say('xfg-web does not answer. Is it still running?');
   }
 };
 form?.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(refresh, 300); });
-const code = document.querySelector('pre[data-file]');
-if (code && window.hljs) {
-  const language = code.dataset.file.split(/[./]/).pop().toLowerCase();
-  if (hljs.getLanguage(language)) code.innerHTML = hljs.highlight(code.textContent, { language, ignoreIllegals: true }).value;
-}
+paint(document);
+if (form && window.hljs) colourEditor(form);
 const sheet = document.querySelector('form.sheet');
 const edits = [...document.querySelectorAll('form.edit')];
 const others = [...document.querySelectorAll('main form.add')];

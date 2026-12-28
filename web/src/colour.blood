@@ -1,0 +1,165 @@
+namespace xfg.web
+
+/// Colours for files, changed lines and the template editor. It comes before `LIVE` in the same script.
+/// highlight.js knows the languages; what a template says to xfg is found here.
+const COLOUR: str = """
+const languageOf = name => {
+  const end = name.split('/').pop().split('.').pop().toLowerCase();
+  return window.hljs?.getLanguage(end) ? end : '';
+};
+const tint = (text, language) => {
+  if (language) return hljs.highlight(text, { language, ignoreIllegals: true }).value;
+  const plain = document.createElement('i');
+  plain.textContent = text;
+  return plain.innerHTML;
+};
+// A colour that goes on over several lines is closed and opened again at each.
+const linesOf = html => {
+  const out = [], open = [];
+  let line = '';
+  for (const part of html.split(/(<[^>]*>|\\n)/)) {
+    if (part === '\\n') {
+      out.push(line + '</span>'.repeat(open.length));
+      line = open.join('');
+      continue;
+    }
+    if (part.startsWith('</')) open.pop();
+    else if (part.startsWith('<')) open.push(part);
+    line += part;
+  }
+  return [...out, line + '</span>'.repeat(open.length)];
+};
+// The old lines are read together and so are the new ones, from one gap to the next.
+const paintChanges = (pre, language) => {
+  const parts = [[]];
+  for (const row of pre.children) {
+    if (row.className === 'gap') parts.push([]);
+    else parts.at(-1).push({ row, text: row.textContent.slice(2, -1) });
+  }
+  for (const part of parts) {
+    for (const side of ['removed', 'added']) {
+      const mine = part.filter(x => x.row.className === side || x.row.className === 'same');
+      const lines = linesOf(tint(mine.map(x => x.text).join('\\n'), language));
+      mine.forEach((x, i) => { x.row.innerHTML = x.row.textContent.slice(0, 2) + lines[i] + '\\n'; });
+    }
+  }
+};
+const paint = root => {
+  for (const pre of root.querySelectorAll('pre[data-file]')) {
+    const language = languageOf(pre.dataset.file);
+    if (!language) continue;
+    if (pre.className === 'diff') paintChanges(pre, language);
+    else pre.innerHTML = tint(pre.textContent, language);
+  }
+};
+
+const TAKES = ['file', 'file+', 'include', 'block', 'local', 'set', 'ifdef', 'ifndef', 'ifreal', 'ifnreal', 'ifeq', 'ifneq'];
+const BARE = ['endfile', 'endblock', 'endlocal', 'iflast', 'ifnlast', 'else', 'endif'];
+// Where a tag begins and ends in its line, and what it says. As parse_tag in src/template.blood.
+const tagIn = line => {
+  const from = line.length - line.trimStart().length;
+  if (line[from] !== '%') return null;
+  let end = from + 1;
+  while (end < line.length && line[end] !== ':' && line[end] !== '%') end++;
+  const word = line.slice(from + 1, end);
+  if (BARE.includes(word) && line[end] === '%') return { from, to: end + 1, word, arg: '' };
+  const close = line.indexOf('%', end + 1);
+  if (!TAKES.includes(word) || line[end] !== ':' || close < 0) return null;
+  return { from, to: close + 1, word, arg: line.slice(end + 1, close) };
+};
+const referencesIn = line => {
+  const out = [];
+  for (let i = line.indexOf('$$('); i >= 0; i = line.indexOf('$$(', i)) {
+    let depth = 0, end = i + 1;
+    for (; end < line.length; end++) {
+      if (line[end] === '(') depth++;
+      if (line[end] === ')' && --depth === 0) break;
+    }
+    if (line[i - 1] === '\\\\' || end === line.length) i += 2;
+    else {
+      out.push({ from: i, to: end + 1, kind: 'ref' });
+      i = end + 1;
+    }
+  }
+  return out;
+};
+// The language is read with something harmless of the same length in place of tags and references,
+// and the text itself put back afterwards.
+const templateColours = (text, usual) => {
+  const root = document.createElement('code');
+  const marks = [], sections = [{ language: usual, text: '' }];
+  let at = 0;
+  for (const line of text.split('\\n')) {
+    const tag = tagIn(line), found = referencesIn(line);
+    let calm = line;
+    if (tag) {
+      if (tag.word.startsWith('file')) sections.push({ language: languageOf(tag.arg) || usual, text: '' });
+      calm = ' '.repeat(line.length);
+      let from = tag.from;
+      for (const r of found.filter(r => r.to < tag.to)) {
+        marks.push({ from: at + from, to: at + r.from, kind: 'tag' }, { ...r, from: at + r.from, to: at + r.to });
+        from = r.to;
+      }
+      marks.push({ from: at + from, to: at + tag.to, kind: 'tag' }, { from: at + tag.to, to: at + line.length, kind: 'note' });
+    } else {
+      for (const r of found) {
+        calm = calm.slice(0, r.from) + 'x'.repeat(r.to - r.from) + calm.slice(r.to);
+        marks.push({ ...r, from: at + r.from, to: at + r.to });
+      }
+    }
+    sections.at(-1).text += calm + '\\n';
+    at += line.length + 1;
+  }
+  for (const s of sections) {
+    const part = document.createElement('span');
+    part.innerHTML = tint(s.text, s.language);
+    root.append(part);
+  }
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), nodes = [];
+  while (walk.nextNode()) nodes.push(walk.currentNode);
+  let i = 0;
+  at = 0;
+  for (const node of nodes) {
+    const end = at + node.length, out = document.createDocumentFragment();
+    while (at < end) {
+      while (i < marks.length && marks[i].to <= at) i++;
+      const m = marks[i];
+      const inside = m && m.from <= at;
+      const next = Math.min(end, inside ? m.to : m ? m.from : end);
+      if (inside) {
+        const span = document.createElement('span');
+        span.className = m.kind;
+        span.textContent = text.slice(at, next);
+        out.append(span);
+      } else out.append((text + '\\n').slice(at, next));
+      at = next;
+    }
+    node.replaceWith(out);
+  }
+  return root;
+};
+// Lays the colours over the text field, which keeps doing everything else itself.
+const colourEditor = form => {
+  const area = form.elements.value, box = document.createElement('div'), pre = document.createElement('pre');
+  box.className = 'ink';
+  pre.setAttribute('aria-hidden', 'true');
+  area.before(box);
+  box.append(area, pre);
+  const follow = () => {
+    pre.style.right = area.offsetWidth - area.clientWidth - 2 + 'px';
+    pre.style.bottom = area.offsetHeight - area.clientHeight - 2 + 'px';
+    if (pre.firstChild) pre.firstChild.style.transform = `translate($${-area.scrollLeft}px, $${-area.scrollTop}px)`;
+  };
+  const draw = () => {
+    const plain = area.value.length > 60000;
+    box.classList.toggle('plain', plain);
+    pre.replaceChildren(...plain ? [] : [templateColours(area.value, languageOf(form.dataset.file ?? ''))]);
+    follow();
+  };
+  area.addEventListener('input', draw);
+  area.addEventListener('scroll', follow);
+  addEventListener('pageshow', draw);
+  new ResizeObserver(follow).observe(area);
+  draw();
+};
+"""
