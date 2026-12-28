@@ -1,0 +1,30 @@
+%block:data%
+%file:data/$(this#name).dart%
+%include:header%
+%block:this.fields%
+%ifdef:this.of%
+import '$($(of)#name).dart';
+
+%endif%
+%endblock%
+class $(class) {
+  const $(class)({
+%block:this.fields%
+    required this.$(this#name),
+%endblock%
+  });
+
+  factory $(class).fromJson(Map<String, dynamic> json) {
+    return $(class)(
+%block:this.fields%
+      $(this#name): $(read),
+%endblock%
+    );
+  }
+
+%block:this.fields%
+  final $(dart) $(this#name);
+%endblock%
+}
+%endfile%
+%endblock%

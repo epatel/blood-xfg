@@ -1,0 +1,23 @@
+%file:main.dart%
+%include:header%
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import 'app.dart';
+%block:sources%
+import 'providers/$(this#name)_provider.dart';
+%endblock%
+
+void main() {
+  runApp(
+    MultiProvider(
+      providers: [
+%block:sources%
+        ChangeNotifierProvider(create: (_) => $(class)()..load()),
+%endblock%
+      ],
+      child: const $(app.class)(),
+    ),
+  );
+}
+%endfile%

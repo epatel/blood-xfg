@@ -1,0 +1,33 @@
+%set:needs_data=no%
+%include:screens/imports%
+class $(class) extends StatelessWidget {
+  const $(class)({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Fetched<$($(source).class)>(
+      title: $(dart:title),
+      empty: $(dart:empty),
+      count: (source) => source.data?.$(items).length,
+      error: (source) => source.error,
+      load: (source) => source.load(),
+      itemBuilder: (context, source, index) {
+        final item = source.data!.$(items)[index];
+        return ListTile(
+          title: Text(item.$(headline)$($(item).fields.$(headline).show)),
+%ifdef:this.detail#value%
+          subtitle: Text(item.$(detail)$($(item).fields.$(detail).show)),
+%endif%
+%ifdef:this.opens#value%
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => $($(opens).class)(item: item),
+            ),
+          ),
+%endif%
+        );
+      },
+    );
+  }
+}

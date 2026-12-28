@@ -1,0 +1,140 @@
+# An app that shows who is in space. `sh examples/astros/generate.sh` turns this into lib/.
+
+# How each type of field is written in Dart, read from JSON, and turned into text to show. Seen
+# from a field, `this` is that field.
+kinds {
+  field {
+    label { value = "$(this#name)" form-help = "What the app calls it." }
+  }
+  text {
+    isa = "kinds.field"
+    dart { value = "String" }
+    show { value = "" }
+    read { value = "json[$(dart:this#name)] as String" }
+  }
+  int {
+    isa = "kinds.field"
+    dart { value = "int" }
+    show { value = ".toString()" }
+    read { value = "json[$(dart:this#name)] as int" }
+  }
+  # Several of another type, named by `of`.
+  list {
+    isa = "kinds.field"
+    of { form-type = "node" form-required = "yes" form-help = "The type of what is in the list." }
+    dart { value = "List<$($(of).class)>" }
+    show { value = ".length.toString()" }
+    read { value = "(json[$(dart:this#name)] as List).map((item) => $($(of).class).fromJson(item as Map<String, dynamic>)).toList()" }
+  }
+
+  # Something to fetch. Becomes a provider.
+  source {
+    class { form-required = "yes" form-help = "The name of the Dart class." }
+    url { form-required = "yes" form-help = "Where the JSON comes from." }
+    data { form-type = "node" form-required = "yes" form-help = "What it sends, one of the nodes in data." }
+    timeout { value = "15" form-type = "int" form-min = "1" form-help = "How many seconds to wait for an answer." }
+  }
+
+  # What all screens have. `template` is the one that writes it.
+  screen {
+    class { form-required = "yes" form-help = "The name of the Dart class." }
+    title { form-required = "yes" }
+    template { form-readonly = "yes" }
+  }
+  # A screen that shows a list from a source. With an `icon` it can be a tab.
+  source_screen {
+    isa = "kinds.screen"
+    source { form-type = "node" form-required = "yes" form-help = "The provider to show." }
+    items { form-required = "yes" form-help = "The field of the data that has the list." }
+    headline { form-required = "yes" form-help = "The field that names an item." }
+    empty { value = "Nothing here." form-help = "What to say when the list is empty." }
+    opens { form-type = "node" form-help = "The screen for one item." }
+    icon { form-help = "A name from Flutter's Icons." }
+    # The type of the items, which follows from source and items.
+    item { value = "$($($(source).data).fields.$(items).of)" form-readonly = "yes" }
+  }
+  list_screen {
+    isa = "kinds.source_screen"
+    template { value = "screens/list" }
+    detail { form-help = "The field to show below the headline." }
+  }
+  group_screen {
+    isa = "kinds.source_screen"
+    template { value = "screens/group" }
+    by { form-required = "yes" form-help = "The field that puts items in the same group." }
+  }
+  detail_screen {
+    isa = "kinds.screen"
+    template { value = "screens/detail" }
+    data { form-type = "node" form-required = "yes" form-help = "The type of what it shows." }
+    headline { form-required = "yes" form-help = "The field that names it." }
+  }
+}
+
+app {
+  class { value = "AstrosApp" }
+  title { value = "Who is in space" }
+  color { value = "0xFF2F5D8C" form-help = "The colour the theme is made from." }
+}
+
+# What the service sends.
+data {
+  astros {
+    class { value = "Astros" }
+    fields {
+      number { isa = "kinds.int" }
+      people { isa = "kinds.list" of { value = "data.astronaut" } }
+    }
+  }
+  astronaut {
+    class { value = "Astronaut" }
+    fields {
+      name { isa = "kinds.text" label { value = "Name" } }
+      craft { isa = "kinds.text" label { value = "Spacecraft" } }
+    }
+  }
+}
+
+sources {
+  astros {
+    isa = "kinds.source"
+    class { value = "AstrosProvider" }
+    url { value = "http://api.open-notify.org/astros.json" }
+    data { value = "data.astros" }
+  }
+}
+
+# Tabs come in this order.
+screens {
+  people {
+    isa = "kinds.list_screen"
+    class { value = "PeopleScreen" }
+    title { value = "People" }
+    icon { value = "people_outline" }
+    source { value = "sources.astros" }
+    items { value = "people" }
+    headline { value = "name" }
+    detail { value = "craft" }
+    empty { value = "Nobody is in space right now." }
+    opens { value = "screens.person" }
+  }
+  crafts {
+    isa = "kinds.group_screen"
+    class { value = "CraftsScreen" }
+    title { value = "Spacecraft" }
+    icon { value = "rocket_launch_outlined" }
+    source { value = "sources.astros" }
+    items { value = "people" }
+    by { value = "craft" }
+    headline { value = "name" }
+    empty { value = "No spacecraft has a crew right now." }
+    opens { value = "screens.person" }
+  }
+  person {
+    isa = "kinds.detail_screen"
+    class { value = "PersonScreen" }
+    title { value = "Astronaut" }
+    data { value = "data.astronaut" }
+    headline { value = "name" }
+  }
+}

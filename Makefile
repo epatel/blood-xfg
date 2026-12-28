@@ -27,7 +27,7 @@ check: test
 	work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
 	blood build xfg.main -o "$$work/xfg" > /dev/null; \
 	blood build xfg.web.main -o "$$work/xfg-web" > /dev/null; \
-	pids=; for t in self examples/codegen examples/depends; do \
+	pids=; for t in self examples/codegen examples/depends examples/astros; do \
 		XFG="$$work/xfg" sh $$t/test.sh > "$$work/$${t##*/}.txt" 2>&1 & pids="$$pids $$!"; \
 	done; \
 	failed=0; for p in $$pids; do wait $$p || failed=1; done; \

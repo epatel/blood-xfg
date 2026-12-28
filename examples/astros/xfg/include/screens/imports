@@ -1,0 +1,11 @@
+import 'package:flutter/material.dart';
+
+%ifeq:needs_data=yes%
+import '../data/$($(item)#name).dart';
+%endif%
+import '../providers/$($(source)#name)_provider.dart';
+import '../widgets/fetched.dart';
+%ifdef:this.opens#value%
+import '$($(opens)#name)_screen.dart';
+%endif%
+

@@ -1,0 +1,49 @@
+%set:needs_data=yes%
+%include:screens/imports%
+class $(class) extends StatelessWidget {
+  const $(class)({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Fetched<$($(source).class)>(
+      title: $(dart:title),
+      empty: $(dart:empty),
+      count: (source) => _groups(source)?.length,
+      error: (source) => source.error,
+      load: (source) => source.load(),
+      itemBuilder: (context, source, index) {
+        final group = _groups(source)!.entries.elementAt(index);
+        return ExpansionTile(
+          title: Text(group.key),
+          trailing: Badge(label: Text('${group.value.length}')),
+          children: [
+            for (final item in group.value)
+              ListTile(
+                title: Text(item.$(headline)$($(item).fields.$(headline).show)),
+%ifdef:this.opens#value%
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => $($(opens).class)(item: item),
+                  ),
+                ),
+%endif%
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  /// The items by $(by), in the order they came.
+  Map<String, List<$($(item).class)>>? _groups(
+    $($(source).class) source,
+  ) {
+    final items = source.data?.$(items);
+    if (items == null) return null;
+    final groups = <String, List<$($(item).class)>>{};
+    for (final item in items) {
+      groups.putIfAbsent(item.$(by)$($(item).fields.$(by).show), () => []).add(item);
+    }
+    return groups;
+  }
+}

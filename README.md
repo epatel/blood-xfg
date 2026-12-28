@@ -27,7 +27,7 @@ blood build xfg.main -o xfg
 Paths are tried from the current node, then from the root. `this` is the current node and `^` its
 parent. `#name`, `#path`, `#isa`, `#num` and `#subitems` are worked out. Write `\$(` for a plain `$(`.
 
-`$(c:path)` writes the value as a quoted C string. `json`, `blood`, `sh` and `sql` do the same for those, and
+`$(c:path)` writes the value as a quoted C string. `json`, `dart`, `blood`, `sh` and `sql` do the same for those, and
 `xml` escapes without adding quotes. `$(json:..)` also suits Python and JavaScript.
 
 `$(calc:$(n)+1)` calculates with `+ - * /` and `!` for the remainder, `$(format:04d,$(n))` pads like
@@ -132,7 +132,8 @@ the tests start from every version there has been.
 
 ## Text
 
-`export` writes `model.xfg`, `entry/` and `include/` for Git or bulk edits; `import` reads them into an
+`export` writes `model.xfg`, `entry/` and `include/` for Git or bulk edits, with a folder for each `/` in the
+name of a template; `import` reads them into an
 empty database. The database is the original, and the text a copy. `import` also reads the model
 files of the original xfg, once they are UTF-8 (`iconv -f ISO-8859-1 -t UTF-8`).
 
@@ -158,3 +159,9 @@ the same program in Python, and the `build.sh` that compiles, runs and compares 
 A field can be of another type. `include/ordered` then writes every type after the types in its fields,
 and every object after the objects in it, whatever their order in the model. Types that contain each
 other have no such order, and the C compiler refuses what comes out.
+
+## A Flutter app
+
+[`examples/astros`](examples/astros) is an app that shows who is in space. Its data, provider and screens are
+described in `xfg/model.xfg`, and `sh examples/astros/generate.sh` writes `lib/` from that. The rest of the
+folder is an ordinary Flutter project.

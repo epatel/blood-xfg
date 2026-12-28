@@ -1,0 +1,36 @@
+import 'package:flutter/material.dart';
+
+import '../data/$($(data)#name).dart';
+
+class $(class) extends StatelessWidget {
+  const $(class)({super.key, required this.item});
+
+  final $($(data).class) item;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text($(dart:title))),
+      body: ListView(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: Text(
+              item.$(headline)$($(data).fields.$(headline).show),
+              style: Theme.of(context).textTheme.headlineMedium,
+            ),
+          ),
+%set:headline=$(headline)%
+%block:$(data).fields%
+%ifneq:this#name=$(headline)%
+          ListTile(
+            title: const Text($(dart:label)),
+            subtitle: Text(item.$(this#name)$(show)),
+          ),
+%endif%
+%endblock%
+        ],
+      ),
+    );
+  }
+}

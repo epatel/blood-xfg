@@ -1,0 +1,74 @@
+%file:app.dart%
+%include:header%
+import 'package:flutter/material.dart';
+
+%block:screens%
+%ifdef:this.icon#value%
+import 'screens/$(this#name)_screen.dart';
+%endif%
+%endblock%
+
+class $(app.class) extends StatelessWidget {
+  const $(app.class)({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: $(dart:app.title),
+      theme: _theme(Brightness.light),
+      darkTheme: _theme(Brightness.dark),
+      home: const _Tabs(),
+    );
+  }
+
+  ThemeData _theme(Brightness brightness) {
+    return ThemeData(
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: const Color($(app.color)),
+        brightness: brightness,
+      ),
+    );
+  }
+}
+
+class _Tabs extends StatefulWidget {
+  const _Tabs();
+
+  @override
+  State<_Tabs> createState() => _TabsState();
+}
+
+class _TabsState extends State<_Tabs> {
+  int _selected = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: IndexedStack(
+        index: _selected,
+        children: const [
+%block:screens%
+%ifdef:this.icon#value%
+          $(class)(),
+%endif%
+%endblock%
+        ],
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _selected,
+        onDestinationSelected: (index) => setState(() => _selected = index),
+        destinations: const [
+%block:screens%
+%ifdef:this.icon#value%
+          NavigationDestination(
+            icon: Icon(Icons.$(icon)),
+            label: $(dart:title),
+          ),
+%endif%
+%endblock%
+        ],
+      ),
+    );
+  }
+}
+%endfile%

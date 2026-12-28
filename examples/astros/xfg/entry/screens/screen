@@ -1,0 +1,6 @@
+%block:screens%
+%file:screens/$(this#name)_screen.dart%
+%include:header%
+%include:$(template)%
+%endfile%
+%endblock%

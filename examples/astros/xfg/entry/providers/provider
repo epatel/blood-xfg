@@ -1,0 +1,61 @@
+%block:sources%
+%file:providers/$(this#name)_provider.dart%
+%include:header%
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+
+import '../data/$($(data)#name).dart';
+
+/// Fetches [$($(data).class)] and tells its listeners how that goes.
+class $(class) extends ChangeNotifier {
+  /// Tests can pass a [client] of their own.
+  $(class)({http.Client? client}) : _client = client ?? http.Client();
+
+  static final Uri url = Uri.parse($(dart:url));
+
+  final http.Client _client;
+  bool _disposed = false;
+
+  /// What was fetched last. It stays when a later try fails.
+  $($(data).class)? get data => _data;
+  $($(data).class)? _data;
+
+  /// Why the last try failed, or null if it didn't.
+  Object? get error => _error;
+  Object? _error;
+
+  bool get loading => _loading;
+  bool _loading = false;
+
+  Future<void> load() async {
+    if (_loading) return;
+    _loading = true;
+    _error = null;
+    notifyListeners();
+    try {
+      final response = await _client
+          .get(url)
+          .timeout(const Duration(seconds: $(timeout)));
+      if (response.statusCode != 200) {
+        throw http.ClientException('Status ${response.statusCode}', url);
+      }
+      final json = jsonDecode(utf8.decode(response.bodyBytes));
+      _data = $($(data).class).fromJson(json as Map<String, dynamic>);
+    } catch (error) {
+      _error = error;
+    }
+    _loading = false;
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _client.close();
+    super.dispose();
+  }
+}
+%endfile%
+%endblock%

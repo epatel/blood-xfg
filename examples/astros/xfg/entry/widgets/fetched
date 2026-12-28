@@ -1,0 +1,92 @@
+%file:widgets/fetched.dart%
+%include:header%
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+/// A screen with a list from the provider [T]. It shows when that is loading, failed or empty, and
+/// pulling the list down loads it again.
+class Fetched<T extends ChangeNotifier> extends StatelessWidget {
+  const Fetched({
+    super.key,
+    required this.title,
+    required this.empty,
+    required this.count,
+    required this.error,
+    required this.load,
+    required this.itemBuilder,
+  });
+
+  final String title;
+  final String empty;
+
+  /// How many items there are, or null before anything was fetched.
+  final int? Function(T source) count;
+  final Object? Function(T source) error;
+  final Future<void> Function(T source) load;
+  final Widget Function(BuildContext context, T source, int index) itemBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    final source = context.watch<T>();
+    final count = this.count(source);
+    final failed = error(source) != null;
+    return Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: Column(
+        children: [
+          if (failed && count != null)
+            const ListTile(
+              leading: Icon(Icons.cloud_off_outlined),
+              title: Text("Couldn't refresh. This is from earlier."),
+            ),
+          Expanded(
+            child: count != null
+                ? _list(source, count)
+                : failed
+                ? _failed(source)
+                : const Center(child: CircularProgressIndicator()),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _list(T source, int count) {
+    return RefreshIndicator(
+      onRefresh: () => load(source),
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        itemCount: count == 0 ? 1 : count,
+        itemBuilder: (context, index) => count == 0
+            ? Padding(
+                padding: const EdgeInsets.all(32),
+                child: Text(empty, textAlign: TextAlign.center),
+              )
+            : itemBuilder(context, source, index),
+      ),
+    );
+  }
+
+  Widget _failed(T source) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              "Couldn't get the list. Check the connection and try again.",
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: () => load(source),
+              child: const Text('Try again'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+%endfile%
