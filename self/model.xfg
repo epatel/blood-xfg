@@ -1,0 +1,61 @@
+# The commands of xfg itself. commands.blood is generated from this.
+
+# What a command can take. `type` is the Blood type and `options` go to the parser.
+kinds {
+  arg { type = "str" options = "positional: true" }
+  raw { isa = "kinds.arg" options = "positional: true, allow_hyphen_values: true" }
+  optional { isa = "kinds.arg" type = "Option<str>" }
+  default { isa = "kinds.arg" options = "positional: true, default: $(blood:this)" }
+  flag { type = "bool" options = "help: $(blood:this#help)" }
+  subcommand { }
+}
+
+enums {
+  TemplateCommand {
+    about = "Manage templates."
+    commands {
+      List { help = "List the templates; * marks the ones that gen runs" }
+      Show { help = "Print a template" args { name { isa = "kinds.arg" } } }
+      Put {
+        help = "Store a file as a template"
+        args {
+          name { isa = "kinds.arg" }
+          file { isa = "kinds.arg" }
+          entry { isa = "kinds.flag" help = "gen runs it, rather than only including it" }
+        }
+      }
+      Edit { help = "Edit a template with $EDITOR" args { name { isa = "kinds.arg" } } }
+      Rm { help = "Remove a template" args { name { isa = "kinds.arg" } } }
+    }
+  }
+  Xfg {
+    about = "Configuration by topology and taxonomy, kept in SQLite. The database is $XFG_DB, or xfg.db."
+    commands {
+      Init { help = "Make a new database" }
+      Set {
+        help = "Set PATH or PATH#ATTR"
+        args { path { isa = "kinds.arg" } value { isa = "kinds.raw" } }
+      }
+      Unset { help = "Remove a stored value, so the inherited one shows" args { path { isa = "kinds.arg" } } }
+      Isa {
+        help = "Make PATH a kind of BASE; without BASE, of nothing"
+        args { path { isa = "kinds.arg" } base { isa = "kinds.optional" } }
+      }
+      Get { help = "Print an expanded value" args { path { isa = "kinds.arg" } } }
+      Explain { help = "Say where a value comes from" args { path { isa = "kinds.arg" } } }
+      Tree { help = "Show the stored nodes" args { path { isa = "kinds.optional" } } }
+      Rm { help = "Remove a node and everything below it" args { path { isa = "kinds.arg" } } }
+      Move {
+        help = "Move PATH before its sibling BEFORE; without BEFORE, last"
+        args { path { isa = "kinds.arg" } before { isa = "kinds.optional" } }
+      }
+      Template {
+        help = "Manage templates"
+        args { command { isa = "kinds.subcommand" type = "TemplateCommand" } }
+      }
+      Gen { help = "Generate files into DIR" args { dir { isa = "kinds.default" value = "out" } } }
+      Export { help = "Write the database as text files" args { dir { isa = "kinds.arg" } } }
+      Import { help = "Fill an empty database from text files" args { dir { isa = "kinds.arg" } } }
+    }
+  }
+}

@@ -1,0 +1,95 @@
+namespace xfg
+
+/// Marks a directory as ours to replace.
+const MARKER: str = ".xfg-generated"
+
+fn clear(dir: str) -> () needs { std.sys.Fs } fails { std.sys.IoError, Error } {
+    if !std.sys.Fs.exists(dir)? {
+        return
+    }
+    if !std.sys.Fs.exists(std.path.join(dir, MARKER))? {
+        fail error(.Refused, "'$dir' exists and xfg didn't make it")
+    }
+    std.sys.Fs.remove_tree(dir)?
+}
+
+fn trim_slash(dir: str) -> str {
+    let end = dir.len()
+    while end > 1 && dir.byte(end - 1) == '/' {
+        end -= 1
+    }
+    dir[0..end].clone()
+}
+
+/// Writes the files to a new directory beside `dir`, then swaps it in. A directory that xfg
+/// didn't make is refused, not replaced.
+pub fn write_out(files: Vec<OutFile>, target: str) -> () needs { std.sys.Fs } fails { std.sys.IoError, Error } {
+    let dir = trim_slash(target)
+    let fresh = "$dir.new"
+    let old = "$dir.old"
+    if std.sys.Fs.exists(dir)? && !std.sys.Fs.exists(std.path.join(dir, MARKER))? {
+        fail error(.Refused, "'$dir' exists and xfg didn't make it")
+    }
+    clear(fresh)?
+    std.sys.Fs.make_dir_all(fresh)?
+    std.sys.write_text(std.path.join(fresh, MARKER), "")?
+    for f in files {
+        let path = std.path.join(fresh, f.path)
+        let parent = std.path.parent(path) ?? "."
+        std.sys.Fs.make_dir_all(parent)?
+        std.sys.write_text(path, f.text)?
+    }
+    if std.sys.Fs.exists(dir)? {
+        clear(old)?
+        std.sys.Fs.rename(dir, old)?
+        try { std.sys.Fs.rename(fresh, dir)? } catch {
+            std.sys.IoError { kind, path } => {
+                std.sys.Fs.rename(old, dir)?
+                fail std.sys.IoError { kind, path: path.clone() }
+            }
+        }
+        clear(old)?
+    } else {
+        std.sys.Fs.rename(fresh, dir)?
+    }
+}
+
+/// Writes the model and templates as text: `model.xfg`, `entry/NAME` and `include/NAME`.
+/// The directory must not exist yet, or be an earlier export.
+pub fn export_to(t: Tree, lib: Vec<Template>, dir: str) -> () needs { std.sys.Fs } fails { std.sys.IoError, Error } {
+    let files: Vec<OutFile> = [OutFile { path: "model.xfg", text: to_text(t) }]
+    for x in lib {
+        let folder = if x.entry { "entry" } else { "include" }
+        files.push(OutFile { path: "$folder/${x.name}", text: x.body.clone() })
+    }
+    write_out(files, dir)?
+}
+
+fn xfg_files(dir: str, mut out: Vec<str>) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    for e in std.sys.Fs.list(dir)? {
+        let path = std.path.join(dir, e.name)
+        if e.kind == .Dir {
+            xfg_files(path, mut out)?
+        } else if e.name.ends_with(".xfg") {
+            out.push(std.sys.Fs.read_text(path)?)
+        }
+    }
+}
+
+/// Reads what [[xfg.export_to]] wrote. Every `.xfg` file below `dir` is part of the model.
+pub fn import_from(dir: str) -> () needs { sql.Db, std.sys.Fs } fails { sql.Error, std.sys.IoError, std.Malformed, Error } {
+    let texts: Vec<str> = []
+    xfg_files(dir, mut texts)?
+    read_texts(texts)?
+    for folder in ["entry", "include"] {
+        let from = std.path.join(dir, folder)
+        if std.sys.Fs.exists(from)? {
+            for e in std.sys.Fs.list(from)? {
+                if e.kind == .File {
+                    let body = std.sys.Fs.read_text(std.path.join(from, e.name))?
+                    put_template(Template { name: e.name.clone(), body, entry: folder == "entry" })?
+                }
+            }
+        }
+    }
+}

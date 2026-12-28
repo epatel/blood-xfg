@@ -1,0 +1,129 @@
+namespace xfg
+
+fn edit(name: str) -> () needs { sql.Db, std.sys.Env, std.sys.Fs, std.sys.Process } fails { sql.Error, std.sys.IoError, std.Malformed, Error } {
+    let x = template(name)?
+    let file = std.fs_ops.TempFile.create("xfg-")?
+    defer std.fs_ops.TempFile.remove(move file)
+    let path = std.fs_ops.TempFile.path(file)
+    std.sys.write_text(path, x.body)?
+    let editor = std.sys.Env.var("EDITOR") ?? "vi"
+    // Through a shell, since $EDITOR may hold arguments.
+    let argv = [std.bytes.Bytes.new() for _ in 0..5]
+    argv[0].push_str("/bin/sh")
+    argv[1].push_str("-c")
+    argv[2].push_str("$editor \"$$1\"")
+    argv[3].push_str("xfg")
+    argv[4].push_str(path)
+    let how = std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true }
+    let exit = std.sys.run_raw_inherit(std.sys.RawCommand.new(move argv), how)?
+    if exit != std.sys.Exit.Code(0) {
+        fail error(.Refused, "the editor failed, so '$name' is unchanged")
+    }
+    put_template(Template { name: x.name.clone(), body: std.sys.Fs.read_text(path)?, entry: x.entry })?
+}
+
+fn run_template(c: TemplateCommand) -> () needs { sql.Db, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { sql.Error, std.sys.IoError, std.Malformed, Error } {
+    match c {
+        .List => {
+            for x in templates()? {
+                let mark = if x.entry { "*" } else { " " }
+                std.sys.Stdio.write_out("$mark ${x.name}\n")?
+            }
+        }
+        .Show { name } => std.sys.Stdio.write_out(template(name)?.body)?
+        .Put { name, file, entry } => put_template(Template { name: name.clone(), body: std.sys.Fs.read_text(file)?, entry })?
+        .Edit { name } => edit(name)?
+        .Rm { name } => remove_template(name)?
+    }
+}
+
+fn run_command(c: Xfg) -> () needs { sql.Db, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { sql.Error, std.sys.IoError, std.Malformed, Error } {
+    match c {
+        .Init => create()?
+        .Set { path, value } => set(parse_ref(path), value)?
+        .Unset { path } => unset(parse_ref(path))?
+        .Isa { path, base } => {
+            if base is .Some(b) { set_isa(path, b)? } else { clear_isa(path)? }
+        }
+        .Get { path } => std.sys.Stdio.write_out("${value_of(load()?, parse_ref(path))?}\n")?
+        .Explain { path } => std.sys.Stdio.write_out(explain(load()?, path)?)?
+        .Tree { path } => std.sys.Stdio.write_out(show_tree(load()?, path ?? "")?)?
+        .Rm { path } => remove(path)?
+        .Move { path, before } => move_node(path, before)?
+        .Template { command } => run_template(command)?
+        .Gen { dir } => {
+            let files = generate(load()?, templates()?)?
+            write_out(files, dir)?
+            std.sys.Stdio.write_out("${files.len()} files in $dir\n")?
+        }
+        .Export { dir } => export_to(load()?, templates()?, dir)?
+        .Import { dir } => {
+            if load()?.nodes.len() > 1 || !templates()?.is_empty() {
+                fail error(.Refused, "import needs an empty database")
+            }
+            import_from(dir)?
+        }
+    }
+}
+
+/// Runs one command, in one transaction, so a failed command changes nothing.
+fn run_in(db: str, c: Xfg) -> () needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { sql.Error, std.sys.IoError, std.Malformed, Error } {
+    let there = std.sys.Fs.exists(db)?
+    if c is .Init {
+        if there {
+            fail error(.Refused, "'$db' already exists")
+        }
+    } else if !there {
+        fail error(.NotFound, "database '$db'; make one with 'xfg init'")
+    }
+    provide { sql.sqlite.Open(db, .{}) } {
+        if !(c is .Init) {
+            upgrade()?
+        }
+        if c is .Init {
+            create()?
+        } else if c is .Template { command: .Edit { name } } {
+            // Not in a transaction: the editor may stay open for hours.
+            edit(name)?
+        } else {
+            sql.tx_write { mut tx =>
+                provide { sql.InTx(tx.id()) } { run_command(c)? }
+            }?
+        }
+    }
+}
+
+/// Runs one command and says what went wrong, if anything did.
+fn report_run(db: str, c: Xfg) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    try {
+        run_in(db, c)?
+        0
+    } catch {
+        Error { kind, what, at } => {
+            std.sys.Stdio.eprintln("xfg: ${describe(Error { kind, what: what.clone(), at: at.clone() })}")
+            1
+        }
+        std.sys.IoError { path, kind } => {
+            std.sys.Stdio.eprintln("xfg: $path: $kind")
+            1
+        }
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("xfg: a file is not UTF-8 text")
+            1
+        }
+        e => {
+            std.sys.Stdio.eprintln("xfg: database: $e")
+            1
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let parsed = try cli.parse<Xfg>(std.os.args())
+        match move parsed {
+            .Ok(c) => report_run(std.sys.Env.var("XFG_DB") ?? "xfg.db", c)
+            .Err(u) => cli.report(move u)
+        }
+    }
+}

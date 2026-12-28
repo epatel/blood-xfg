@@ -1,0 +1,177 @@
+namespace xfg
+
+/// One node. `parent` and `children` say where it is; `isa` says what kind of thing it is.
+pub struct Node {
+    pub name: str
+    pub parent: u64
+    pub isa: Option<u64>
+    pub children: Vec<u64>
+    pub attrs: Map<str, str>
+}
+
+/// The whole model in memory, by index. The root is 0 and has no name.
+///
+/// Nodes are addressed by path rather than by index, because an inherited node has a path of its
+/// own but no row: `site.shop.port` is a place even when only `kinds.web.port` is stored.
+pub struct Tree {
+    pub nodes: Vec<Node>
+}
+
+/// A path with the attribute it ends in: `a.b#isa`, or `a.b` for `a.b#value`.
+pub struct Ref {
+    pub path: str
+    pub attr: str
+}
+
+/// Where a value was found: the node that stores it, which may be an ancestor by `isa`.
+pub struct Found {
+    pub node: u64
+    pub value: str
+}
+
+pub fn parse_ref(text: str) -> Ref {
+    let hash = text.find("#") ?? text.len()
+    if hash == text.len() {
+        return Ref { path: text.clone(), attr: "value" }
+    }
+    Ref { path: text[0..hash].clone(), attr: text[hash + 1..text.len()].clone() }
+}
+
+/// Names must survive a path, a `$(..)` and a text export.
+pub fn check_name(name: str) -> () fails { Error } {
+    let ok = !name.is_empty() && name != "this"
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if b <= ' ' || b == '.' || b == '#' || b == '=' || b == '$' || b == '(' || b == ')' || b == '{' || b == '}' || b == '"' || b == '%' || b == '^' || b == ',' || b == ':' || b == '\\' {
+            ok = false
+        }
+    }
+    if !ok {
+        fail error(.Refused, "'$name' can't be used as a name")
+    }
+}
+
+/// Splits an absolute path, checking each name. The empty path is the root.
+pub fn split_path(path: str) -> Vec<str> fails { Error } {
+    if path.is_empty() {
+        return []
+    }
+    let parts = path.split(".")
+    for part in parts {
+        check_name(part)?
+    }
+    parts
+}
+
+pub fn own_child(t: Tree, at: u64, name: str) -> Option<u64> {
+    for c in t.nodes[at].children {
+        if t.nodes[c].name == name {
+            return .Some(c)
+        }
+    }
+    .None
+}
+
+/// The stored path of a node.
+pub fn path_of(t: Tree, id: u64) -> str {
+    let names: Vec<str> = []
+    let at = id
+    while at != 0 {
+        names.push(t.nodes[at].name.clone())
+        at = t.nodes[at].parent
+    }
+    let back = [names[names.len() - 1 - i].clone() for i in 0..names.len()]
+    std.text.join(back, ".")
+}
+
+/// Fails when a chain of `isa` comes back to where it started. Lookups rely on this check.
+pub fn check_isa(t: Tree) -> () fails { Error } {
+    for i in 0..t.nodes.len() {
+        let at = t.nodes[i].isa
+        let steps: u64 = 0
+        while at is .Some(base) {
+            if steps == t.nodes.len() {
+                fail error(.Cycle, "isa of ${path_of(t, i)}")
+            }
+            steps += 1
+            at = t.nodes[base].isa
+        }
+    }
+}
+
+fn collect(t: Tree, at: u64, parts: Vec<str>, i: u64, mut out: Vec<u64>) -> () {
+    if i == parts.len() {
+        out.push(at)
+    } else {
+        let own = own_child(t, at, parts[i])
+        if own is .Some(c) {
+            collect(t, c, parts, i + 1, mut out)
+        }
+    }
+    if t.nodes[at].isa is .Some(base) {
+        collect(t, base, parts, i, mut out)
+    }
+}
+
+/// Every stored node that contributes to `path`, the most specific first.
+pub fn sources(t: Tree, path: Vec<str>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    collect(t, 0, path, 0, mut out)
+    out
+}
+
+/// The attribute as the most specific source has it, unexpanded.
+pub fn lookup(t: Tree, path: Vec<str>, attr: str) -> Option<Found> {
+    for id in sources(t, path) {
+        let hit = t.nodes[id].attrs.get_cloned(attr)
+        if hit is .Some(v) {
+            return .Some(Found { node: id, value: v.clone() })
+        }
+    }
+    .None
+}
+
+/// The names below `path` in stored order, inherited ones first. One that is overridden keeps the
+/// place it was inherited in.
+pub fn child_names(t: Tree, path: Vec<str>) -> Vec<str> {
+    let names: Vec<str> = []
+    let from = sources(t, path)
+    for i in 0..from.len() {
+        for c in t.nodes[from[from.len() - 1 - i]].children {
+            if !names.contains(t.nodes[c].name) {
+                names.push(t.nodes[c].name.clone())
+            }
+        }
+    }
+    names
+}
+
+/// `path` seen from `scope`: `this` stays, `^` goes up, anything else goes down.
+pub fn relative_path(scope: Vec<str>, path: str) -> Vec<str> fails { Error } {
+    let out = scope.clone()
+    for part in path.split(".") {
+        if part == "^" {
+            if out.is_empty() {
+                fail error(.NotFound, "'$path' goes above the root")
+            }
+            let _ = out.pop() ?? ""
+        } else if part != "this" {
+            check_name(part)?
+            out.push(part.clone())
+        }
+    }
+    out
+}
+
+/// The absolute path of an existing place, tried from `scope` and then from the root.
+pub fn resolve(t: Tree, scope: Vec<str>, path: str) -> Option<Vec<str>> fails { Error } {
+    let near = relative_path(scope, path)?
+    if !sources(t, near).is_empty() {
+        return .Some(near)
+    }
+    if path.starts_with("this") || path.starts_with("^") {
+        return .None
+    }
+    let far = relative_path([], path)?
+    if sources(t, far).is_empty() { .None } else { .Some(far) }
+}

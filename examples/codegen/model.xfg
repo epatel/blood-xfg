@@ -1,0 +1,46 @@
+# What a field can be, and how each language writes it.
+kinds {
+  text {
+    c_type = "const char *"
+    c_print = "print_text"
+    c_literal = "$(c:this)"
+    py_type = "str"
+    py_literal = "$(json:this)"
+  }
+  int {
+    c_type = "long"
+    c_print = "print_int"
+    c_literal = "$(this)"
+    py_type = "int"
+    py_literal = "$(this)"
+  }
+  port { isa = "kinds.int" min = "1" max = "65535" }
+}
+
+# The types. A server is a host, so it has a host's fields too.
+types {
+  host {
+    fields {
+      name { isa = "kinds.text" value = "unnamed" }
+      cores { isa = "kinds.int" value = "1" }
+    }
+  }
+  server {
+    isa = "types.host"
+    fields { port { isa = "kinds.port" value = "80" } }
+  }
+}
+
+# The objects the generated program makes.
+fleet {
+  db1 { isa = "types.host" fields { name { value = "db1" } cores { value = "16" } } }
+  web1 { isa = "types.server" fields { name { value = "web1" } } }
+  web2 { isa = "types.server" fields { name { value = "web2" } port { value = "8080" } } }
+}
+
+# How to build it.
+builds {
+  release { cc { value = "cc" } flags { value = "-std=c99 -Wall -Wextra -Werror -O2" } }
+  debug { isa = "builds.release" flags { value = "$(builds.release.flags) -O0 -g" } }
+}
+build { isa = "builds.release" banner { value = "Let's build: \"$HOME\" stays as it is" } }

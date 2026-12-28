@@ -1,0 +1,33 @@
+namespace xfg
+
+/// Why something was refused.
+@derive(Copy, Eq, Show)
+pub enum ErrorKind {
+    NotFound
+    Cycle
+    Syntax
+    Refused
+}
+
+/// A failure, what it was about, and the template line it came from (empty outside templates).
+@derive(Eq, Show)
+pub struct Error {
+    pub kind: ErrorKind
+    pub what: str
+    pub at: str
+}
+
+pub fn error(kind: ErrorKind, what: str) -> Error {
+    Error { kind, what: what.clone(), at: "" }
+}
+
+/// One line for people.
+pub fn describe(e: Error) -> str {
+    let label = match e.kind {
+        .NotFound => "not found",
+        .Cycle => "refers to itself",
+        .Syntax => "syntax error",
+        .Refused => "refused",
+    }
+    if e.at.is_empty() { "$label: ${e.what}" } else { "${e.at}: $label: ${e.what}" }
+}

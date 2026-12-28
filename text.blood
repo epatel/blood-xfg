@@ -1,0 +1,180 @@
+namespace xfg
+
+/// What a `.xfg` text is made of, in reading order.
+enum Event {
+    Open { name: str }
+    Close
+    Attr { name: str, value: str }
+}
+
+fn quote(value: str) -> str {
+    let safe = value.replace("\\", "\\\\").replace("\"", "\\\"")
+    "\"$safe\""
+}
+
+fn write_node(t: Tree, id: u64, indent: str, mut out: str) -> () {
+    let inner = "$indent  "
+    if t.nodes[id].isa is .Some(base) {
+        out.push("${indent}isa = ${quote(path_of(t, base))}\n")
+    }
+    let names = [k.clone() for k in t.nodes[id].attrs.keys_view()]
+    names.sort()
+    for name in names {
+        let value = t.nodes[id].attrs.get(name) ?? ""
+        out.push("$indent$name = ${quote(value)}\n")
+    }
+    for c in t.nodes[id].children {
+        out.push("$indent${t.nodes[c].name} {\n")
+        write_node(t, c, inner, mut out)
+        out.push("$indent}\n")
+    }
+}
+
+/// The stored model in the text form that the original xfg used. Nodes keep their
+/// order and attributes are sorted, so that it diffs well.
+pub fn to_text(t: Tree) -> str {
+    let out = ""
+    write_node(t, 0, "", mut out)
+    out
+}
+
+fn is_word(b: u8) -> bool {
+    b > ' ' && b != '{' && b != '}' && b != '=' && b != '"' && b != '#'
+}
+
+fn line_of(text: str, at: u64) -> u64 {
+    let line: u64 = 1
+    for i in 0..at {
+        if text.byte(i) == '\n' {
+            line += 1
+        }
+    }
+    line
+}
+
+/// Skips blanks and `#` comments.
+fn skip(text: str, from: u64) -> u64 {
+    let i = from
+    while i < text.len() && (text.byte(i) <= ' ' || text.byte(i) == '#') {
+        if text.byte(i) == '#' {
+            while i < text.len() && text.byte(i) != '\n' {
+                i += 1
+            }
+        } else {
+            i += 1
+        }
+    }
+    i
+}
+
+fn bad(text: str, at: u64, what: str) -> Error {
+    error(.Syntax, "line ${line_of(text, at)}: $what")
+}
+
+fn parse_text(text: str) -> Vec<Event> fails { Error } {
+    let out: Vec<Event> = []
+    let depth: u64 = 0
+    let i = skip(text, 0)
+    while i < text.len() {
+        if text.byte(i) == '}' {
+            if depth == 0 {
+                fail bad(text, i, "stray '}'")
+            }
+            depth -= 1
+            out.push(Event.Close)
+            i = skip(text, i + 1)
+            continue
+        }
+        let start = i
+        while i < text.len() && is_word(text.byte(i)) {
+            i += 1
+        }
+        if i == start {
+            fail bad(text, i, "expected a name")
+        }
+        let name = text[start..i].clone()
+        i = skip(text, i)
+        if i < text.len() && text.byte(i) == '{' {
+            depth += 1
+            out.push(Event.Open { name })
+            i = skip(text, i + 1)
+            continue
+        }
+        if i == text.len() || text.byte(i) != '=' {
+            fail bad(text, i, "expected '{' or '=' after '$name'")
+        }
+        i = skip(text, i + 1)
+        if i == text.len() || text.byte(i) != '"' {
+            fail bad(text, i, "expected a quoted value for '$name'")
+        }
+        i += 1
+        let value = ""
+        let from = i
+        while i < text.len() && text.byte(i) != '"' {
+            if text.byte(i) == '\\' && i + 1 < text.len() {
+                value.push(text[from..i])
+                from = i + 1
+                i += 1
+            }
+            i += 1
+            while i < text.len() && !text.is_char_boundary(i) {
+                i += 1
+            }
+        }
+        if i >= text.len() {
+            fail bad(text, start, "the value of '$name' never ends")
+        }
+        value.push(text[from..i])
+        out.push(Event.Attr { name, value })
+        i = skip(text, i + 1)
+    }
+    if depth > 0 {
+        fail bad(text, text.len(), "missing '}'")
+    }
+    out
+}
+
+/// Adds `.xfg` texts to the model. `isa` may point at anything in any of them. The original's
+/// `filename` attributes are dropped, since nothing is saved per file any more.
+pub fn read_texts(texts: Vec<str>) -> () needs { sql.Db } fails { sql.Error, Error } {
+    let kinds: Vec<Ref> = []
+    for text in texts {
+        let ids: Vec<i64> = [0]
+        let names: Vec<str> = []
+        for e in parse_text(text)? {
+            let here = ids[ids.len() - 1]
+            match e {
+                .Open { name } => {
+                    ids.push(ensure_child(here, name)?)
+                    names.push(name.clone())
+                }
+                .Close => {
+                    let _ = ids.pop() ?? 0
+                    let _ = names.pop() ?? ""
+                }
+                .Attr { name, value } => {
+                    if name == "isa" {
+                        let base = value.clone()
+                        if value.starts_with("^.") {
+                            let up = names.clone()
+                            let _ = up.pop() ?? ""
+                            base = std.text.join(relative_path(up, value[2..value.len()].clone())?, ".")
+                        }
+                        kinds.push(Ref { path: std.text.join(names, "."), attr: base })
+                    } else if name != "filename" {
+                        set_attr(here, name, value)?
+                    }
+                }
+            }
+        }
+    }
+    for k in kinds {
+        let node = stored_id(k.path)?
+        let to = try { stored_id(k.attr)? } catch {
+            Error { .. } => { fail error(.NotFound, "'${k.path}' is a '${k.attr}', which is not stored") }
+            e => { fail e }
+        }
+        let _ = sql"UPDATE node SET isa = $to WHERE id = $node".exec()?
+    }
+    let _ = load()?
+}

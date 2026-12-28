@@ -1,0 +1,267 @@
+namespace xfg
+
+const SCHEMA: str = "CREATE TABLE node(id INTEGER PRIMARY KEY, parent INTEGER REFERENCES node(id) ON DELETE CASCADE, name TEXT NOT NULL, isa INTEGER REFERENCES node(id), pos INTEGER NOT NULL DEFAULT 0, UNIQUE(parent, name)); CREATE TABLE attr(node INTEGER NOT NULL REFERENCES node(id) ON DELETE CASCADE, name TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(node, name)); CREATE TABLE template(name TEXT PRIMARY KEY, body TEXT NOT NULL, entry INTEGER NOT NULL); INSERT INTO node(id, parent, name) VALUES(0, NULL, ''); PRAGMA user_version = 1"
+
+/// What `PRAGMA user_version` says in a database this version reads.
+const VERSION: i64 = 1
+
+@derive(sql.Row)
+struct NodeRow {
+    id: i64
+    parent: Option<i64>
+    name: str
+    isa: Option<i64>
+}
+
+@derive(sql.Row)
+struct AttrRow {
+    node: i64
+    name: str
+    value: str
+}
+
+@derive(sql.Row)
+struct TemplateRow {
+    name: str
+    body: str
+    entry: bool
+}
+
+/// Makes the tables in an empty database.
+pub fn create() -> () needs { sql.Db } fails { sql.Error } {
+    sql.exec_script(SCHEMA)?
+}
+
+@derive(sql.Row)
+struct Sibling {
+    id: i64
+    parent: i64
+    name: str
+}
+
+/// Brings a database from an earlier version up to date. Version 0 had no order of its own and
+/// used names, so that is the order it gets.
+pub fn upgrade() -> () needs { sql.Db, sql.sqlite.Sqlite } fails { sql.Error, Error } {
+    let found = sql.sqlite.Sqlite.pragma_i64("user_version")?
+    if found > VERSION {
+        fail error(.Refused, "the database is from a newer xfg")
+    }
+    if found == VERSION {
+        return
+    }
+    sql.tx_write { mut tx =>
+        let _ = tx.exec(sql"ALTER TABLE node ADD COLUMN pos INTEGER NOT NULL DEFAULT 0")?
+        let rows = tx.query_as<Sibling>(sql"SELECT id, parent, name FROM node WHERE parent IS NOT NULL ORDER BY parent, name")?
+        for i in 0..rows.len() {
+            let id = rows[i].id
+            let pos = i.to_i64() + 1
+            let _ = tx.exec(sql"UPDATE node SET pos = $pos WHERE id = $id")?
+        }
+        let _ = tx.exec(sql"PRAGMA user_version = 1")?
+    }?
+}
+
+/// Moves a node before the sibling called `before`, or last.
+pub fn move_node(path: str, before: Option<str>) -> () needs { sql.Db } fails { sql.Error, Error } {
+    let node = stored_id(path)?
+    if node == 0 {
+        fail error(.Refused, "the root can't be moved")
+    }
+    let rows = sql"SELECT id, parent, name FROM node WHERE parent = (SELECT parent FROM node WHERE id = $node) ORDER BY pos, id".query_as<Sibling>()?
+    let order: Vec<i64> = []
+    let placed = false
+    for row in rows {
+        if before is .Some(name) {
+            if row.name == name {
+                order.push(node)
+                placed = true
+            }
+        }
+        if row.id != node {
+            order.push(row.id)
+        }
+    }
+    if before is .Some(name) {
+        if !placed {
+            fail error(.NotFound, "'$path' has no stored sibling '$name'")
+        }
+    } else {
+        order.push(node)
+    }
+    for i in 0..order.len() {
+        let id = order[i]
+        let pos = i.to_i64() + 1
+        let _ = sql"UPDATE node SET pos = $pos WHERE id = $id".exec()?
+    }
+}
+
+/// Reads the whole model and checks that no `isa` goes in a circle.
+pub fn load() -> Tree needs { sql.Db } fails { sql.Error, Error } {
+    let rows = sql"SELECT id, parent, name, isa FROM node ORDER BY pos, id".query_as<NodeRow>()?
+    let index = Map.new<i64, u64>()
+    for i in 0..rows.len() {
+        index.insert(rows[i].id, i)
+    }
+    let nodes: Vec<Node> = []
+    for row in rows {
+        let isa: Option<u64> = .None
+        if row.isa is .Some(base) {
+            isa = index.get_cloned(base)
+        }
+        let parent = index.get(row.parent ?? 0) ?? 0
+        nodes.push(Node { name: row.name.clone(), parent, isa, children: [], attrs: Map.new<str, str>() })
+    }
+    for i in 1..nodes.len() {
+        nodes[nodes[i].parent].children.push(i)
+    }
+    for a in sql"SELECT node, name, value FROM attr ORDER BY node, name".query_as<AttrRow>()? {
+        let at = index.get(a.node) ?? 0
+        nodes[at].attrs.insert(a.name.clone(), a.value.clone())
+    }
+    let t = Tree { nodes }
+    check_isa(t)?
+    t
+}
+
+pub fn child_id(parent: i64, name: str) -> Option<i64> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT id FROM node WHERE parent = $parent AND name = $name".scalar_opt<i64>()?
+}
+
+/// Finds a child, or adds it last.
+pub fn ensure_child(parent: i64, name: str) -> i64 needs { sql.Db } fails { sql.Error, Error } {
+    check_name(name)?
+    let found = child_id(parent, name)?
+    if found is .Some(id) {
+        return id
+    }
+    let last = sql"SELECT max(pos) FROM node WHERE parent = $parent".scalar_opt<i64>()?
+    let pos = (last ?? 0) + 1
+    sql"INSERT INTO node(parent, name, pos) VALUES($parent, $name, $pos) RETURNING id".scalar<i64>()?
+}
+
+/// Finds or adds every node along a path.
+pub fn ensure_path(path: str) -> i64 needs { sql.Db } fails { sql.Error, Error } {
+    let at: i64 = 0
+    for part in split_path(path)? {
+        at = ensure_child(at, part)?
+    }
+    at
+}
+
+/// The id of a stored node; inherited places have none.
+pub fn stored_id(path: str) -> i64 needs { sql.Db } fails { sql.Error, Error } {
+    let at: i64 = 0
+    for part in split_path(path)? {
+        let next = child_id(at, part)?
+        let .Some(id) = next else {
+            fail error(.NotFound, "no stored node '$path'")
+        }
+        at = id
+    }
+    at
+}
+
+pub fn set_attr(node: i64, name: str, value: str) -> () needs { sql.Db } fails { sql.Error, Error } {
+    check_name(name)?
+    if name == "isa" || name == "name" || name == "path" || name == "num" || name == "subitems" {
+        fail error(.Refused, "#$name is worked out, not set")
+    }
+    let _ = sql"INSERT INTO attr(node, name, value) VALUES($node, $name, $value) ON CONFLICT(node, name) DO UPDATE SET value = excluded.value".exec()?
+}
+
+/// Sets `path#attr`, adding the nodes it needs.
+pub fn set(r: Ref, value: str) -> () needs { sql.Db } fails { sql.Error, Error } {
+    set_attr(ensure_path(r.path)?, r.attr, value)?
+}
+
+/// Removes a stored attribute, so that the inherited one shows again.
+pub fn unset(r: Ref) -> () needs { sql.Db } fails { sql.Error, Error } {
+    let node = stored_id(r.path)?
+    let name = r.attr.clone()
+    if sql"DELETE FROM attr WHERE node = $node AND name = $name".exec()? == 0 {
+        fail error(.NotFound, "${r.path}#${r.attr} is not set here")
+    }
+}
+
+/// Points a node at the stored node it is a kind of. Run it in a transaction: a circle is found
+/// after the write.
+pub fn set_isa(path: str, base: str) -> () needs { sql.Db } fails { sql.Error, Error } {
+    let to = stored_id(base)?
+    let node = ensure_path(path)?
+    if node == 0 || to == 0 {
+        fail error(.Refused, "the root has no kind")
+    }
+    let _ = sql"UPDATE node SET isa = $to WHERE id = $node".exec()?
+    let _ = load()?
+}
+
+pub fn clear_isa(path: str) -> () needs { sql.Db } fails { sql.Error, Error } {
+    let node = stored_id(path)?
+    let _ = sql"UPDATE node SET isa = NULL WHERE id = $node".exec()?
+}
+
+/// Removes a node and everything below it, unless something outside is a kind of it.
+pub fn remove(path: str) -> () needs { sql.Db } fails { sql.Error, Error } {
+    let node = stored_id(path)?
+    if node == 0 {
+        fail error(.Refused, "the root can't be removed")
+    }
+    let t = load()?
+    for i in 0..t.nodes.len() {
+        if t.nodes[i].isa is .Some(base) {
+            let user = path_of(t, i)
+            let used = path_of(t, base)
+            if within(used, path) && !within(user, path) {
+                fail error(.Refused, "'$user' is a '$used'")
+            }
+        }
+    }
+    let _ = sql"UPDATE node SET isa = NULL WHERE id = $node".exec()?
+    let _ = sql"DELETE FROM node WHERE id = $node".exec()?
+}
+
+fn within(path: str, top: str) -> bool {
+    path == top || path.starts_with("$top.")
+}
+
+/// Template names are also file names in an export.
+fn check_template_name(name: str) -> () fails { Error } {
+    let ok = !name.is_empty() && !name.starts_with(".")
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if b <= ' ' || b == '/' || b == '\\' || b == '%' || b == '$' || b == ':' {
+            ok = false
+        }
+    }
+    if !ok {
+        fail error(.Refused, "'$name' can't be used as a template name")
+    }
+}
+
+pub fn templates() -> Vec<Template> needs { sql.Db } fails { sql.Error } {
+    let rows = sql"SELECT name, body, entry FROM template ORDER BY name".query_as<TemplateRow>()?
+    [Template { name: r.name.clone(), body: r.body.clone(), entry: r.entry } for r in rows]
+}
+
+pub fn template(name: str) -> Template needs { sql.Db } fails { sql.Error, Error } {
+    let row = sql"SELECT name, body, entry FROM template WHERE name = $name".query_opt<TemplateRow>()?
+    let .Some(r) = row else {
+        fail error(.NotFound, "template '$name'")
+    }
+    Template { name: r.name.clone(), body: r.body.clone(), entry: r.entry }
+}
+
+/// Adds or replaces a template.
+pub fn put_template(x: Template) -> () needs { sql.Db } fails { sql.Error, Error } {
+    check_template_name(x.name)?
+    let name = x.name.clone()
+    let body = x.body.clone()
+    let entry = x.entry
+    let _ = sql"INSERT INTO template(name, body, entry) VALUES($name, $body, $entry) ON CONFLICT(name) DO UPDATE SET body = excluded.body, entry = excluded.entry".exec()?
+}
+
+pub fn remove_template(name: str) -> () needs { sql.Db } fails { sql.Error, Error } {
+    if sql"DELETE FROM template WHERE name = $name".exec()? == 0 {
+        fail error(.NotFound, "template '$name'")
+    }
+}

@@ -1,0 +1,273 @@
+namespace xfg
+
+/// A template as stored. Entry templates are run by `generate`; the others are only included.
+pub struct Template {
+    pub name: str
+    pub body: str
+    pub entry: bool
+}
+
+/// One generated file.
+pub struct OutFile {
+    pub path: str
+    pub text: str
+}
+
+/// A line that is a tag, such as `%block:sites%`.
+struct Tag {
+    word: str
+    arg: str
+}
+
+/// What a run of templates has built so far.
+struct Render {
+    vars: Map<str, str>
+    files: Vec<OutFile>
+    open: Vec<u64>
+    depth: u64
+}
+
+/// Where in a template a stretch of lines is, and what `this` is there.
+struct Place {
+    name: str
+    scope: Vec<str>
+    last: bool
+}
+
+const MAX_INCLUDES: u64 = 50
+
+fn with_arg() -> Vec<str> {
+    ["file", "file+", "include", "block", "set", "ifdef", "ifndef", "ifeq", "ifneq"]
+}
+
+fn without_arg() -> Vec<str> {
+    ["endfile", "endblock", "iflast", "ifnlast", "else", "endif"]
+}
+
+/// Reads a tag line. Other lines that start with `%` are ordinary text, so an RPM `%post` is safe.
+/// Text after the closing `%` is a comment.
+fn parse_tag(line: str) -> Option<Tag> fails { Error } {
+    let s = line.trim()
+    if !s.starts_with("%") {
+        return .None
+    }
+    let end: u64 = 1
+    while end < s.len() && s.byte(end) != ':' && s.byte(end) != '%' {
+        end += 1
+    }
+    let word = s[1..end].clone()
+    let takes = with_arg().contains(word)
+    if !takes && !without_arg().contains(word) {
+        return .None
+    }
+    if end == s.len() {
+        return .None
+    }
+    if !takes {
+        if s.byte(end) != '%' {
+            fail error(.Syntax, "%$word% takes no argument")
+        }
+        return .Some(Tag { word, arg: "" })
+    }
+    let close = s.find_from("%", end + 1) ?? s.len()
+    if s.byte(end) != ':' || close == s.len() {
+        fail error(.Syntax, "expected %$word:...%")
+    }
+    .Some(Tag { word, arg: s[end + 1..close].clone() })
+}
+
+fn family(word: str) -> str {
+    if word == "file" || word == "file+" { "endfile" }
+    else if word == "block" { "endblock" }
+    else if word.starts_with("if") { "endif" }
+    else { "" }
+}
+
+/// The line that closes the tag on line `at`, or for a condition the `%else%` before it.
+fn matching(lines: Vec<str>, at: u64, to: u64, closer: str, stop_at_else: bool) -> u64 fails { Error } {
+    let depth: u64 = 0
+    for i in at + 1..to {
+        let found = parse_tag(lines[i])?
+        if found is .Some(tag) {
+            if tag.word == closer {
+                if depth == 0 {
+                    return i
+                }
+                depth -= 1
+            } else if family(tag.word) == closer {
+                depth += 1
+            } else if stop_at_else && depth == 0 && tag.word == "else" {
+                return i
+            }
+        }
+    }
+    fail error(.Syntax, "no %$closer%")
+}
+
+/// Generated files stay inside the output directory.
+fn check_file(path: str) -> () fails { Error } {
+    for part in path.split("/") {
+        if part.is_empty() || part == "." || part == ".." || part.contains("\\") {
+            fail error(.Refused, "'$path' is not a plain relative file name")
+        }
+    }
+}
+
+fn open_file(mut r: Render, path: str, append: bool) -> () fails { Error } {
+    check_file(path)?
+    for i in 0..r.files.len() {
+        if r.files[i].path == path {
+            if !append {
+                r.files[i].text = ""
+            }
+            r.open.push(i)
+            return
+        }
+    }
+    r.open.push(r.files.len())
+    r.files.push(OutFile { path: path.clone(), text: "" })
+}
+
+fn put_line(mut r: Render, line: str) -> () {
+    if r.open.is_empty() {
+        return
+    }
+    let i = r.open[r.open.len() - 1]
+    if line.ends_with("\\\\") {
+        r.files[i].text.push(line[0..line.len() - 1])
+        r.files[i].text.push("\n")
+    } else if line.ends_with("\\") {
+        r.files[i].text.push(line[0..line.len() - 1])
+    } else {
+        r.files[i].text.push(line)
+        r.files[i].text.push("\n")
+    }
+}
+
+fn holds(t: Tree, r: Render, p: Place, tag: Tag) -> bool fails { Error } {
+    if tag.word == "iflast" {
+        return p.last
+    }
+    if tag.word == "ifnlast" {
+        return !p.last
+    }
+    if tag.word == "ifdef" || tag.word == "ifndef" {
+        let text = expand(t, r.vars, p.scope, tag.arg)?
+        let there = r.vars.contains(text)
+        if !there {
+            there = if text.contains("#") { fetch(t, p.scope, parse_ref(text))?.is_some() } else { resolve(t, p.scope, text)?.is_some() }
+        }
+        return there == (tag.word == "ifdef")
+    }
+    let eq = tag.arg.find("=") ?? tag.arg.len()
+    if eq == tag.arg.len() {
+        fail error(.Syntax, "expected %${tag.word}:path=value%")
+    }
+    let left = expand(t, r.vars, p.scope, "$(${tag.arg[0..eq]})")?
+    let right = expand(t, r.vars, p.scope, tag.arg[eq + 1..tag.arg.len()].clone())?
+    (left == right) == (tag.word == "ifeq")
+}
+
+fn find_template(lib: Vec<Template>, name: str) -> u64 fails { Error } {
+    for i in 0..lib.len() {
+        if lib[i].name == name {
+            return i
+        }
+    }
+    fail error(.NotFound, "template '$name'")
+}
+
+fn body_lines(body: str) -> Vec<str> {
+    let lines = body.split("\n")
+    if body.is_empty() || body.ends_with("\n") {
+        let _ = lines.pop() ?? ""
+    }
+    lines
+}
+
+/// Handles the line at `i` and returns the next line to do.
+fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i: u64, to: u64) -> u64 fails { Error } {
+    let found = parse_tag(lines[i])?
+    let .Some(tag) = found else {
+        put_line(mut r, expand(t, r.vars, p.scope, lines[i])?)
+        return i + 1
+    }
+    if tag.word == "set" {
+        let eq = tag.arg.find("=") ?? tag.arg.len()
+        if eq == tag.arg.len() {
+            fail error(.Syntax, "expected %set:name=value%")
+        }
+        let value = expand(t, r.vars, p.scope, tag.arg[eq + 1..tag.arg.len()].clone())?
+        r.vars.insert(tag.arg[0..eq].clone(), value)
+        return i + 1
+    }
+    if tag.word == "include" {
+        let name = expand(t, r.vars, p.scope, tag.arg)?
+        if r.depth == MAX_INCLUDES {
+            fail error(.Cycle, "%include:$name%")
+        }
+        let id = find_template(lib, name)?
+        let inner = body_lines(lib[id].body)
+        r.depth += 1
+        run(t, lib, mut r, Place { name, scope: p.scope.clone(), last: p.last }, inner, 0, inner.len())?
+        r.depth -= 1
+        return i + 1
+    }
+    let closer = family(tag.word)
+    if closer.is_empty() {
+        fail error(.Syntax, "stray %${tag.word}%")
+    }
+    let end = matching(lines, i, to, closer, false)?
+    if closer == "endfile" {
+        let path = expand(t, r.vars, p.scope, tag.arg)?
+        open_file(mut r, path, tag.word == "file+")?
+        run(t, lib, mut r, p, lines, i + 1, end)?
+        let _ = r.open.pop() ?? 0
+    } else if closer == "endif" {
+        let split = matching(lines, i, to, closer, true)?
+        if holds(t, r, p, tag)? {
+            run(t, lib, mut r, p, lines, i + 1, split)?
+        } else if split < end {
+            run(t, lib, mut r, p, lines, split + 1, end)?
+        }
+    } else {
+        let text = expand(t, r.vars, p.scope, tag.arg)?
+        let base = resolve(t, p.scope, text)?
+        let .Some(path) = base else {
+            fail error(.NotFound, text)
+        }
+        let names = child_names(t, path)
+        for n in 0..names.len() {
+            let scope = path.clone()
+            scope.push(names[n].clone())
+            run(t, lib, mut r, Place { name: p.name.clone(), scope, last: n + 1 == names.len() }, lines, i + 1, end)?
+        }
+    }
+    end + 1
+}
+
+/// Runs lines `from..to`, naming the line in any failure that doesn't name one yet.
+fn run(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, from: u64, to: u64) -> () fails { Error } {
+    let i = from
+    while i < to {
+        i = try { step(t, lib, mut r, p, lines, i, to)? } catch {
+            Error { kind, what, at } => {
+                let place = if at.is_empty() { "${p.name}:${i + 1}" } else { at.clone() }
+                fail Error { kind, what: what.clone(), at: place }
+            }
+        }
+    }
+}
+
+/// Runs every entry template and returns the files. Nothing is written, so a failure costs nothing.
+pub fn generate(t: Tree, lib: Vec<Template>) -> Vec<OutFile> fails { Error } {
+    let r = Render { vars: Map.new<str, str>(), files: [], open: [], depth: 0 }
+    for i in 0..lib.len() {
+        if lib[i].entry {
+            r.vars = Map.new<str, str>()
+            let lines = body_lines(lib[i].body)
+            run(t, lib, mut r, Place { name: lib[i].name.clone(), scope: [], last: false }, lines, 0, lines.len())?
+        }
+    }
+    move r.files
+}

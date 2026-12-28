@@ -1,0 +1,47 @@
+namespace xfg
+
+/// Says what a value is, which stored node it comes from, and what that hides.
+pub fn explain(t: Tree, text: str) -> str fails { Error } {
+    let r = parse_ref(text)
+    let path = relative_path([], r.path)?
+    let out = "${r.path}#${r.attr} = ${value_of(t, r)?}\n"
+    let first = true
+    for id in sources(t, path) {
+        let raw = t.nodes[id].attrs.get_view(r.attr)
+        if raw is .Some(v) {
+            let label = if first { "from" } else { "hides" }
+            out.push("  $label ${path_of(t, id)} = $v\n")
+            first = false
+        }
+    }
+    out
+}
+
+fn tree_lines(t: Tree, id: u64, indent: str, mut out: str) -> () {
+    for c in t.nodes[id].children {
+        out.push("$indent${t.nodes[c].name}")
+        if t.nodes[c].attrs.get_view("value") is .Some(v) {
+            out.push(" = $v")
+        }
+        if t.nodes[c].isa is .Some(base) {
+            out.push("  (isa ${path_of(t, base)})")
+        }
+        out.push("\n")
+        tree_lines(t, c, "$indent  ", mut out)
+    }
+}
+
+/// The stored nodes below `path`, indented. Inherited ones are left out.
+pub fn show_tree(t: Tree, path: str) -> str fails { Error } {
+    let at: u64 = 0
+    for part in split_path(path)? {
+        let next = own_child(t, at, part)
+        let .Some(c) = next else {
+            fail error(.NotFound, "no stored node '$path'")
+        }
+        at = c
+    }
+    let out = ""
+    tree_lines(t, at, "", mut out)
+    out
+}

@@ -1,0 +1,71 @@
+# xfg
+
+Describes a system once, as a tree, and generates its configuration files. A node has a *place*
+(topology: what it is inside) and may have a *kind* (taxonomy: its `isa`). Values come from both.
+Model and templates live in one SQLite file.
+
+```sh
+blood build xfg.main -o xfg
+./xfg init                                   # makes xfg.db, or $XFG_DB
+./xfg set kinds.service.port 80
+./xfg set kinds.service.url 'http://$(^.^.host):$(port)/'
+./xfg isa kinds.web kinds.service
+./xfg set site.sthlm.host sthlm1
+./xfg isa site.sthlm.comp.shop kinds.web
+./xfg get site.sthlm.comp.shop.url           # http://sthlm1:80/
+./xfg explain site.sthlm.comp.shop.port      # which node it comes from, and what that hides
+```
+
+`xfg --help` lists the rest: `unset`, `tree`, `rm`, `move`, `template`, `gen`, `export`, `import`.
+
+## References
+
+`$(path)` is the value at a path and `$(path#attr)` another attribute. They nest: `$($(c).port)`.
+Paths are tried from the current node, then from the root. `this` is the current node and `^` its
+parent. `#name`, `#path`, `#isa`, `#num` and `#subitems` are worked out. Write `\$(` for a plain `$(`.
+
+`$(c:path)` writes the value as a quoted C string. `json`, `blood`, `sh` and `sql` do the same for those, and
+`xml` escapes without adding quotes. `$(json:..)` also suits Python and JavaScript.
+
+In a parameter's value, `this` is the node that has the parameter, even when the value is
+inherited: `$(port)` in `shop.url` is the shop's port.
+
+## Order
+
+Children keep the order they were made in, after any inherited ones. An overridden child stays where it
+was inherited. `xfg move PATH BEFORE` puts a node before its sibling `BEFORE`, and `xfg move PATH` puts
+it last.
+
+## Templates
+
+A tag has a line to itself.
+
+| Tag | Does |
+|---|---|
+| `%file:NAME%` … `%endfile%` | Writes a file; `%file+:` appends |
+| `%block:PATH%` … `%endblock%` | Repeats for each child, inherited ones too, with `this` set to it |
+| `%include:TEMPLATE%` | Runs another template here |
+| `%set:NAME=VALUE%` | Sets a variable, read as `$(NAME)` |
+| `%ifdef:PATH%` `%ifndef:PATH%` `%ifeq:PATH=VALUE%` `%ifneq:PATH=VALUE%` `%iflast%` `%ifnlast%` | Chooses, with `%else%` and `%endif%` |
+
+A `\` at the end of a line joins it to the next. `gen` runs the templates stored with `--entry`.
+It writes nothing if any of them fails, and only replaces a directory that it made itself.
+
+## Text
+
+`export` writes `model.xfg`, `entry/` and `include/` for Git or bulk edits; `import` reads them into an
+empty database. The database is the original, and the text a copy. `import` also reads the model
+files of the original xfg, once they are UTF-8 (`iconv -f ISO-8859-1 -t UTF-8`).
+
+## Generating xfg
+
+`commands.blood`, the definition of xfg's own commands, is generated from [`self`](self). To change a
+command, edit `self/model.xfg` and run `sh self/test.sh --write`, then handle it in `main.blood`: Blood
+refuses a `match` that leaves a command out. Without `--write`, the script checks that the file is up to
+date, and that an xfg built from the generated file generates the same file again.
+
+## Generating code
+
+[`examples/codegen`](examples/codegen) describes some types and objects once, and generates a C program,
+the same program in Python, and the `build.sh` that compiles, runs and compares them. Try it with
+`sh examples/codegen/test.sh`, which also changes the model and builds again.

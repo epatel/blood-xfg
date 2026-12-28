@@ -1,0 +1,192 @@
+namespace xfg
+
+const MODEL: str = """
+# Two web services on one site.
+kinds {
+  service {
+    template = "service.conf"
+    port { value = "80" }
+    log { value = "/var/log/$(this#name).log" }
+    url { value = "http://$(^.^.host):$(port)/" }
+    limits { files { value = "$(^.port)0" } }
+  }
+  web {
+    isa = "kinds.service"
+    port { value = "8080" }
+  }
+}
+site {
+  stockholm {
+    host { value = "sthlm1" }
+    comp {
+      shop { isa = "kinds.web" }
+      admin { isa = "kinds.web" port { value = "9090" } }
+    }
+  }
+}
+"""
+
+fn sample() -> Tree needs { sql.Db } fails { sql.Error, Error } {
+    create()?
+    read_texts([MODEL.clone()])?
+    load()?
+}
+
+fn value(t: Tree, path: str) -> str fails { Error } {
+    value_of(t, parse_ref(path))?
+}
+
+fn gen_one(t: Tree, body: str) -> str fails { Error } {
+    let files = generate(t, [Template { name: "t", body: "%file:f%\n$body%endfile%\n", entry: true }])?
+    files[0].text.clone()
+}
+
+test "values follow kind and place" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let t = sample()?
+        assert value(t, "site.stockholm.comp.shop.port")? == "8080"
+        assert value(t, "site.stockholm.comp.shop.url")? == "http://sthlm1:8080/"
+        assert value(t, "site.stockholm.comp.admin.url")? == "http://sthlm1:9090/"
+        assert value(t, "site.stockholm.comp.shop.log")? == "/var/log/shop.log"
+        // An inherited node still sees the thing that inherited it.
+        assert value(t, "site.stockholm.comp.admin.limits.files")? == "90900"
+        assert value(t, "site.stockholm.comp.shop#isa")? == "kinds.web"
+        assert value(t, "site.stockholm.comp#subitems")? == "shop,admin"
+        assert (try value(t, "site.stockholm.comp.shop.nope")).is_err()
+    }
+}
+
+test "explain names the source and what it hides" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let said = explain(sample()?, "site.stockholm.comp.admin.port")?
+        assert said == "site.stockholm.comp.admin.port#value = 9090\n  from site.stockholm.comp.admin.port = 9090\n  hides kinds.web.port = 8080\n  hides kinds.service.port = 80\n"
+    }
+}
+
+test "changes are stored, and a kind in use stays" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let _ = sample()?
+        set(parse_ref("site.stockholm.comp.shop.port"), "7000")?
+        assert value(load()?, "site.stockholm.comp.shop.port")? == "7000"
+        unset(parse_ref("site.stockholm.comp.shop.port"))?
+        assert value(load()?, "site.stockholm.comp.shop.port")? == "8080"
+        let kind = try { remove("kinds.web")?; ErrorKind.Syntax } catch { Error { kind, .. } => kind, e => { fail e } }
+        assert kind == .Refused
+        remove("site.stockholm.comp")?
+        assert load()?.nodes.len() == 13
+    }
+}
+
+test "a circle of kinds or values is an error" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        set(parse_ref("a.x"), "$(^.a.x)")?
+        set(parse_ref("b.x"), "1")?
+        assert (try value(load()?, "a.x")) is .Err(_)
+        set_isa("a", "b")?
+        let kind = try { set_isa("b", "a")?; ErrorKind.Syntax } catch { Error { kind, .. } => kind, e => { fail e } }
+        assert kind == .Cycle
+    }
+}
+
+test "text survives a round trip" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let _ = sample()?
+        set(parse_ref("odd.text"), "a \"b\" \\ {c} # åäö\nnext")?
+        let before = to_text(load()?)
+        remove("site")?
+        remove("odd")?
+        remove("kinds")?
+        assert load()?.nodes.len() == 1
+        read_texts([before.clone()])?
+        assert to_text(load()?) == before
+        assert value(load()?, "odd.text")? == "a \"b\" \\ {c} # åäö\nnext"
+    }
+}
+
+test "templates loop, choose, include and join lines" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let t = sample()?
+        assert gen_one(t, "%block:site.stockholm.comp%\n$(this#name)=$(this.port)\\\n%ifnlast%\n,\\\n%endif%\n%endblock%\n\n")? == "shop=8080,admin=9090\n"
+        assert gen_one(t, "%ifeq:kinds.web.port=8080%\nyes\n%else%\nno\n%endif%\n")? == "yes\n"
+        assert gen_one(t, "%ifdef:kinds.nope%\nyes\n%else%\nno\n%endif%\n")? == "no\n"
+        assert gen_one(t, "%set:c=site.stockholm.comp.admin%\n$($(c).port)\n")? == "9090\n"
+        assert gen_one(t, "%post\necho \\$(date) 100%\n")? == "%post\necho $(date) 100%\n"
+        let lib: Vec<Template> = [
+            Template { name: "main", body: "%block:site.stockholm.comp%\n%file:$(this#name).conf%\n%include:$(this#template)%\n%endfile%\n%endblock%\n", entry: true },
+            Template { name: "service.conf", body: "url $(url)\n", entry: false },
+        ]
+        let files = generate(t, lib)?
+        assert files.len() == 2
+        assert files[1].path == "admin.conf"
+        assert files[0].text == "url http://sthlm1:8080/\n"
+    }
+}
+
+fn why(t: Tree, body: str) -> str {
+    let made = try generate(t, [Template { name: "t", body: body.clone(), entry: true }])
+    match made {
+        .Ok(_) => "ok"
+        .Err(e) => describe(e)
+    }
+}
+
+test "template errors name the line" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let t = sample()?
+        assert why(t, "a\n%block:site.stockholm.comp%\n$(nope)\n%endblock%\n") == "t:3: not found: nope"
+        assert why(t, "%block:site%\n") == "t:1: syntax error: no %endblock%"
+        assert why(t, "%endif%\n") == "t:1: syntax error: stray %endif%"
+        assert why(t, "%file:../x%\n%endfile%\n") == "t:1: refused: '../x' is not a plain relative file name"
+        assert why(t, "%include:t%\n").contains("refers to itself")
+    }
+}
+
+test "output replaces only what xfg made" {
+    provide { std.sys.MemFs } {
+        write_out([OutFile { path: "a/b", text: "1" }, OutFile { path: "c", text: "2" }], "out")?
+        write_out([OutFile { path: "a/b", text: "3" }], "out/")?
+        assert std.sys.Fs.read_text("out/a/b")? == "3"
+        assert !std.sys.Fs.exists("out/c")?
+        assert !std.sys.Fs.exists("out.new")? && !std.sys.Fs.exists("out.old")?
+        std.sys.Fs.make_dir_all("mine")?
+        let kind = try { write_out([], "mine")?; ErrorKind.Syntax } catch { Error { kind, .. } => kind, e => { fail e } }
+        assert kind == .Refused
+    }
+}
+
+test "quoting reads back unchanged" {
+    let odd = "a\"b\\c\n'd' <&>"
+    assert quote_for("c", odd)? == "\"a\\\"b\\\\c\\n'd' <&>\""
+    assert quote_for("json", odd)? == quote_for("c", odd)?
+    let bell = std.text.from_utf8([7, '1'])?
+    assert quote_for("c", bell)? == "\"\\0071\""
+    assert quote_for("json", bell)? == "\"\\u00071\""
+    assert quote_for("blood", "$$x \"$$\"")? == "\"$$$$x \\\"$$$$\\\"\""
+    assert quote_for("blood", bell)? == "\"\\u{07}1\""
+    assert quote_for("sh", "it's")? == "'it'\\''s'"
+    assert quote_for("sql", "it's")? == "'it''s'"
+    assert quote_for("xml", "<a b='c'>&")? == "&lt;a b=&#39;c&#39;&gt;&amp;"
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let t = sample()?
+        assert gen_one(t, "%set:x=say \"hi\"%\n$(c:x) $(sh:site.stockholm.comp.shop.port)\n")? == "\"say \\\"hi\\\"\" '8080'\n"
+        assert why(t, "%file:f%\n$(perl:x)\n%endfile%\n").starts_with("t:2: ")
+    }
+}
+
+test "children keep their order, inherited ones first" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        for path in ["base.z", "base.a", "sub.new", "sub.a"] {
+            set(parse_ref(path), "1")?
+        }
+        set_isa("sub", "base")?
+        assert value(load()?, "sub#subitems")? == "z,a,new"
+        move_node("base.a", .Some("z"))?
+        assert value(load()?, "sub#subitems")? == "a,z,new"
+        move_node("base.a", .None)?
+        assert value(load()?, "base#subitems")? == "z,a"
+        let kind = try { move_node("base.a", .Some("new"))?; ErrorKind.Syntax } catch { Error { kind, .. } => kind, e => { fail e } }
+        assert kind == .NotFound
+    }
+}

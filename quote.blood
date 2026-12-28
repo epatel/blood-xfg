@@ -1,0 +1,70 @@
+namespace xfg
+
+const HEX: str = "0123456789abcdef"
+
+fn push_octal(mut out: std.bytes.Bytes, b: u8) -> () {
+    out.push_byte('\\')
+    out.push_byte('0' + b / 64)
+    out.push_byte('0' + b / 8 % 8)
+    out.push_byte('0' + b % 8)
+}
+
+fn push_unicode(mut out: std.bytes.Bytes, b: u8) -> () {
+    out.push_str("\\u00")
+    out.push_byte(HEX.byte((b / 16).to_u64()))
+    out.push_byte(HEX.byte((b % 16).to_u64()))
+}
+
+/// A double-quoted literal. C, JSON and Blood differ in how they write rare control characters,
+/// and Blood doubles `$`.
+fn double_quoted(text: str, language: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_byte('"')
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b == '"' || b == '\\' {
+            out.push_byte('\\')
+            out.push_byte(b)
+        } else if b == '\n' {
+            out.push_str("\\n")
+        } else if b == '\r' {
+            out.push_str("\\r")
+        } else if b == '\t' {
+            out.push_str("\\t")
+        } else if b < ' ' || b == 127 {
+            if language == "json" {
+                push_unicode(mut out, b)
+            } else if language == "c" {
+                push_octal(mut out, b)
+            } else {
+                out.push_str("\\u{")
+                out.push_byte(HEX.byte((b / 16).to_u64()))
+                out.push_byte(HEX.byte((b % 16).to_u64()))
+                out.push_byte('}')
+            }
+        } else if b == '$' && language == "blood" {
+            out.push_str("$$$$")
+        } else {
+            out.push_byte(b)
+        }
+    }
+    out.push_byte('"')
+    out.to_str() ?? ""
+}
+
+/// `text` written so that `language` reads it back unchanged. All but `xml` add the quotes.
+pub fn quote_for(language: str, text: str) -> str fails { Error } {
+    if language == "c" || language == "json" || language == "blood" {
+        return double_quoted(text, language)
+    }
+    if language == "sh" {
+        return "'${text.replace("'", "'\\''")}'"
+    }
+    if language == "sql" {
+        return "'${text.replace("'", "''")}'"
+    }
+    if language == "xml" {
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
+    }
+    fail error(.Syntax, "'$language:' is not one of blood, c, json, sh, sql, xml")
+}
