@@ -1,0 +1,28 @@
+namespace xfg.web
+
+/// Refreshes what a template's change does while it is being written. The page works without it, with
+/// the Preview button.
+const LIVE: str = """
+const form = document.querySelector('form.template');
+let timer, latest = 0;
+const say = text => {
+  const p = document.createElement('p');
+  p.className = 'wrong';
+  p.textContent = text;
+  document.getElementById('effect').replaceChildren(p);
+};
+const refresh = async () => {
+  const mine = ++latest;
+  try {
+    const reply = await fetch('/preview/template', { method: 'POST', body: new URLSearchParams(new FormData(form)) });
+    const page = new DOMParser().parseFromString(await reply.text(), 'text/html');
+    if (mine !== latest) return;
+    const next = page.getElementById('effect');
+    if (next) document.getElementById('effect').replaceWith(next);
+    else say(page.querySelector('main p')?.textContent ?? 'No preview.');
+  } catch {
+    if (mine === latest) say('xfg-web does not answer. Is it still running?');
+  }
+};
+form.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(refresh, 300); });
+"""

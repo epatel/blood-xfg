@@ -11,6 +11,8 @@ pub struct Template {
 pub struct OutFile {
     pub path: str
     pub text: str
+    /// The templates that wrote something in it.
+    pub from: Vec<str> = []
 }
 
 /// A line that is a tag, such as `%block:sites%`.
@@ -117,26 +119,35 @@ fn check_file(path: str) -> () fails { Error } {
     }
 }
 
-fn open_file(mut r: Render, path: str, append: bool) -> () fails { Error } {
+fn note_source(mut f: OutFile, name: str) -> () {
+    if !f.from.contains(name) {
+        f.from.push(name.clone())
+    }
+}
+
+fn open_file(mut r: Render, name: str, path: str, append: bool) -> () fails { Error } {
     check_file(path)?
     for i in 0..r.files.len() {
         if r.files[i].path == path {
             if !append {
                 r.files[i].text = ""
+                r.files[i].from = []
             }
+            note_source(mut r.files[i], name)
             r.open.push(i)
             return
         }
     }
     r.open.push(r.files.len())
-    r.files.push(OutFile { path: path.clone(), text: "" })
+    r.files.push(OutFile { path: path.clone(), text: "", from: [name.clone()] })
 }
 
-fn put_line(mut r: Render, line: str) -> () {
+fn put_line(mut r: Render, name: str, line: str) -> () {
     if r.open.is_empty() {
         return
     }
     let i = r.open[r.open.len() - 1]
+    note_source(mut r.files[i], name)
     // A template with Windows line endings has a '\r' left here.
     let end = if line.ends_with("\r") { line.len() - 1 } else { line.len() }
     if line[0..end].ends_with("\\\\") {
@@ -230,7 +241,7 @@ fn place_key(t: Tree, p: Place, name: str) -> str fails { Error } {
 fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i: u64, to: u64) -> u64 fails { Error } {
     let found = parse_tag(lines[i])?
     let .Some(tag) = found else {
-        put_line(mut r, expand(t, r.vars, p.scope, lines[i])?)
+        put_line(mut r, p.name, expand(t, r.vars, p.scope, lines[i])?)
         return i + 1
     }
     if tag.word == "set" {
@@ -271,7 +282,7 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
     let end = matching(lines, i, to, closer, false)?
     if closer == "endfile" {
         let path = expand(t, r.vars, p.scope, tag.arg)?
-        open_file(mut r, path, tag.word == "file+")?
+        open_file(mut r, p.name, path, tag.word == "file+")?
         run(t, lib, mut r, p, lines, i + 1, end)?
         let _ = r.open.pop() ?? 0
     } else if closer == "endif" {

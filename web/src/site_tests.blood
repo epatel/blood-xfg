@@ -145,3 +145,89 @@ test "a form follows the rules in the model" {
         assert send("/rule", [("at", "kinds.web.port"), ("name", "form-type"), ("value", "node")]).starts_with("409 ")
     }
 }
+
+fn with_files() -> () needs { sql.Db } fails { sql.Error, xfg.Error } {
+    sample()?
+    xfg.put_template(xfg.Template { name: "hosts", body: "%file:hosts.txt%\nhost $$(site.host)\n%include:ports%\nend\n%endfile%\n", entry: true })?
+    xfg.put_template(xfg.Template { name: "ports", body: "port $$(site.shop.port)\r\n", entry: false })?
+}
+
+/// All that is stored, to see that nothing was.
+fn stored() -> str needs { sql.Db } fails { sql.Error, xfg.Error } {
+    let all = xfg.to_text(xfg.load()?)
+    for x in xfg.templates()? {
+        all.push("${x.name} ${x.entry} ${x.body}")
+    }
+    let changes = sql"SELECT count(*) FROM change".scalar<i64>()?
+    all.push("$changes")
+    all
+}
+
+test "a value's preview shows the files as saving makes them, and saves nothing" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+        with_files()?
+        let was = stored()?
+        let form = [("place", "site.shop.port"), ("was", "80"), ("from", "kinds.web.port"), ("at", "site.shop"), ("value", "8080")]
+        let page = send("/preview/set", form)
+        assert page.starts_with("200 ")
+        assert page.contains("1 of 1 file would change")
+        assert page.contains("<span class=\"removed\">- port 80\r\n</span><span class=\"added\">+ port 8080\r\n</span>")
+        assert stored()? == was
+        assert send("/set", form).starts_with("303 ")
+        assert get("/file?name=hosts.txt").contains("port 8080")
+        assert send("/preview/set", form).starts_with("409 ")
+        assert send("/preview/set", [("place", "site.host"), ("was", "sthlm"), ("from", "site.host"), ("at", "site"), ("value", "$$(nowhere)")]).contains("The files can&#39;t be made")
+    }
+}
+
+test "a template is previewed, saved, undone and deleted" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+        with_files()?
+        let was = stored()?
+        assert get("/template?name=ports").contains("It writes to 1 file")
+        let form = [("name", "ports"), ("known", "part"), ("was", "port $$(site.shop.port)\n"), ("at", "/template?name=ports"), ("value", "PORT $$(site.shop.port)\n")]
+        assert send("/preview/template", form).contains("+ PORT 80")
+        let wrong = send("/preview/template", [("name", "ports"), ("known", "part"), ("was", "port $$(site.shop.port)\n"), ("value", "fine\n$$(oops)\n")])
+        assert wrong.contains("ports:2: not found: oops")
+        assert wrong.contains("<pre>$$(oops)</pre>")
+        assert stored()? == was
+        assert send("/template", form) == "303 /template?name=ports"
+        // It keeps the line ends it had.
+        assert xfg.template("ports")?.body == "PORT $$(site.shop.port)\r\n"
+        assert send("/template", form).starts_with("409 ")
+        assert send("/undo", [("id", undo_id()?), ("at", "/template?name=ports")]) == "303 /template?name=ports"
+        assert xfg.template("ports")?.body == "port $$(site.shop.port)\r\n"
+        assert send("/template/remove", form) == "303 /files"
+        assert get("/files").contains("hosts:3: not found: template &#39;ports&#39;")
+        assert get("/").contains("but that fails now")
+    }
+}
+
+test "a new template is written and shows up among the files" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+        sample()?
+        assert get("/").contains("there are none yet")
+        assert get("/template?name=motd").contains("%file:motd%")
+        assert send("/template", [("name", "motd"), ("entry", "yes"), ("at", "/template?name=motd"), ("value", "%file:motd%\nhi\n%endfile%\n")]).starts_with("303 ")
+        assert get("/files").contains("<a href=\"/file?name=motd\">motd</a><span>from <a href=\"/template?name=motd\">motd</a>")
+        assert get("/").contains("<a href=\"/files\">1 file</a>")
+        assert get("/template?name=..%2Fx").starts_with("409 ")
+        // Only the pages about files are gone back to as they are.
+        assert get("/node?at=%2F%2Fevil.example&path=none").contains("href=\"/node?path=%2F%2Fevil.example\"")
+    }
+}
+
+fn marks(old: str, new: str) -> str {
+    std.text.join(["${l.mark}${l.text}" for l in compare(old, new)], "|")
+}
+
+test "lines are compared" {
+    assert marks("a\nb\nc\nd\n", "a\nx\nc\nd\ne\n") == " a|-b|+x| c| d|+e"
+    assert marks("a\na\n", "a\n") == " a|-a"
+    assert marks("", "a\n") == "+a"
+    assert marks("a", "a\n") == " a|-(no newline at the end)"
+    assert marks("same\n", "same\n") == " same"
+    let long = std.text.join(["$i" for i in 0..20], "\n")
+    let short = shorten(compare("$long\n", "${long.replace("\n9\n", "\nnine\n")}\n"))
+    assert std.text.join([l.mark.clone() for l in short], "") == "…   -+   …"
+}

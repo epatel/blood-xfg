@@ -74,6 +74,11 @@ can be used at the same time: a save is refused if the value was changed after t
 It answers only to this computer and has no login. A value that depends on what a template sets can't always be
 worked out on a page.
 
+"Files" lists what `gen` would write and which templates each file comes from. Templates are edited there too,
+and what the files become is shown while you type. "Preview" next to a value does the same for a value: it
+makes the change, generates everything, shows the lines that differ, and takes the change back. Nothing is
+saved until "Save", and the browser never writes the files themselves; that is for `xfg gen`.
+
 ### Rules for values
 
 A value can say how it is to be filled in, with attributes that are inherited like everything else, so one

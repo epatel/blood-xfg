@@ -1,0 +1,194 @@
+namespace xfg.web
+
+fn template_link(name: str) -> str {
+    let out = ""
+    std.url.push_with_query(mut out, "/template", "name", name)
+    out
+}
+
+fn file_link(path: str) -> str {
+    let out = ""
+    std.url.push_with_query(mut out, "/file", "name", path)
+    out
+}
+
+/// What the model is for, on its front page.
+fn intro(mut b: html.Buffer, made: Made, templates: u64, to_fix: u64) -> () {
+    b.open("p", [("class", "lead")])
+    b.text("This is a tree of values. ")
+    if templates == 0 {
+        b.element("a", [("href", "/files")], "Templates")
+        b.text(" turn it into files, but there are none yet.")
+    } else if !made.wrong.is_empty() {
+        b.element("a", [("href", "/files")], count_of(templates, "template turns", "templates turn"))
+        b.text(" it into files, but that fails now: ")
+        b.element("span", [("class", "wrong")], made.wrong)
+    } else {
+        b.text("${count_of(templates, "template turns", "templates turn")} it into ")
+        b.element("a", [("href", "/files")], count_of(made.files.len(), "file", "files"))
+        b.text(".")
+    }
+    if to_fix > 0 {
+        b.text(" ")
+        b.element("a", [("href", "/problems")], count_of(to_fix, "value needs fixing", "values need fixing"))
+        b.text(".")
+    }
+    b.close("p")
+    b.element("p", [("class", "lead")], "Open a place below to see its values. A node that is a kind of another gets that one's values, until it sets its own.")
+}
+
+fn sources_of(mut b: html.Buffer, f: xfg.OutFile) -> () {
+    b.open("span", [])
+    b.text("from ")
+    for i in 0..f.from.len() {
+        if i > 0 {
+            b.text(", ")
+        }
+        b.element("a", [("href", template_link(f.from[i]))], f.from[i])
+    }
+    b.close("span")
+}
+
+fn files_page(f: Frame, made: Made, lib: Vec<xfg.Template>) -> html.Html fails { xfg.Error } {
+    let b = html.Buffer.new()
+    begin(mut b, f)
+    b.element("h1", [], "Files")
+    b.element("p", [("class", "lead")], "What xfg gen writes, as the model is now. Nothing is written from here.")
+    if !made.wrong.is_empty() {
+        b.element("p", [("class", "wrong")], "They can't be made: ${made.wrong}")
+    } else if made.files.is_empty() {
+        b.element("p", [], "No files yet. A template makes one with a line %file:NAME% and, after the text, %endfile%.")
+    }
+    b.open("ul", [("class", "nodes")])
+    for i in 0..std.num.min(made.files.len(), 1000) {
+        b.open("li", [])
+        b.element("a", [("href", file_link(made.files[i].path))], made.files[i].path)
+        sources_of(mut b, made.files[i])
+        b.close("li")
+    }
+    b.close("ul")
+    if made.files.len() > 1000 {
+        b.element("p", [], "And ${made.files.len() - 1000} more.")
+    }
+    b.element("h2", [], "Templates")
+    b.open("ul", [("class", "nodes")])
+    for x in lib {
+        b.open("li", [])
+        b.element("a", [("href", template_link(x.name))], x.name)
+        if !x.entry {
+            b.element("span", [], "only included by others")
+        }
+        b.close("li")
+    }
+    b.close("ul")
+    b.open("form", [("action", "/template"), ("class", "add")])
+    b.void_element("input", [("name", "name"), ("placeholder", "new template"), ("aria-label", "Name of the new template"), ("required", ""), ("autocomplete", "off"), ("spellcheck", "false")])
+    b.element("button", [], "Write it")
+    b.close("form")
+    end(move b)?
+}
+
+fn file_page(f: Frame, file: xfg.OutFile) -> html.Html fails { xfg.Error } {
+    let b = html.Buffer.new()
+    begin(mut b, f)
+    b.open("nav", [("class", "crumbs")])
+    b.element("a", [("href", "/files")], "Files")
+    b.close("nav")
+    b.element("h1", [], file.path)
+    b.open("p", [("class", "kind")])
+    sources_of(mut b, file)
+    b.close("p")
+    b.element("pre", [], "\n${file.text}")
+    end(move b)?
+}
+
+/// What a value's change does, with a button to go through with it.
+fn preview_page(f: Frame, r: xfg.Ref, form: Vec<(str, str)>, before: Made, after: Made) -> html.Html fails { xfg.Error } {
+    let b = html.Buffer.new()
+    begin(mut b, f)
+    crumbs(mut b, r.path)
+    b.element("h1", [], "Not saved yet")
+    b.element("p", [("class", "kind")], text_in(form, "place"))
+    show_lines(mut b, compare("${text_in(form, "was")}\n", "${text_in(form, "value")}\n"))
+    b.open("form", [("method", "post"), ("action", "/set"), ("class", "add")])
+    for name in ["place", "was", "from", "at", "value"] {
+        hidden(mut b, name, text_in(form, name))
+    }
+    b.element("button", [], "Save")
+    b.element("a", [("href", link(f.at))], "Don't save")
+    b.close("form")
+    effect(mut b, before, after, "", "")
+    end(move b)?
+}
+
+fn tag_help(mut b: html.Buffer) -> () {
+    b.open("details", [])
+    b.element("summary", [], "What a template can say")
+    b.open("dl", [])
+    for (tag, what) in [
+        ("$$(site.host)", "the value at a path, tried from the current node and then from the top; $$(this#name) is the current node's name"),
+        ("%file:NAME% … %endfile%", "writes a file"),
+        ("%block:PATH% … %endblock%", "repeats for each node inside PATH, which is the current node meanwhile"),
+        ("%include:TEMPLATE%", "runs another template here"),
+        ("%ifdef:PATH% … %else% … %endif%", "if there is such a place; also ifeq:PATH=VALUE, ifneq, ifndef, iflast and ifreal"),
+        ("%set:NAME=VALUE%", "a variable, read as $$(NAME)"),
+        ("%local:PATH% … %endlocal%", "makes PATH the current node"),
+    ] {
+        b.element("dt", [], tag)
+        b.element("dd", [], what)
+    }
+    b.close("dl")
+    b.element("p", [], "Each % tag has a line to itself. A \\ at the end of a line joins it to the next.")
+    b.close("details")
+}
+
+/// `typed` is what the editor holds, and `stored` what is saved, if it is.
+fn template_page(f: Frame, typed: xfg.Template, stored: Option<xfg.Template>, before: Made, after: Made) -> html.Html fails { xfg.Error } {
+    let b = html.Buffer.new()
+    begin(mut b, f)
+    b.open("nav", [("class", "crumbs")])
+    b.element("a", [("href", "/files")], "Files")
+    b.close("nav")
+    b.element("h1", [], typed.name)
+    b.open("div", [("class", "sides")])
+    b.open("div", [])
+    b.open("form", [("method", "post"), ("action", "/template"), ("class", "template")])
+    hidden(mut b, "name", typed.name)
+    hidden(mut b, "at", template_link(typed.name))
+    if stored is .Some(s) {
+        hidden(mut b, "known", if s.entry { "entry" } else { "part" })
+        hidden(mut b, "was", s.body)
+    }
+    b.element("textarea", [("name", "value"), ("rows", "26"), ("aria-label", "Template ${typed.name}"), ("spellcheck", "false"), ("wrap", "off")], "\n${typed.body}")
+    b.open("p", [])
+    b.open("label", [])
+    if typed.entry {
+        b.void_element("input", [("type", "checkbox"), ("name", "entry"), ("value", "yes"), ("checked", "")])
+    } else {
+        b.void_element("input", [("type", "checkbox"), ("name", "entry"), ("value", "yes")])
+    }
+    b.text(" Run by xfg gen; otherwise only where another template includes it")
+    b.close("label")
+    b.close("p")
+    b.element("button", [], "Save")
+    b.element("button", [("formaction", "/preview/template")], "Preview")
+    if stored.is_some() {
+        b.element("button", [("formaction", "/template/remove"), ("class", "quiet")], "Delete template")
+    }
+    b.close("form")
+    tag_help(mut b)
+    b.close("div")
+    b.open("div", [])
+    let line = ""
+    if after.at.starts_with("${typed.name}:") {
+        let lines = typed.body.split("\n")
+        let n = std.num.parse_u64(after.at[typed.name.len() + 1..after.at.len()]) ?? 0
+        if n > 0 && n <= lines.len() {
+            line = lines[n - 1].trim().clone()
+        }
+    }
+    effect(mut b, before, after, typed.name, line)
+    b.close("div")
+    b.close("div")
+    end(move b)?
+}

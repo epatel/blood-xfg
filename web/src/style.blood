@@ -68,9 +68,26 @@ ul { list-style: none; margin: 0; padding: 0; }
 .add select { flex: 0 1 180px; width: auto; }
 .add input { flex: 1 1 180px; width: auto; }
 pre { overflow-x: auto; padding: 12px; background: var(--raised); border: 1px solid var(--line); border-radius: 5px; }
+.lead { max-width: 70ch; margin: 8px 0 0; color: var(--soft); }
+h3 { margin: 16px 0 6px; font: 600 13.5px/1.5 var(--mono); overflow-wrap: anywhere; }
+.diff span { display: block; white-space: pre; }
+.diff .added { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.diff .removed { background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.diff .gap, .diff .same { color: var(--soft); }
+.add a { padding: 5px 4px; }
+.editor main { max-width: 1500px; }
+.sides { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; margin-top: 14px; }
+.sides h2:first-child { margin-top: 0; }
+.template textarea { font: 13.5px/1.5 var(--mono); white-space: pre; overflow-x: auto; }
+.template [type=checkbox] { width: auto; accent-color: var(--accent); }
+.template button { margin-right: 8px; }
+details { margin-top: 20px; color: var(--soft); }
+summary { cursor: pointer; }
+dt { margin-top: 8px; font: 13px/1.5 var(--mono); color: var(--ink); }
+dd { margin: 0; font-size: 13px; }
 @media (max-width: 680px) {
   header, main { padding-left: 16px; padding-right: 16px; }
-  .values li { grid-template-columns: 1fr; }
+  .values li, .sides { grid-template-columns: minmax(0, 1fr); }
   .below { grid-column: 1; }
   .values .source { grid-row: auto; grid-column: 1; }
   .edit button { display: block; }

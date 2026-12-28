@@ -203,8 +203,8 @@ fn within(path: str, top: str) -> bool {
     path == top || path.starts_with("$top.")
 }
 
-/// Template names are also file names in an export.
-fn check_template_name(name: str) -> () fails { Error } {
+/// Fails unless `name` can be the name of a template, which is also a file name in an export.
+pub fn check_template_name(name: str) -> () fails { Error } {
     let ok = !name.is_empty() && !name.starts_with(".")
     for i in 0..name.len() {
         let b = name.byte(i)

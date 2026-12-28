@@ -1,0 +1,224 @@
+namespace xfg.web
+
+/// The files as generated, or why they can't be.
+struct Made {
+    files: Vec<xfg.OutFile>
+    wrong: str
+    /// `TEMPLATE:LINE` where it went wrong.
+    at: str
+}
+
+fn make(t: xfg.Tree, lib: Vec<xfg.Template>) -> Made {
+    try {
+        Made { files: xfg.generate(t, lib)?, wrong: "", at: "" }
+    } catch {
+        xfg.Error { kind, what, at } => Made { files: [], wrong: xfg.describe(xfg.Error { kind, what: what.clone(), at: at.clone() }), at: at.clone() }
+    }
+}
+
+/// How one file differs. `mark` is `+` or `-` for a line only in the new or the old one, a space for
+/// one in both, and `…` where lines were left out.
+struct Line {
+    mark: str
+    text: str
+}
+
+struct Difference {
+    path: str
+    /// `new`, `gone` or `changed`.
+    how: str
+    lines: Vec<Line>
+}
+
+/// Files with more pairs of lines to compare than this are shown as replaced.
+const MAX_PAIRS: u64 = 1000000
+
+fn text_lines(text: str) -> Vec<str> {
+    let lines = text.split("\n")
+    let last = lines.pop() ?? ""
+    if !last.is_empty() {
+        lines.push(last)
+        lines.push("(no newline at the end)")
+    }
+    lines
+}
+
+fn compare(old: str, new: str) -> Vec<Line> {
+    let a = text_lines(old)
+    let b = text_lines(new)
+    let out: Vec<Line> = []
+    let top: u64 = 0
+    while top < a.len() && top < b.len() && a[top] == b[top] {
+        out.push(Line { mark: " ", text: a[top].clone() })
+        top += 1
+    }
+    let tail: u64 = 0
+    while top + tail < a.len() && top + tail < b.len() && a[a.len() - 1 - tail] == b[b.len() - 1 - tail] {
+        tail += 1
+    }
+    let n = a.len() - top - tail
+    let m = b.len() - top - tail
+    let i: u64 = 0
+    let j: u64 = 0
+    if n * m <= MAX_PAIRS {
+        // common[i, j]: how many lines the rests from i and j have in common, in order.
+        let wide = m + 1
+        let common = Vec.filled<u32>((n + 1) * wide, 0)
+        for back in 0..n {
+            let x = n - 1 - back
+            for side in 0..m {
+                let y = m - 1 - side
+                common[x * wide + y] = if a[top + x] == b[top + y] { common[(x + 1) * wide + y + 1] + 1 } else { std.num.max(common[(x + 1) * wide + y], common[x * wide + y + 1]) }
+            }
+        }
+        while i < n && j < m {
+            if a[top + i] == b[top + j] {
+                out.push(Line { mark: " ", text: a[top + i].clone() })
+                i += 1
+                j += 1
+            } else if common[(i + 1) * wide + j] >= common[i * wide + j + 1] {
+                out.push(Line { mark: "-", text: a[top + i].clone() })
+                i += 1
+            } else {
+                out.push(Line { mark: "+", text: b[top + j].clone() })
+                j += 1
+            }
+        }
+    }
+    for k in i..n {
+        out.push(Line { mark: "-", text: a[top + k].clone() })
+    }
+    for k in j..m {
+        out.push(Line { mark: "+", text: b[top + k].clone() })
+    }
+    for k in 0..tail {
+        out.push(Line { mark: " ", text: a[a.len() - tail + k].clone() })
+    }
+    out
+}
+
+/// Keeps three lines around each change.
+fn shorten(lines: Vec<Line>) -> Vec<Line> {
+    let keep = Vec.filled<bool>(lines.len(), false)
+    for i in 0..lines.len() {
+        if lines[i].mark != " " {
+            for k in (if i > 3 { i - 3 } else { 0 })..std.num.min(i + 4, lines.len()) {
+                keep[k] = true
+            }
+        }
+    }
+    let out: Vec<Line> = []
+    for i in 0..lines.len() {
+        if keep[i] {
+            out.push(lines[i].clone())
+        } else if i == 0 || keep[i - 1] {
+            out.push(Line { mark: "…", text: "" })
+        }
+    }
+    out
+}
+
+/// The files that aren't the same in both.
+fn differences(before: Vec<xfg.OutFile>, after: Vec<xfg.OutFile>) -> Vec<Difference> {
+    let old = Map.new<str, u64>()
+    for i in 0..before.len() {
+        old.insert(before[i].path.clone(), i)
+    }
+    let out: Vec<Difference> = []
+    for f in after {
+        let had = old.remove(f.path)
+        if had is .Some(i) {
+            if before[i].text != f.text {
+                out.push(Difference { path: f.path.clone(), how: "changed", lines: shorten(compare(before[i].text, f.text)) })
+            }
+        } else {
+            out.push(Difference { path: f.path.clone(), how: "new", lines: compare("", f.text) })
+        }
+    }
+    for f in before {
+        if old.contains(f.path) {
+            out.push(Difference { path: f.path.clone(), how: "gone", lines: compare(f.text, "") })
+        }
+    }
+    out
+}
+
+/// How many files and lines a page shows before it only counts the rest.
+const MAX_FILES: u64 = 20
+const MAX_LINES: u64 = 300
+
+fn count_of(n: u64, one: str, many: str) -> str {
+    if n == 1 { "1 $one" } else { "$n $many" }
+}
+
+fn show_lines(mut b: html.Buffer, lines: Vec<Line>) -> () {
+    b.open("pre", [("class", "diff")])
+    for i in 0..std.num.min(lines.len(), MAX_LINES) {
+        let kind = match lines[i].mark {
+            "+" => "added"
+            "-" => "removed"
+            " " => "same"
+            _ => "gap"
+        }
+        b.element("span", [("class", kind)], "${lines[i].mark} ${lines[i].text}\n")
+    }
+    if lines.len() > MAX_LINES {
+        b.element("span", [("class", "gap")], "… ${lines.len() - MAX_LINES} more lines\n")
+    }
+    b.close("pre")
+}
+
+fn cut_text(text: str) -> str {
+    let lines = text.split("\n")
+    if lines.len() <= MAX_LINES {
+        return text.clone()
+    }
+    "${std.text.join([lines[i].clone() for i in 0..MAX_LINES], "\n")}\n… ${lines.len() - MAX_LINES} more lines"
+}
+
+/// What a change does to the files. When it does nothing, and `name` is a template, shows what that
+/// template writes now. `line` is the text of the line that failed, if it is known. The page's script looks for `effect`.
+fn effect(mut b: html.Buffer, before: Made, after: Made, name: str, line: str) -> () {
+    b.open("section", [("id", "effect"), ("aria-live", "polite")])
+    let list = differences(before.files, after.files)
+    if !after.wrong.is_empty() {
+        b.element("h2", [], "The files can't be made")
+        b.element("p", [("class", "wrong")], after.wrong)
+        if !line.is_empty() {
+            b.element("pre", [], line)
+        }
+        if before.wrong == after.wrong {
+            b.element("p", [], "It is the same without this change.")
+        }
+    } else if !list.is_empty() {
+        b.element("h2", [], if before.wrong.is_empty() { "${list.len()} of ${count_of(after.files.len(), "file", "files")} would change" } else { "The files can be made again" })
+        for i in 0..std.num.min(list.len(), MAX_FILES) {
+            b.element("h3", [], if list[i].how == "changed" { list[i].path } else if list[i].how == "new" { "${list[i].path}, a new file" } else { "${list[i].path}, no longer made" })
+            show_lines(mut b, list[i].lines)
+        }
+        if list.len() > MAX_FILES {
+            b.element("p", [], "And ${count_of(list.len() - MAX_FILES, "more file", "more files")}.")
+        }
+    } else if name.is_empty() {
+        b.element("h2", [], "No file would change")
+    } else {
+        let mine: Vec<u64> = []
+        for i in 0..after.files.len() {
+            if after.files[i].from.contains(name) {
+                mine.push(i)
+            }
+        }
+        b.element("h2", [], if mine.is_empty() { "It writes no files now" } else { "It writes to ${count_of(mine.len(), "file", "files")}" })
+        for k in 0..std.num.min(mine.len(), 3) {
+            let f = mine[k]
+            b.element("h3", [], after.files[f].path)
+            b.element("pre", [], "\n${cut_text(after.files[f].text)}")
+        }
+        if mine.len() > 3 {
+            b.open("p", [])
+            b.element("a", [("href", "/files")], "See all files")
+            b.close("p")
+        }
+    }
+    b.close("section")
+}

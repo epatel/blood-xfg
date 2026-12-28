@@ -6,8 +6,10 @@ struct Frame {
     query: str
     undo: Option<xfg.Change>
     redo: Option<xfg.Change>
-    /// The node to come back to after an undo.
+    /// The node to come back to after an undo, or one of the pages in [[xfg.web.link]].
     at: str
+    /// Uses the full width and the script of the template editor.
+    editor: bool = false
 }
 
 fn with_path(page: str, path: str) -> str {
@@ -16,7 +18,11 @@ fn with_path(page: str, path: str) -> str {
     out
 }
 
+/// The page for a node, or for `at` as it is when it is one of the pages about files.
 fn link(path: str) -> str {
+    if path == "/files" || path.starts_with("/template?") {
+        return path.clone()
+    }
     if path.is_empty() { "/node" } else { with_path("/node", path) }
 }
 
@@ -48,16 +54,21 @@ fn begin(mut b: html.Buffer, f: Frame) -> () {
     b.void_element("meta", [("name", "viewport"), ("content", "width=device-width, initial-scale=1")])
     b.element("title", [], "${f.title} · xfg")
     b.void_element("link", [("rel", "stylesheet"), ("href", "/style.css")])
+    if f.editor {
+        b.script_src(html.Url.raw_trusted("/live.js"), html.Attrs.new().flag("defer"))
+    }
     b.close("head")
-    b.open("body", [])
+    b.open("body", [("class", if f.editor { "editor" } else { "" })])
     b.open("header", [])
     b.element("a", [("href", "/node"), ("class", "home")], "xfg")
     b.open("form", [("action", "/find"), ("role", "search")])
     b.void_element("input", [("type", "search"), ("name", "q"), ("value", f.query.clone()), ("placeholder", "Find a path or value"), ("aria-label", "Find a path or value")])
     b.close("form")
-    b.open("nav", [("aria-label", "History")])
+    b.open("nav", [("aria-label", "Pages")])
     step_button(mut b, "/undo", "Undo", f.undo, f.at)
     step_button(mut b, "/redo", "Redo", f.redo, f.at)
+    b.element("a", [("href", "/node")], "Model")
+    b.element("a", [("href", "/files")], "Files")
     b.element("a", [("href", "/problems")], "To fix")
     b.element("a", [("href", "/log")], "History")
     b.close("nav")
@@ -141,6 +152,7 @@ fn rows(mut b: html.Buffer, list: Vec<Row>, at: str) -> () {
             seen(mut b, r, at)
             field(mut b, r)
             b.element("button", [], if r.own { "Save" } else { "Set here" })
+            b.element("button", [("formaction", "/preview/set")], "Preview")
             b.close("form")
         }
         b.open("div", [("class", "source")])
@@ -232,12 +244,15 @@ fn problems_page(f: Frame, list: Vec<xfg.Problem>) -> html.Html fails { xfg.Erro
     end(move b)?
 }
 
-fn node_page(t: xfg.Tree, f: Frame, path: str) -> html.Html fails { xfg.Error } {
+fn node_page(t: xfg.Tree, f: Frame, path: str, lib: Vec<xfg.Template>) -> html.Html fails { xfg.Error } {
     let parts = xfg.split_path(path)?
     let b = html.Buffer.new()
     begin(mut b, f)
     crumbs(mut b, path)
     b.element("h1", [], if parts.is_empty() { "Model" } else { parts[parts.len() - 1].clone() })
+    if parts.is_empty() {
+        intro(mut b, make(t, lib), lib.len(), xfg.problems(t)?.len())
+    }
     let kind = kind_of(t, parts)
     if !kind.is_empty() {
         b.open("p", [("class", "kind")])
@@ -342,7 +357,7 @@ fn trouble_page(f: Frame, what: str, typed: str) -> html.Html fails { xfg.Error 
         b.element("pre", [], "\n$typed")
     }
     b.open("p", [])
-    node_link(mut b, f.at, "Back to ${if f.at.is_empty() { "the model" } else { f.at.clone() }}")
+    node_link(mut b, f.at, if f.at.is_empty() { "Back to the model" } else if f.at.starts_with("/") { "Back" } else { "Back to ${f.at}" })
     b.close("p")
     end(move b)?
 }
