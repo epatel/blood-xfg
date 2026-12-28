@@ -1,3 +1,23 @@
 This is a Blood package (`package.blood` + `.blood` files).
 Run `blood guide` for syntax/laws, `blood guide std` for typed stdlib signatures, and `blood guide list` for all topics.
 Run `blood check` and `blood test` after edits (both auto-sync disk).
+Before a commit, run `make check`: check, lint, tests, and the scripts in `self` and `examples`.
+Don't run several `blood build` of this folder at the same time; they stop each other.
+
+## Project stage: Building, before 1.0 (since 2026-12-28)
+
+- Focus: get the core working from end to end, and learn from it. Prefer simple code that is easy to change.
+- Every database has a migration path, also at this stage. This is the user's decision and goes before what
+  `cards/project-lifecycle.md` says about Building. A schema change is a new step in `src/migrate.blood`, with
+  a test database of the version before it. Never edit a step that is committed.
+- Development data is disposable, but say what you wipe before you do it. Keep this data anyway: nothing.
+- Break commands, template tags and other formats freely. Update all callers in the same change. Keep no
+  compatibility code, except the migrations.
+- Test the core logic.
+- Not now: backups, monitoring, scaling.
+- Only the user changes the stage. Propose Running before real users or data that cannot be recreated arrive.
+- Read `cards/project-lifecycle.md` only to change the stage.
+
+## Cards
+
+@CARDS.md

@@ -1,0 +1,58 @@
+SHELL := bash
+OUT ?= xfg
+
+info: menu select
+
+menu:
+	echo "1 make check                - everything to run before a commit"
+	echo "2 make test                 - only blood check and the unit tests"
+	echo "3 make build                - build ./xfg (or OUT=path)"
+	echo "4 make commands             - regenerate src/commands.blood from self/model.xfg"
+	echo "5 make tools                - agent tools: local changes and updates"
+	echo "6 make tools_update         - update the agent tools, then show what changed"
+	echo "7 make update_phony         - update .PHONY in Makefile"
+
+select:
+	read -p ">>> " P ; "$(MAKE)" --no-print-directory menu | grep "^$$P " | cut -d ' ' -f2-3 | bash
+
+.SILENT:
+
+.PHONY: info menu select check test build commands tools tools_update update_phony
+
+# One build is shared by the scripts, which then run at the same time.
+check: test
+	set -e; blood lint; \
+	work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
+	blood build xfg.main -o "$$work/xfg" > /dev/null; \
+	pids=; for t in self examples/codegen examples/depends; do \
+		XFG="$$work/xfg" sh $$t/test.sh > "$$work/$${t##*/}.txt" 2>&1 & pids="$$pids $$!"; \
+	done; \
+	failed=0; for p in $$pids; do wait $$p || failed=1; done; \
+	cat "$$work"/*.txt; \
+	if [ $$failed = 0 ]; then echo "ok: all checks"; else echo "FAILED"; exit 1; fi
+
+test:
+	blood check
+	blood test
+
+build:
+	blood build xfg.main -o "$(OUT)"
+
+commands:
+	sh self/test.sh --write
+
+tools:
+	command -v ast >/dev/null || { echo "ast is not installed: see https://epatel.github.io/ai-setup-tool/"; exit 1; }
+	ast status
+
+tools_update:
+	command -v ast >/dev/null || { echo "ast is not installed: see https://epatel.github.io/ai-setup-tool/"; exit 1; }
+	ast update
+	git diff --stat
+
+update_phony:
+	echo "##### Updating .PHONY targets #####"
+	targets=$$(grep -E '^[a-zA-Z_][a-zA-Z0-9_-]*:' Makefile | grep -v '=' | cut -d: -f1 | tr '\n' ' '); \
+	sed -i.bak "s/^\.PHONY:.*/.PHONY: $$targets/" Makefile && \
+	echo "Updated .PHONY: $$targets" && \
+	rm -f Makefile.bak
