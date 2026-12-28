@@ -126,6 +126,7 @@ h3 { margin: 16px 0 6px; font: 600 13.5px/1.5 var(--mono); overflow-wrap: anywhe
 .lens pre { margin: 0; }
 .lens pre a, .reach a { color: inherit; text-decoration: none; border-radius: 2px; }
 .lens pre a.from { text-decoration: underline dotted color-mix(in srgb, var(--accent) 75%, transparent); text-underline-offset: 3px; }
+.lens pre a.blank { display: inline-block; width: 100%; height: 1.4em; vertical-align: top; }
 .lens pre a:hover, .reach a:hover { background: color-mix(in srgb, var(--ink) 9%, transparent); }
 .lens pre a.for, .reach a.for { background: color-mix(in srgb, var(--accent) 7%, transparent); }
 .lens pre a.same, .reach a.same { background: color-mix(in srgb, var(--accent) 24%, transparent); }
@@ -143,7 +144,9 @@ h3 { margin: 16px 0 6px; font: 600 13.5px/1.5 var(--mono); overflow-wrap: anywhe
 .tweak label { display: flex; gap: 8px; align-items: baseline; font-size: 13px; }
 .tweak label input { flex: none; width: auto; }
 .tweak .cancel { display: none; }
-.trying .tweak .cancel { display: block; }
+.tweak[inert] { opacity: .5; }
+.tweak.line textarea { font: 13.5px/1.5 var(--mono); }
+.trying .tweak:not([inert]) .cancel { display: block; }
 .tweak .files { flex-wrap: wrap; }
 .tweak .files > [name] { flex: 1 0 100%; }
 .tweak .pick { position: static; flex: 1 0 100%; box-shadow: none; }

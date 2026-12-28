@@ -103,7 +103,9 @@ fn pieces_at(t: Tree, vars: Map<str, Value>, traces: Traces, scope: Vec<str>, na
         fail missing(r)
     }
     if !s.done && s.kind == .Text {
-        return split_text(t, vars, traces, s.scope, s.text, by, depth + 1)?
+        let inner = split_text(t, vars, traces, s.scope, s.text, by, depth + 1)?
+        // An empty value was read as well.
+        return if inner.is_empty() { [Piece { text: "", by }] } else { inner }
     }
     if !s.done && s.kind == .List {
         for item in items_of(Value { text: s.text.clone(), kind: .List })? {
@@ -169,6 +171,9 @@ fn pieces_of(t: Tree, vars: Map<str, Value>, traces: Traces, scope: Vec<str>, te
     }
     let read: Option<Vec<Piece>> = try split_text(t, vars, traces, scope, text, [], 0)
     let list = read ?? []
+    if made.is_empty() {
+        return [Piece { text: "", by: all_origins(list) }]
+    }
     // What a file says matters more than where it is from.
     if std.text.join([p.text.clone() for p in list], "") == made { list } else { [Piece { text: made.clone(), by: all_origins(list) }] }
 }

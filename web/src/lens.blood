@@ -30,7 +30,7 @@ struct Look {
 
 /// How a part of the text looks: `here` is the one that was chosen, and `same` what is made of the same.
 fn part_class(m: xfg.Span, n: u64, look: Look) -> str {
-    let kind = if m.by.is_empty() { "own" } else { "from" }
+    let kind = if m.from == m.to { "own blank" } else if m.by.is_empty() { "own" } else { "from" }
     if look.part is .Some(p) {
         if p == n {
             return "$kind here"
@@ -97,7 +97,8 @@ fn reached(files: Vec<xfg.OutFile>, of: str) -> Vec<Reached> {
             if direct {
                 parts += 1
             }
-            if !direct && !xfg.made_for(m, of) {
+            // An empty line has nothing to show there.
+            if m.from == m.to || (!direct && !xfg.made_for(m, of)) {
                 continue
             }
             // The marks are in order, so it is enough to go on from the last one.
@@ -136,7 +137,7 @@ fn value_form(mut b: html.Buffer, t: xfg.Tree, o: xfg.Origin, at: str) -> () fai
         b.element("p", [("class", "help")], "It is read-only.")
         return
     }
-    b.open("form", [("method", "post"), ("action", "/set"), ("class", "tweak row")])
+    b.open("form", [("method", "post"), ("action", "/set"), ("class", "tweak row"), ("data-preview", "/preview/set")])
     seen(mut b, x, at)
     field(mut b, x)
     if !x.complaint.is_empty() {
@@ -164,6 +165,94 @@ fn value_form(mut b: html.Buffer, t: xfg.Tree, o: xfg.Origin, at: str) -> () fai
     b.close("form")
 }
 
+/// How many times a line of a template is written, and in how many files.
+fn written(files: Vec<xfg.OutFile>, m: xfg.Span) -> (u64, u64) {
+    let times: u64 = 0
+    let among: u64 = 0
+    for f in files {
+        let had = times
+        for i in 0..f.marks.len() {
+            let x = f.marks[i]
+            // A line can have several parts.
+            let begins = i == 0 || f.marks[i - 1].line != x.line || f.marks[i - 1].template != x.template || f.marks[i - 1].scope != x.scope
+            if begins && x.line == m.line && x.template == m.template {
+                times += 1
+            }
+        }
+        if times > had {
+            among += 1
+        }
+    }
+    (times, among)
+}
+
+/// Changes the line of a template that a part is written by. It may become several lines.
+fn line_form(mut b: html.Buffer, x: xfg.Template, m: xfg.Span, at: str) -> () {
+    let body = x.body.replace("\r\n", "\n")
+    let lines = body.split("\n")
+    if m.line > lines.len() {
+        return
+    }
+    let line = lines[m.line - 1]
+    b.open("form", [("method", "post"), ("action", "/line"), ("class", "tweak line"), ("data-preview", "/preview/line")])
+    hidden(mut b, "place", "${m.template}, line ${m.line}")
+    hidden(mut b, "name", m.template)
+    hidden(mut b, "line", "${m.line}")
+    hidden(mut b, "scope", m.scope)
+    hidden(mut b, "body", body)
+    hidden(mut b, "was", line)
+    hidden(mut b, "at", at)
+    b.element("textarea", [("name", "value"), ("rows", "${std.num.min(line.len() / 34 + 1, 8)}"), ("aria-label", "Line ${m.line} of ${m.template}"), ("spellcheck", "false")], "\n$line")
+    b.open("label", [])
+    b.void_element("input", [("type", "checkbox"), ("name", "cut"), ("value", "yes")])
+    b.text("Remove this line")
+    b.close("label")
+    b.element("button", [], "Save")
+    b.element("button", [("formaction", "/preview/line")], "Preview")
+    b.close("form")
+}
+
+/// The template with the line in the form changed. Fails unless it is still as the page showed it.
+fn with_line(lib: Vec<xfg.Template>, form: Vec<(str, str)>) -> xfg.Template fails { xfg.Error } {
+    let name = text_in(form, "name")
+    let .Some(x) = find_one(lib, name) else {
+        fail xfg.error(.Refused, "the template $name was removed by someone else meanwhile")
+    }
+    let body = x.body.replace("\r\n", "\n")
+    let lines = body.split("\n")
+    let line = std.num.parse_u64(text_in(form, "line")) ?? 0
+    if body != text_in(form, "body") || line == 0 || line > lines.len() || lines[line - 1] != text_in(form, "was") {
+        fail xfg.error(.Refused, "the template $name was changed by someone else meanwhile")
+    }
+    let next: Vec<str> = []
+    for i in 0..lines.len() {
+        if i != line - 1 {
+            next.push(lines[i].clone())
+        } else if text_in(form, "cut").is_empty() {
+            next.push(text_in(form, "value"))
+        }
+    }
+    xfg.Template { name, body: with_ends(std.text.join(next, "\n"), x.body), entry: x.entry }
+}
+
+/// The part to show after a line was changed: one by the same line for the same node, near where it was.
+fn part_after(f: xfg.OutFile, form: Vec<(str, str)>, was: u64) -> u64 {
+    let line = std.num.parse_u64(text_in(form, "line")) ?? 0
+    let best: Option<u64> = .None
+    for i in 0..f.marks.len() {
+        let m = f.marks[i]
+        if m.line == line && m.template == text_in(form, "name") && m.scope == text_in(form, "scope") {
+            let far = if i > was { i - was } else { was - i }
+            let old = best ?? std.u64.MAX
+            let old_far = if old > was { old - was } else { was - old }
+            if best.is_none() || far < old_far {
+                best = .Some(i)
+            }
+        }
+    }
+    best ?? was
+}
+
 /// What made the chosen part, or how to choose one.
 fn panel(mut b: html.Buffer, t: xfg.Tree, files: Vec<xfg.OutFile>, file: xfg.OutFile, look: Look, lib: Vec<xfg.Template>) -> () fails { xfg.Error } {
     b.open("aside", [("id", "origin"), ("aria-live", "polite")])
@@ -184,7 +273,11 @@ fn panel(mut b: html.Buffer, t: xfg.Tree, files: Vec<xfg.OutFile>, file: xfg.Out
         return
     }
     let m = file.marks[n]
-    b.element("code", [("class", "chosen")], cut_text(file.text[m.from..m.to].clone()))
+    if m.from == m.to {
+        b.element("p", [], "An empty line")
+    } else {
+        b.element("code", [("class", "chosen")], cut_text(file.text[m.from..m.to].clone()))
+    }
     if !m.by.is_empty() {
         let first = m.by[0]
         b.element("h2", [], "Comes from")
@@ -236,9 +329,10 @@ fn panel(mut b: html.Buffer, t: xfg.Tree, files: Vec<xfg.OutFile>, file: xfg.Out
     b.element("a", [("href", line_link(m.template, m.line))], "${m.template}, line ${m.line}")
     b.close("p")
     if find_one(lib, m.template) is .Some(x) {
-        let lines = x.body.split("\n")
-        if m.line <= lines.len() {
-            b.element("code", [("class", "chosen")], lines[m.line - 1])
+        line_form(mut b, x, m, part_link(file.path, n))
+        let count = written(files, m)
+        if count.0 > 1 {
+            b.element("p", [("class", "help")], "It is written ${count.0} times, in ${count_of(count.1, "file", "files")}.")
         }
     }
     b.close("aside")
@@ -356,7 +450,10 @@ const putParts = (pre, parts) => {
   for (const node of nodes) {
     const text = node.data, end = at + text.length, out = document.createDocumentFragment();
     for (let from = at; from < end;) {
-      while (i < parts.length && parts[i].to <= from) i++;
+      for (; i < parts.length && parts[i].to <= from; i++) {
+        // An empty line.
+        if (parts[i].from === from && parts[i].to === from) out.append(parts[i].link.cloneNode(false));
+      }
       const p = parts[i], inside = p && p.from <= from;
       const to = Math.min(end, inside ? p.to : p ? p.from : end), piece = text.slice(from - at, to - at);
       if (inside) {
@@ -372,18 +469,21 @@ const putParts = (pre, parts) => {
 };
 let looking = 0, trying, tries = 0;
 const lens = document.querySelector('.lens');
-const tweak = () => document.querySelector('#origin .tweak');
-// While a value is changed, what that does to all files is shown instead of the file.
+const tweaks = () => [...document.querySelectorAll('#origin .tweak')];
+// The one of them that something was typed in. The other can't be used meanwhile, or that would be lost.
+const tweak = () => tweaks().find(f => typed(f) || f.elements.cut?.checked);
+// While a value or a line is changed, what that does to all files is shown instead of the file.
 const tryOut = async () => {
   const mine = ++tries, form = tweak();
-  if (!form || !typed(form)) {
+  for (const f of tweaks()) f.inert = !!form && f !== form;
+  if (!form) {
     lens.classList.remove('trying');
     document.getElementById('effect')?.remove();
     return;
   }
   let next = null, wrong = 'xfg-web does not answer. Is it still running?';
   try {
-    const reply = await fetch('/preview/set', { method: 'POST', body: new URLSearchParams(new FormData(form)) });
+    const reply = await fetch(form.dataset.preview, { method: 'POST', body: new URLSearchParams(new FormData(form)) });
     const page = new DOMParser().parseFromString(await reply.text(), 'text/html');
     next = page.getElementById('effect');
     wrong = page.querySelector('main p')?.textContent ?? 'No preview.';
@@ -402,10 +502,8 @@ const tryOut = async () => {
   lens.prepend(next);
   lens.classList.add('trying');
 };
-// The panel is replaced when something else is chosen, so its form is found anew each time.
-const dressTweak = () => {
-  const form = tweak();
-  if (!form) return;
+// The panel is replaced when something else is chosen, so its forms are found anew each time.
+const dressTweak = () => tweaks().forEach(form => {
   const cancel = document.createElement('button');
   cancel.type = 'button';
   cancel.className = 'cancel';
@@ -415,7 +513,7 @@ const dressTweak = () => {
     form.elements.value.dispatchEvent(new Event('input', { bubbles: true }));
   });
   form.querySelector('[formaction]').replaceWith(cancel);
-};
+});
 lens?.addEventListener('input', () => {
   tries++;
   clearTimeout(trying);
@@ -423,7 +521,7 @@ lens?.addEventListener('input', () => {
 });
 addEventListener('beforeunload', e => {
   const form = tweak();
-  if (form && form !== sending && typed(form)) e.preventDefault();
+  if (form && form !== sending) e.preventDefault();
 });
 addEventListener('pageshow', () => { if (lens) tryOut(); });
 document.querySelector('.lens pre')?.addEventListener('click', async e => {

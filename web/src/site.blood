@@ -165,6 +165,7 @@ fn plan_of(t: xfg.Tree, lib: Vec<xfg.Template>, id: u32, form: Vec<(str, str)>) 
             Plan { path: place, lines: told_renaming(r, value.trim()), action: "/rename", button: "Rename", look: r.look.clone() }
         }
         30 => Plan { path: place, lines: told_edits(t, form)?, action: "/ui/save", button: "Save" }
+        37 => Plan { path: "", lines: compare("${text_in(form, "was")}\n", if text_in(form, "cut").is_empty() { "$value\n" } else { "" }), action: "/line", button: "Save" }
         22 => Plan { path: place, lines: compare("$place\n${xfg.show_tree(t, place)?}", ""), action: "/remove", button: "Delete" }
         _ => {
             let list = typed_in(form)
@@ -447,6 +448,19 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock, s
                 let _ = xfg.close_change()?
             }
         }
+        37 => {
+            let lib = xfg.templates()?
+            let next = with_line(lib, form)?
+            if value != text_in(form, "was") || !text_in(form, "cut").is_empty() {
+                xfg.open_change("web: template ${next.name}, line ${text_in(form, "line")}")?
+                xfg.put_template(next)?
+                let _ = xfg.close_change()?
+                let made = make(xfg.load_with_files()?, xfg.templates()?)
+                if !made.wrong.is_empty() {
+                    fail xfg.error(.Refused, "the files can't be made with that: ${made.wrong}")
+                }
+            }
+        }
         17 => {
             let typed = typed_template(xfg.templates()?, form)?
             xfg.open_change("web: template rm ${typed.name}")?
@@ -539,14 +553,15 @@ fn change(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.s
     }
     if at.starts_with("/file?") {
         // Its name may have come from the value too.
-        let name = text_in(http.Form.parse(at["/file?".len()..at.len()]), "name")
-        let there = false
-        for x in make(xfg.load_with_files()?, xfg.templates()?).files {
-            there = there || x.path == name
+        let query = http.Form.parse(at["/file?".len()..at.len()])
+        let name = text_in(query, "name")
+        let to = "/files"
+        for x in trace(xfg.load_with_files()?, xfg.templates()?).files {
+            if x.path == name {
+                to = if id == 37 { part_link(name, part_after(x, form, std.num.parse_u64(text_in(query, "part")) ?? 0)) } else { at.clone() }
+            }
         }
-        if !there {
-            at = "/files"
-        }
+        at = to
     }
     let did = if id == 13 || id == 14 { text_in(form, "id") } else { "" }
     if link(at) == at {
@@ -608,6 +623,8 @@ fn answer(req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock, std
             preview(26, form)?
         } else if req.route_id() == 32 {
             preview(30, form)?
+        } else if req.route_id() == 38 {
+            preview(37, form)?
         } else if req.route_id() == 33 {
             supposed_page(form)?
         } else if req.route_id() == 34 {
@@ -651,6 +668,8 @@ pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock, std.sys.Fs, x
         b.add(.Get, "/file", 7)?
         b.add(.Get, "/reach", 35)?
         b.add(.Get, "/pick", 36)?
+        b.add(.Post, "/line", 37)?
+        b.add(.Post, "/preview/line", 38)?
         b.add(.Get, "/template", 8)?
         b.add(.Get, "/live.js", 9)?
         b.add(.Get, "/highlight.js", 28)?

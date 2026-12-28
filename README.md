@@ -136,7 +136,11 @@ kind, that includes what others inherit from it.
 
 The value can be changed right there, beside the file. While you do, every line that changes is shown, in all
 files, and nothing is stored until "Save". An inherited value can be changed only here, or where it is
-inherited from, for all that inherit it. The generated text itself is not edited: what a template says is changed in the template.
+inherited from, for all that inherit it.
+
+So can the line of the template that wrote it, which may become several lines or be removed. Empty lines can be clicked too. It says how many times that line
+is written, since a change to it reaches all of them. A line that the files can't be made with is refused. Lines with a % tag
+write nothing themselves, so those are changed in the template editor.
 
 `src/origin.blood` works out where each part of a file comes from, only when that is asked for.
 

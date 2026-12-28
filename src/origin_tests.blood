@@ -42,3 +42,11 @@ test "blocks, conditions and variables pass on what they were made of" {
         assert made_for(f.marks[4].clone(), "l")
     }
 }
+
+test "an empty line says what made it" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let f = traced("none { value = \"\" }", "a\n\n$$(none)\nb\\\n\n\\\nc\n")?
+        assert f.text == "a\n\n\nb\nc\n"
+        assert told(f) == "2 [a] \n3 [] \n4 [] none\n5 [b] \n8 [c] "
+    }
+}

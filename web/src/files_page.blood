@@ -145,7 +145,7 @@ struct Plan {
 fn preview_page(f: Frame, plan: Plan, form: Vec<(str, str)>, before: Made, after: Made) -> html.Html fails { xfg.Error } {
     let b = html.Buffer.new()
     begin(mut b, f)
-    if !f.at.starts_with("/ui?") {
+    if !f.at.starts_with("/ui?") && plan.action != "/line" {
         crumbs(mut b, plan.path)
     }
     b.element("h1", [], if plan.action == "/remove" { "Not deleted yet" } else if plan.action == "/rename" { "Not renamed yet" } else { "Not saved yet" })

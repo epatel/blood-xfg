@@ -700,7 +700,7 @@ test "a value is changed from a file that has it" {
         assert page.contains("class=\"tweak row\"") && page.contains("value=\"site.shop.port\" checked") && page.contains("value=\"kinds.web.port\"")
         assert page.contains("name=\"at\" value=\"/file?name=conf&amp;part=0\"")
         // A name is not a value to change here.
-        assert !get("/file?name=conf&part=3").contains("class=\"tweak")
+        assert !get("/file?name=conf&part=3").contains("class=\"tweak row")
         let form: Vec<(str, str)> = [("place", "site.shop.port"), ("was", "80"), ("from", "kinds.web.port"), ("at", at.clone()), ("value", "81")]
         let all = form.clone()
         all.push(("to", "kinds.web.port"))
@@ -715,5 +715,49 @@ test "a value is changed from a file that has it" {
         assert value("site.shop.port")? == "81" && value("site.blog.port")? == "81"
         // The file is called something else after this.
         assert send("/set", [("place", "site.shop.file"), ("was", "conf"), ("from", "site.shop.file"), ("at", at.clone()), ("value", "other")]) == "303 /files"
+    }
+}
+
+test "a line of a template is changed from a file that it writes" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
+        sample()?
+        xfg.set_isa("site.blog", "kinds.web")?
+        let body = "%block:site%\n%ifdef:this.port%\n%file:$$(this#name)%\nport $$(port)\nend\n%endfile%\n%endif%\n%endblock%\n"
+        xfg.put_template(xfg.Template { name: "conf", body: body.replace("\n", "\r\n"), entry: true })?
+        let at = "/file?name=blog&part=1"
+        let page = get(at)
+        assert page.contains("data-preview=\"/preview/line\"") && page.contains(">\nport $$(port)</textarea>")
+        assert page.contains("It is written 2 times, in 2 files.")
+        let form: Vec<(str, str)> = [("name", "conf"), ("line", "4"), ("scope", "site.blog"), ("body", body.clone()), ("was", "port $$(port)"), ("at", at.clone())]
+        let good = form.clone()
+        good.push(("value", "# $$(this#name)\nlisten $$(port)"))
+        let shown = send("/preview/line", good)
+        assert shown.contains("2 of 2 files would change") && shown.contains("listen 80")
+        assert xfg.template("conf")?.body.contains("port $$(port)\r\n")
+        let bad = form.clone()
+        bad.push(("value", "port $$(nope)"))
+        assert send("/preview/line", bad).contains("the files can&#39;t be made with that: conf:4: not found: nope")
+        assert send("/line", bad).starts_with("409 ") && xfg.template("conf")?.body.contains("port $$(port)\r\n")
+        assert send("/line", good) == "303 $at"
+        assert xfg.template("conf")?.body == body.replace("port $$(port)", "# $$(this#name)\nlisten $$(port)").replace("\n", "\r\n")
+        assert send("/line", good).contains("changed by someone else")
+        assert send("/undo", [("id", undo_id()?), ("at", at.clone())]).starts_with("303 $at&did=")
+        assert xfg.template("conf")?.body == body.replace("\n", "\r\n")
+    }
+}
+
+test "an empty line is removed from a file" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
+        sample()?
+        let body = "%file:f%\na\n\n  b\n%endfile%\n"
+        xfg.put_template(xfg.Template { name: "t", body: body.clone(), entry: true })?
+        let at = "/file?name=f&part=1"
+        assert get("/file?name=f").contains("class=\"own blank\" data-part=\"1\" draggable=\"false\" tabindex=\"-1\"></a>\n")
+        assert get(at).contains("An empty line")
+        let form: Vec<(str, str)> = [("name", "t"), ("line", "3"), ("scope", ""), ("body", body.clone()), ("was", ""), ("value", ""), ("cut", "yes"), ("at", at.clone())]
+        assert send("/preview/line", form).contains("1 of 1 file would change")
+        assert send("/line", form) == "303 $at"
+        assert xfg.template("t")?.body == "%file:f%\na\n  b\n%endfile%\n"
+        assert get(at).contains("  b</a>")
     }
 }

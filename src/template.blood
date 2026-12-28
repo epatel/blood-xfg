@@ -13,7 +13,8 @@ pub struct OutFile {
     pub text: str
     /// The templates that wrote something in it.
     pub from: Vec<str> = []
-    /// What made each part of the text, in order, if that was asked for. Ends of lines are left out.
+    /// What made each part of the text, in order, if that was asked for. Ends of lines are left out,
+    /// so what is an empty line has nothing in it.
     pub marks: Vec<Span> = []
     /// The values that its name was made of.
     pub named: Vec<Origin> = []
@@ -189,6 +190,11 @@ fn put_line(mut r: Render, p: Place, at: u64, line: str, pieces: Vec<Piece>) -> 
             r.files[i].marks.push(Span { from, to, by: x.by.clone(), template: p.name.clone(), line: at + 1, scope: std.text.join(p.scope, "."), because: p.because.clone() })
         }
         from = to
+    }
+    // An empty line has a mark too, with nothing in it, so that it can be told what made it.
+    let ended = stop < r.files[i].text.len()
+    if !pieces.is_empty() && stop == start && ended && (start == 0 || r.files[i].text.byte(start - 1) == '\n') {
+        r.files[i].marks.push(Span { from: start, to: start, by: all_origins(pieces), template: p.name.clone(), line: at + 1, scope: std.text.join(p.scope, "."), because: p.because.clone() })
     }
 }
 
