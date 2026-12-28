@@ -323,14 +323,34 @@ fn tag_words(a: xfg.Around) -> str {
 }
 
 /// The loops and conditions that a part is inside of, each with its line to change.
-fn around_it(mut b: html.Buffer, m: xfg.Span, lib: Vec<xfg.Template>, at: str) -> () fails { xfg.Error } {
+fn around_it(mut b: html.Buffer, t: xfg.Tree, m: xfg.Span, lib: Vec<xfg.Template>, at: str) -> () fails { xfg.Error } {
     if m.around.is_empty() {
         return
     }
     b.element("h2", [], "Why it is here")
-    for a in m.around {
+    for i in 0..m.around.len() {
+        let a = m.around[i]
         b.open("details", [("class", "around")])
         b.element("summary", [], tag_words(a))
+        if a.word == "block" && !a.says.is_empty() {
+            let names = xfg.child_names(t, xfg.split_path(a.says)?)
+            // The one this text is for, or the last if it is for something else by now.
+            let like = names[names.len() - 1].clone()
+            for name in names {
+                let one = join(a.says, name)
+                if m.scope == one || m.scope.starts_with("$one.") {
+                    like = name.clone()
+                }
+            }
+            another_form(mut b, another(t, a.says, join(a.says, like), [])?, "more-$i", [("at", at.clone()), ("near_name", m.template.clone()), ("near_line", "${m.line}")])
+        }
+        if a.word == "each" && (m.by.is_empty() || m.by[0].place != a.says) {
+            for o in a.by {
+                if o.place == a.says {
+                    value_form(mut b, t, o, at)?
+                }
+            }
+        }
         b.open("p", [])
         b.element("a", [("href", line_link(a.template, a.line))], "${a.template}, line ${a.line}")
         b.close("p")
@@ -340,11 +360,11 @@ fn around_it(mut b: html.Buffer, m: xfg.Span, lib: Vec<xfg.Template>, at: str) -
         if !a.by.is_empty() {
             b.open("p", [("class", "help")])
             b.text("It looks at ")
-            for i in 0..a.by.len() {
-                if i > 0 {
+            for k in 0..a.by.len() {
+                if k > 0 {
                     b.text(", ")
                 }
-                place_link(mut b, a.by[i])
+                place_link(mut b, a.by[k])
             }
             b.close("p")
         }
@@ -424,7 +444,7 @@ fn panel(mut b: html.Buffer, undo: Option<xfg.Change>, t: xfg.Tree, files: Vec<x
         node_link(mut b, scope, scope)
         b.close("p")
     }
-    around_it(mut b, m, lib, part_link(file.path, n))?
+    around_it(mut b, t, m, lib, part_link(file.path, n))?
     b.element("h2", [], "Written in")
     b.open("p", [])
     b.element("a", [("href", line_link(m.template, m.line))], "${m.template}, line ${m.line}")
@@ -572,7 +592,24 @@ let looking = 0, trying, tries = 0;
 const lens = document.querySelector('.lens');
 const tweaks = () => [...document.querySelectorAll('#origin .tweak')];
 // The one of them that something was typed in. The other can't be used meanwhile, or that would be lost.
-const tweak = () => tweaks().find(f => typed(f) || f.elements.cut?.checked);
+const moved = e => e.options ? !([...e.options].find(o => o.defaultSelected) ?? e.options[0])?.selected
+  : e.name && e.type !== 'hidden' && 'defaultValue' in e && e.value !== e.defaultValue;
+const tweak = () => tweaks().find(f => f.matches('.another') ? [...f.elements].some(moved) : typed(f) || f.elements.cut?.checked);
+// What a new one needs follows from its kind and from what else is chosen.
+const refill = async form => {
+  const needs = form.querySelector('.needs'), mine = form.asked = (form.asked ?? 0) + 1;
+  try {
+    const reply = await fetch('/another/form', { method: 'POST', body: new URLSearchParams(new FormData(form)) });
+    const next = new DOMParser().parseFromString(await reply.text(), 'text/html').querySelector('.needs');
+    if (!next || mine !== form.asked) return;
+    const at = document.activeElement?.id;
+    needs.querySelectorAll('[id]').forEach((e, i) => { const other = next.querySelectorAll('[id]')[i]; if (other && e.name === other.name) other.id = e.id; });
+    needs.replaceWith(next);
+    dress(next);
+    if (at) next.querySelector('#' + CSS.escape(at))?.focus();
+    form.dispatchEvent(new Event('input', { bubbles: true }));
+  } catch {}
+};
 // While a value or a line is changed, what that does to all files is shown instead of the file.
 const tryOut = async () => {
   const mine = ++tries, form = tweak();
@@ -588,7 +625,7 @@ const tryOut = async () => {
     const page = new DOMParser().parseFromString(await reply.text(), 'text/html');
     next = page.getElementById('effect');
     // A new name changes more than files, and there can be something to look at.
-    if (form.matches('.name')) next?.prepend(...page.querySelectorAll('#look, #plan'));
+    if (form.matches('.name, .another')) next?.prepend(...page.querySelectorAll('#look, #plan'));
     wrong = page.querySelector('main p')?.textContent ?? 'No preview.';
   } catch {}
   if (mine !== tries) return;
@@ -605,17 +642,28 @@ const tryOut = async () => {
   lens.prepend(next);
   lens.classList.add('trying');
 };
+// The fields as they were before they got pickers and such, to go back to.
+const firsts = new Map();
+const keepFirst = () => tweaks().forEach(f => { const n = f.querySelector('.needs'); if (n) firsts.set(f, n.cloneNode(true)); });
 // The panel is replaced when something else is chosen, so its forms are found anew each time.
 const dressTweak = () => tweaks().forEach(form => {
+  const first = firsts.get(form);
   const cancel = document.createElement('button');
   cancel.type = 'button';
   cancel.className = 'cancel';
   cancel.textContent = 'Cancel';
   cancel.addEventListener('click', () => {
+    if (first) {
+      form.asked = (form.asked ?? 0) + 1;
+      form.querySelector('.needs').replaceWith(first.cloneNode(true));
+      dress(form.querySelector('.needs'));
+    }
     form.reset();
-    form.elements.value.dispatchEvent(new Event('input', { bubbles: true }));
+    (form.elements.value ?? form).dispatchEvent(new Event('input', { bubbles: true }));
   });
+  form.querySelector('.refill')?.remove();
   form.querySelector('[formaction]').replaceWith(cancel);
+  if (first) form.addEventListener('change', e => { if (e.target.options) refill(form); });
 });
 lens?.addEventListener('input', () => {
   tries++;
@@ -640,6 +688,7 @@ document.querySelector('.lens pre')?.addEventListener('click', async e => {
     const next = page.getElementById('origin');
     if (!next) throw 0;
     document.getElementById('origin').replaceWith(next);
+    keepFirst();
     dress(next);
     dressTweak();
     // Undo leads back to the part that is chosen now.

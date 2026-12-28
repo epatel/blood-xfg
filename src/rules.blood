@@ -98,6 +98,23 @@ pub fn variants(t: Tree, path: str) -> Vec<str> fails { Error } {
     if out.is_empty() { [path_of(t, base)] } else { out }
 }
 
+/// The kinds that something beside a node of kind `kind` can be: all variants of what it builds on.
+pub fn kinds_beside(t: Tree, kind: str) -> Vec<str> fails { Error } {
+    let top = kind_node(t, kind)?
+    let home = t.nodes[top].parent
+    while t.nodes[top].isa is .Some(next) {
+        if t.nodes[next].parent != home {
+            break
+        }
+        top = next
+    }
+    let out = variants(t, path_of(t, top))?
+    if !out.contains(kind) {
+        out.push(kind.clone())
+    }
+    out
+}
+
 fn kind_node(t: Tree, path: str) -> u64 fails { Error } {
     let from = sources(t, split_path(path)?)
     if from.is_empty() || path.is_empty() {
@@ -399,6 +416,11 @@ fn offered(t: Tree, mut out: Set<u64>) -> () fails { Error } {
 /// Every place whose value breaks its rule, inherited places too. Nodes that others are a kind of are
 /// left out with all that is in them, since what they lack is for those others to fill in.
 pub fn problems(t: Tree) -> Vec<Problem> fails { Error } {
+    problems_in(t, "")?
+}
+
+/// As [[xfg.problems]], for what is in one stored node.
+pub fn problems_in(t: Tree, path: str) -> Vec<Problem> fails { Error } {
     let bases = Set.new<u64>()
     for n in t.nodes {
         if n.isa is .Some(base) {
@@ -408,7 +430,10 @@ pub fn problems(t: Tree) -> Vec<Problem> fails { Error } {
     offered(t, mut bases)?
     let out: Vec<Problem> = []
     let above: Vec<u64> = []
-    visit(t, bases, "", [0], true, mut above, mut out)?
+    let from: Vec<u64> = if path.is_empty() { [0] } else { sources(t, split_path(path)?) }
+    if !from.is_empty() {
+        visit(t, bases, path, from, true, mut above, mut out)?
+    }
     out
 }
 

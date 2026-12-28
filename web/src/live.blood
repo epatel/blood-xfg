@@ -40,6 +40,7 @@ if (form && wanted) {
   area.setSelectionRange(from, from + (lines[wanted - 1] ?? '').length);
   area.scrollTop = (wanted - 1) * parseFloat(getComputedStyle(area).lineHeight) - area.clientHeight / 2;
 }
+keepFirst();
 dress(document);
 dressTweak();
 const here = document.querySelector('.lens a.here')?.getBoundingClientRect();

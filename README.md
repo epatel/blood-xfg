@@ -146,6 +146,9 @@ is written, since a change to it reaches all of them. A line that the files can'
 to change it, or to take it away with the line that ends it. A line that a condition leaves out can't be clicked,
 since it isn't in the file; change the condition in the template editor.
 
+A loop can be given another node to go through: open it, name the new one and say what kind it is. It asks for what
+that kind requires, and shows what the new one adds to every file. Choices start as they are in the one beside it.
+
 `src/origin.blood` works out where each part of a file comes from, only when that is asked for.
 
 Files, the lines a preview shows, and templates in the editor have colours when the name of the file ends with

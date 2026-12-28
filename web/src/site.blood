@@ -166,6 +166,7 @@ fn plan_of(t: xfg.Tree, lib: Vec<xfg.Template>, id: u32, form: Vec<(str, str)>) 
         }
         30 => Plan { path: place, lines: told_edits(t, form)?, action: "/ui/save", button: "Save" }
         37 => Plan { path: "", lines: compare("${text_in(form, "was")}\n", if text_in(form, "cut").is_empty() { "$value\n" } else { "" }), action: "/line", button: "Save" }
+        39 => Plan { path: "", lines: told_another(form), action: "/another", button: "Add" }
         22 => Plan { path: place, lines: compare("$place\n${xfg.show_tree(t, place)?}", ""), action: "/remove", button: "Delete" }
         _ => {
             let list = typed_in(form)
@@ -461,6 +462,7 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock, s
                 }
             }
         }
+        39 => add_another(form)?
         17 => {
             let typed = typed_template(xfg.templates()?, form)?
             xfg.open_change("web: template rm ${typed.name}")?
@@ -569,6 +571,9 @@ fn change(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.s
                 to = if id == 37 { part_link(name, part_after(x, form, part ?? 0)) } else if part is .Some(n) { part_link(name, n) } else { file_link(name) }
             }
         }
+        if id == 39 {
+            to = shown_at(after, form, name) ?? to
+        }
         at = to
     }
     let did = if id == 13 || id == 14 { text_in(form, "id") } else { "" }
@@ -633,6 +638,10 @@ fn answer(req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock, std
             preview(30, form)?
         } else if req.route_id() == 38 {
             preview(37, form)?
+        } else if req.route_id() == 40 {
+            preview(39, form)?
+        } else if req.route_id() == 41 {
+            http.Response.html(200, another_page(frame("Add", "", text_in(form, "at"))?, xfg.load_with_files()?, form)?)
         } else if req.route_id() == 33 {
             supposed_page(form)?
         } else if req.route_id() == 34 {
@@ -678,6 +687,9 @@ pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock, std.sys.Fs, x
         b.add(.Get, "/pick", 36)?
         b.add(.Post, "/line", 37)?
         b.add(.Post, "/preview/line", 38)?
+        b.add(.Post, "/another", 39)?
+        b.add(.Post, "/preview/another", 40)?
+        b.add(.Post, "/another/form", 41)?
         b.add(.Get, "/template", 8)?
         b.add(.Get, "/live.js", 9)?
         b.add(.Get, "/highlight.js", 28)?

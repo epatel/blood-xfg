@@ -1,0 +1,230 @@
+namespace xfg.web
+
+/// A node to add beside one that a loop goes through.
+struct Another {
+    /// What the loop goes through.
+    holder: str
+    /// The one beside it that the new one is to be like.
+    like: str
+    name: str
+    kind: str
+    kinds: Vec<str>
+    /// The values it has to be given, by their paths from the new node.
+    needs: Vec<Need>
+}
+
+struct Need {
+    rel: str
+    row: Row
+    /// What the one beside it has, when that isn't filled in.
+    beside: str
+}
+
+/// `rel` seen from `path`, where nothing is the node itself.
+fn below(path: str, rel: str) -> str {
+    if rel.is_empty() { path.clone() } else { join(path, rel) }
+}
+
+/// What a new node needs. The form has what was filled in, and is empty at first. Choices are filled in as
+/// they are in the one beside it. Text isn't, since that is mostly what tells them apart.
+fn another(t: xfg.Tree, holder: str, like: str, form: Vec<(str, str)>) -> Another fails { xfg.Error } {
+    let taken = xfg.child_names(t, xfg.split_path(holder)?)
+    let own = own_kind(t, like)?
+    let kinds: Vec<str> = if own.is_empty() { [] } else { xfg.kinds_beside(t, own)? }
+    let kind = text_in(form, "kind")
+    if kind.is_empty() {
+        kind = own.clone()
+    }
+    if !kind.is_empty() && !kinds.contains(kind) {
+        fail xfg.error(.Refused, "'$kind' can't be added to $holder")
+    }
+    let name = text_in(form, "name").trim().clone()
+    // It needs some name to be worked out with.
+    let stand_in = "new"
+    let n: u64 = 2
+    while taken.contains(stand_in) {
+        stand_in = "new$n"
+        n += 1
+    }
+    let path = join(holder, stand_in)
+    let bare = xfg.with_node(t, path, kind, [])?
+    let rels: Vec<str> = []
+    if kind.is_empty() {
+        for x in own_rows(t, like)? {
+            if xfg.parse_ref(x.place).attr == "value" && !x.from.is_empty() && !x.rule.readonly {
+                rels.push("")
+            }
+        }
+        for x in value_rows(t, like)? {
+            if !x.from.is_empty() && !x.rule.readonly {
+                rels.push(x.label.clone())
+            }
+        }
+    } else {
+        for p in xfg.problems_in(bare, path)? {
+            if !xfg.rule_of(bare, p.path)?.readonly {
+                rels.push(if p.path == path { "" } else { p.path[path.len() + 1..p.path.len()].clone() })
+            }
+        }
+    }
+    let values: Vec<(str, xfg.Value)> = []
+    let notes: Vec<str> = []
+    for rel in rels {
+        let there = below(like, rel)
+        let old = if row(t, rel, there, "value")? is .Some(r) { r.raw.clone() } else { "" }
+        let here = xfg.parse_ref(below(path, rel))
+        let rule = xfg.rule_of(bare, here.path)?
+        let chosen = kind.is_empty() || !rule.choices.is_empty() || !rule.of.is_empty() || rule.waits
+        let sent: Option<str> = http.Form.get_cloned(form, "value.$rel")
+        let value = sent ?? if chosen { old.clone() } else { "" }
+        notes.push(if chosen { "" } else { old })
+        if !value.is_empty() {
+            values.push((rel.clone(), if kind.is_empty() { xfg.draft_for(t, xfg.parse_ref(there), value)? } else { xfg.draft_for(bare, here, value)? }))
+        }
+    }
+    let full = xfg.with_node(t, path, kind, values)?
+    let needs: Vec<Need> = []
+    for i in 0..rels.len() {
+        let rel = rels[i]
+        let found = row(full, rel, below(path, rel), "value")?
+        if found is .Some(r) {
+            needs.push(Need { rel: rel.clone(), row: r.clone(), beside: notes[i].clone() })
+        }
+    }
+    Another { holder: holder.clone(), like: like.clone(), name, kind, kinds, needs }
+}
+
+/// `id` makes the ids of its fields differ from those of others on the page.
+fn another_form(mut b: html.Buffer, a: Another, id: str, back: Vec<(str, str)>) -> () {
+    b.open("form", [("method", "post"), ("action", "/another"), ("class", "tweak another"), ("data-preview", "/preview/another")])
+    hidden(mut b, "place", a.holder)
+    hidden(mut b, "like", a.like)
+    for x in back {
+        hidden(mut b, x.0, x.1)
+    }
+    b.void_element("input", [("name", "name"), ("value", a.name.clone()), ("placeholder", "name of a new one"), ("aria-label", "Name of a new one in ${a.holder}"), ("required", ""), ("autocomplete", "off"), ("spellcheck", "false")])
+    if a.kinds.len() > 1 {
+        b.element_with("select", { mut tag =>
+            tag.attr("name", "kind")
+            tag.attr("aria-label", "What it is")
+        }, { mut b =>
+            for k in a.kinds {
+                choice(mut b, k, k, k == a.kind)
+            }
+        })
+        b.element("button", [("formaction", "/another/form"), ("formnovalidate", ""), ("class", "refill")], "Show what this kind needs")
+    } else if !a.kind.is_empty() {
+        hidden(mut b, "kind", a.kind)
+    }
+    b.open("div", [("class", "needs")])
+    for i in 0..a.needs.len() {
+        let x = a.needs[i]
+        let field_id = "$id-$i"
+        b.element("label", [("for", field_id.clone())], if !x.row.rule.label.is_empty() { x.row.rule.label.clone() } else if x.rel.is_empty() { "value" } else { x.rel.clone() })
+        sheet_field(mut b, x.row, field_id)
+        if !x.row.raw.is_empty() && !x.row.complaint.is_empty() {
+            b.element("div", [("class", "wrong")], x.row.complaint)
+        }
+        if !x.row.rule.help.is_empty() {
+            b.element("div", [("class", "help")], x.row.rule.help)
+        }
+        if !x.beside.is_empty() {
+            b.element("div", [("class", "help")], "${a.like} has ${cut_text(x.beside)}")
+        }
+    }
+    b.close("div")
+    b.element("button", [], "Add")
+    b.element("button", [("formaction", "/preview/another")], "Preview")
+    b.close("form")
+}
+
+/// The form for the kind that was chosen, with what follows from what is filled in.
+fn another_page(f: Frame, t: xfg.Tree, form: Vec<(str, str)>) -> html.Html fails { xfg.Error } {
+    let b = html.Buffer.new()
+    begin(mut b, f)
+    let a = another(t, text_in(form, "place"), text_in(form, "like"), form)?
+    b.element("h1", [], "Not added yet")
+    b.element("p", [("class", "kind")], a.holder)
+    another_form(mut b, a, "more", [(k.clone(), text_in(form, k)) for k in ["at", "near_name", "near_line"]])
+    b.open("p", [])
+    b.element("a", [("href", link(f.at))], "Don't add it")
+    b.close("p")
+    end(move b)?
+}
+
+fn told_another(form: Vec<(str, str)>) -> Vec<Line> {
+    let path = join(text_in(form, "place"), text_in(form, "name").trim())
+    let kind = text_in(form, "kind")
+    let out: Vec<Line> = [Line { mark: "+", text: if kind.is_empty() { path.clone() } else { "$path is a $kind" } }]
+    for pair in form {
+        if pair.0.starts_with("value.") && !pair.1.is_empty() {
+            let rel = pair.0["value.".len()..pair.0.len()].clone()
+            for line in "${below(path, rel)} = ${pair.1}".split("\n") {
+                out.push(Line { mark: "+", text: line.trim().clone() })
+            }
+        }
+    }
+    out
+}
+
+/// Adds what the form says, unless something in it is missing or wrong.
+fn add_another(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    let t = xfg.load_with_files()?
+    let a = another(t, text_in(form, "place"), text_in(form, "like"), form)?
+    if a.name.is_empty() {
+        fail xfg.error(.Refused, "it needs a name")
+    }
+    xfg.check_name(a.name)?
+    let path = join(a.holder, a.name)
+    if !xfg.sources(t, xfg.split_path(path)?).is_empty() {
+        fail xfg.error(.Refused, "there is a '$path' already")
+    }
+    xfg.open_change(if a.kind.is_empty() { "web: add $path" } else { "web: isa $path ${a.kind}" })?
+    let _ = xfg.ensure_path(path)?
+    if !a.kind.is_empty() {
+        xfg.set_isa(path, a.kind)?
+    }
+    let bare = xfg.load_with_files()?
+    for x in a.needs {
+        let value = text_in(form, "value.${x.rel}")
+        if value.is_empty() {
+            continue
+        }
+        let here = xfg.parse_ref(below(path, x.rel))
+        let there = xfg.parse_ref(below(a.like, x.rel))
+        xfg.assign(here, if a.kind.is_empty() { xfg.draft_for(t, there, value)? } else { xfg.draft_for(bare, here, value)? })?
+    }
+    let wrong = xfg.problems_in(xfg.load_with_files()?, path)?
+    if !wrong.is_empty() {
+        fail xfg.error(.Refused, "${wrong[0].path}: ${wrong[0].what}")
+    }
+    let _ = xfg.close_change()?
+    let made = make(xfg.load_with_files()?, xfg.templates()?)
+    if !made.wrong.is_empty() {
+        fail xfg.error(.Refused, "the files can't be made with that: ${made.wrong}")
+    }
+}
+
+/// Where the new one shows: by the line that was chosen for the one beside it, in the same file if it can be.
+fn shown_at(files: Vec<xfg.OutFile>, form: Vec<(str, str)>, name: str) -> Option<str> {
+    let path = join(text_in(form, "place"), text_in(form, "name").trim())
+    let line = std.num.parse_u64(text_in(form, "near_line")) ?? 0
+    let best: Option<str> = .None
+    let best_rank: u64 = 0
+    for f in files {
+        for i in 0..f.marks.len() {
+            let m = f.marks[i]
+            if m.scope != path && !m.scope.starts_with("$path.") {
+                continue
+            }
+            // The line counts most, then the file, then that it is something from the model.
+            let same_line = m.line == line && m.template == text_in(form, "near_name")
+            let rank: u64 = 1 + (if same_line { 4 } else { 0 }) + (if f.path == name { 2 } else { 0 }) + (if m.by.is_empty() { 0 } else { 1 })
+            if rank > best_rank {
+                best = .Some(part_link(f.path, i))
+                best_rank = rank
+            }
+        }
+    }
+    best
+}

@@ -805,3 +805,62 @@ test "a loop and a condition are changed from a file" {
         assert xfg.template("t")?.body == "%file:f%\n%block:site%\n$$(this#name)\n%endblock%\n%endfile%\n"
     }
 }
+
+test "another node is added from a file" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
+        xfg.create()?
+        for x in [("kinds.any.note", "n"), ("kinds.text.size", "1"), ("list.a.size", "2"), ("types.t", ""), ("list.b.of", "types.t")] {
+            xfg.set(xfg.parse_ref(x.0), x.1)?
+        }
+        xfg.set(xfg.parse_ref("kinds.many.of#form-kind"), "kinds.type")?
+        xfg.set(xfg.parse_ref("kinds.many.of#form-required"), "yes")?
+        xfg.set(xfg.parse_ref("kinds.many.title#form-required"), "yes")?
+        xfg.set(xfg.parse_ref("kinds.type"), "")?
+        xfg.set(xfg.parse_ref("list.b.title"), "Bees")?
+        for x in [("kinds.text", "kinds.any"), ("kinds.many", "kinds.any"), ("types.t", "kinds.type"), ("list.a", "kinds.text"), ("list.b", "kinds.many")] {
+            xfg.set_isa(x.0, x.1)?
+        }
+        xfg.put_template(xfg.Template { name: "t", body: "%file:f%\n%block:list%\n$$(this#name) $$(this.note)\n%endblock%\n%endfile%\n", entry: true })?
+        let page = get("/file?name=f&part=0")
+        assert page.contains("action=\"/another\"") && page.contains("<option value=\"kinds.text\" selected=\"\">") && page.contains("<option value=\"kinds.many\">")
+        assert page.contains("<div class=\"needs\"></div>")
+        let base: Vec<(str, str)> = [("place", "list"), ("like", "list.a"), ("near_name", "t"), ("near_line", "3"), ("at", "/file?name=f&part=0")]
+        let plain = base.clone()
+        plain.push(("name", "c"))
+        plain.push(("kind", "kinds.text"))
+        assert send("/preview/another", plain).contains("list.c is a kinds.text")
+        assert xfg.sources(xfg.load()?, ["list", "c"]).is_empty()
+        let many = base.clone()
+        many.push(("name", "d"))
+        many.push(("kind", "kinds.many"))
+        let asked = send("/another/form", many)
+        assert asked.contains("name=\"value.of\"") && asked.contains("name=\"value.title\"") && !asked.contains("value.note")
+        // What the one beside it has is chosen already, but text is only told.
+        many[1] = ("like", "list.b")
+        let alike = send("/another/form", many)
+        assert alike.contains("<option value=\"types.t\" selected=\"\">") && alike.contains("list.b has Bees")
+        assert send("/another", many).contains("list.d.")
+        many.push(("value.of", "types.t"))
+        many.push(("value.title", "Dees"))
+        assert send("/another", many) == "303 /file?name=f&part=6"
+        assert value("list.d.title")? == "Dees" && value("list.d.of")? == "types.t"
+        assert send("/another", many).starts_with("409 ")
+        let odd = base.clone()
+        odd.push(("name", "e"))
+        odd.push(("kind", "types.t"))
+        assert send("/another", odd).starts_with("409 ")
+    }
+}
+
+test "another node without a kind has the values of the one beside it" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
+        xfg.create()?
+        xfg.assign(xfg.parse_ref("list.a.size"), xfg.value_as("2", .Number)?)?
+        xfg.put_template(xfg.Template { name: "t", body: "%block:list%\n%file:$$(this#name)%\n$$(size)\n%endfile%\n%endblock%\n", entry: true })?
+        let page = get("/file?name=a&part=0")
+        assert page.contains("name=\"value.size\" value=\"2\"")
+        let form: Vec<(str, str)> = [("place", "list"), ("like", "list.a"), ("near_name", "t"), ("near_line", "3"), ("at", "/file?name=a&part=0"), ("name", "b"), ("value.size", "3")]
+        assert send("/another", form) == "303 /file?name=b&part=0"
+        assert xfg.typed_value_of(xfg.load()?, xfg.parse_ref("list.b.size"))?.kind == .Number && value("list.b.size")? == "3"
+    }
+}

@@ -149,6 +149,10 @@ h3 { margin: 16px 0 6px; font: 600 13.5px/1.5 var(--mono); overflow-wrap: anywhe
 #origin .around > :not(summary) { margin-left: 14px; }
 .tweak[inert] { opacity: .5; }
 .tweak.line textarea { font: 13.5px/1.5 var(--mono); }
+.needs { display: grid; gap: 6px; }
+.needs:empty { display: none; }
+.needs > label { margin-top: 4px; }
+.needs > * { min-width: 0; }
 .trying .tweak:not([inert]) .cancel { display: block; }
 .tweak .files { flex-wrap: wrap; }
 .tweak .files > [name] { flex: 1 0 100%; }

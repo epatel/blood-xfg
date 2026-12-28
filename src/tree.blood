@@ -186,3 +186,39 @@ pub fn resolve(t: Tree, scope: Vec<str>, path: str) -> Option<Vec<str>> fails { 
     let far = relative_path([], path)?
     if sources(t, far).is_empty() { .None } else { .Some(far) }
 }
+
+/// The model as it would be with a node at `path` that is a kind of `kind`, if that isn't empty, and with
+/// values in it by their paths from there. Nothing is stored.
+pub fn with_node(t: Tree, path: str, kind: str, values: Vec<(str, Value)>) -> Tree fails { Error } {
+    let out = t.clone()
+    let node = grow(mut out, path)?
+    if !kind.is_empty() {
+        let from = sources(t, split_path(kind)?)
+        if from.is_empty() {
+            fail error(.NotFound, "'$kind'")
+        }
+        out.nodes[node].isa = .Some(from[0])
+    }
+    for x in values {
+        let at = grow(mut out, "$path${if x.0.is_empty() { "" } else { "." }}${x.0}")?
+        out.nodes[at].attrs.insert("value", x.1.clone())
+    }
+    out
+}
+
+fn grow(mut t: Tree, path: str) -> u64 fails { Error } {
+    let at: u64 = 0
+    for name in split_path(path)? {
+        let next = own_child(t, at, name)
+        if next is .Some(id) {
+            at = id
+        } else {
+            check_name(name)?
+            let id = t.nodes.len()
+            t.nodes.push(Node { name: name.clone(), parent: at, isa: .None, children: [], attrs: Map.new<str, Value>() })
+            t.nodes[at].children.push(id)
+            at = id
+        }
+    }
+    at
+}
