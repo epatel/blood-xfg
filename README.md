@@ -39,6 +39,20 @@ An agent can know this from the start. `xfg card` prints a page with the idea, a
 references and templates are written. It needs no database. Put it where the agents of a project read, such as
 `xfg card > cards/xfg.md` with a line in `CARDS.md`, or add it to `AGENTS.md`. Here it is [`cards/xfg.md`](cards/xfg.md).
 
+Several commands can be one change, which is made in full or not at all, and which one `xfg undo` takes back. They are
+in a file, one on each line, or piped in:
+
+```sh
+xfg try do <<'END'                               # the same without try saves it
+isa site.sthlm.comp.blog kinds.web
+set site.sthlm.comp.blog.port 8080
+set 'site.sthlm.comp.blog#note' "Until the shop has one."
+END
+```
+
+They are quoted as in a shell, with `#` for comments, but nothing is expanded: `$(host)` needs no quotes to stay as it
+is. If one fails, xfg tells its line and saves nothing.
+
 What they say is taken from the model: [notes](#notes), and the [rules](#rules-for-values) such as `form-help`. Where a
 note is missing that would have helped, they say so.
 

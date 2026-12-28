@@ -29,6 +29,18 @@ Quote what has `$(` or `#` in it with `'…'`, or the shell changes it.
 To add one more of something, make it a kind of what the others are a kind of, not of one of them:
 `xfg isa screens.crew kinds.list_screen`.
 
+What takes several commands can be one change, which is made in full or not at all. Write them in a file, one on each
+line, without `xfg` and quoted as in a shell. See what they do with `xfg try do FILE`, and make it so with `xfg do FILE`.
+They can also be piped in:
+
+```sh
+xfg try do <<'END'
+isa screens.crew kinds.list_screen
+set screens.crew.title Crew
+set 'screens.crew#note' 'Only those on duty.'
+END
+```
+
 To add a new sort of something, find the kind that is closest, and make a kind of that beside it: `xfg isa kinds.NEW
 CLOSEST`. Set what those of it have in common, and give what is new a rule. `xfg set 'kinds.NEW.columns#form-help'
 '…'` is enough to say that there is a `columns`. See with `xfg template show NAME` how templates use such kinds.
@@ -50,6 +62,7 @@ CLOSEST`. Set what those of it have in common, and give what is new a rule. `xfg
 | `xfg rm <path>` | Remove a node and everything below it |
 | `xfg rename <path> <name>` | Give PATH another NAME, and change what refers to it |
 | `xfg move <path> [before]` | Move PATH before its sibling BEFORE; without BEFORE, last |
+| `xfg do [file]` | Run the commands in FILE, one on each line, or those piped in, as one change: all or none |
 | `xfg try <command…>` | Tell what COMMAND would do to the files, and save nothing: xfg try set PATH VALUE |
 | `xfg undo` | Take back the latest change |
 | `xfg redo` | Make the change that was undone last again |

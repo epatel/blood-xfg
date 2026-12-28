@@ -99,8 +99,9 @@ fn run_command(c: Xfg) -> () needs { Home, sql.Db, std.sys.Clock, std.sys.Env, s
         .Rename { path, name } => tell_renaming(rename(path, name)?)?
         .Move { path, before } => move_node(path, before)?
         .Template { command } => run_template(command)?
-        // Handled before this, since it is another command that runs.
+        // Handled before this, since these run other commands.
         .Try { .. } => {}
+        .Do { .. } => {}
         .Undo => tell(undo()?)?
         .Redo => tell(redo()?)?
         .Log { path } => std.sys.Stdio.write_out(show_log(path ?? "")?)?
@@ -128,13 +129,77 @@ fn run_command(c: Xfg) -> () needs { Home, sql.Db, std.sys.Clock, std.sys.Env, s
     }
 }
 
+/// A command of those that `xfg do` runs, and where it is.
+struct Step {
+    at: str
+    command: Xfg
+}
+
+/// Reads the commands for `xfg do`, from a file or from what is piped in.
+fn read_steps(file: Option<str>) -> Vec<Step> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, Error } {
+    let name = file ?? "-"
+    let text = if name == "-" { std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()? } else { std.sys.Fs.read_text(name)? }
+    let out: Vec<Step> = []
+    for s in read_script(text)? {
+        let at = "line ${s.line}"
+        let c = try { cli.parse<Xfg>(s.words)? } catch {
+            u => fail Error { kind: .Syntax, what: if u.code == 0 { "'${std.text.join(s.words, " ")}' changes nothing" } else { (u.message.lines())[0].replace("error: ", "") }, at: at.clone() }
+        }
+        if !writes(c) || c is .Do { .. } {
+            fail Error { kind: .Refused, what: "'${std.text.join(s.words, " ")}' can't be one of several; only commands that change something can, such as set, isa, rm or template put", at: at.clone() }
+        }
+        out.push(Step { at, command: move c })
+    }
+    if out.is_empty() {
+        fail error(.Refused, "there are no commands in ${if name == "-" { "what was given" } else { "'$name'" }}")
+    }
+    out
+}
+
+/// Runs a command, or those of `xfg do` in turn, and says which of them failed.
+fn run_steps(c: Xfg, steps: Vec<Step>) -> () needs { Home, sql.Db, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { sql.Error, std.sys.IoError, std.Malformed, Error } {
+    if steps.is_empty() {
+        run_command(c)?
+        return
+    }
+    for s in steps {
+        try {
+            run_command(s.command)?
+        } catch {
+            Error { kind, what, at } => fail Error { kind, what: what.clone(), at: if at.is_empty() { s.at.clone() } else { "${s.at}: $at" } }
+            e => fail e
+        }
+    }
+}
+
+/// What is wrong with the values that were set, as things are after all of it.
+fn wrong_sets(t: Tree, c: Xfg, steps: Vec<Step>) -> Vec<str> fails { Error } {
+    let paths: Vec<str> = []
+    if c is .Set { path, .. } {
+        paths.push(path.clone())
+    }
+    for s in steps {
+        if s.command is .Set { path, .. } {
+            if !paths.contains(path) { paths.push(path.clone()) }
+        }
+    }
+    let out: Vec<str> = []
+    for path in paths {
+        let r = parse_ref(path)
+        if wrong_with(t, r)? is .Some(what) {
+            out.push("${ref_text(r)}: $what")
+        }
+    }
+    out
+}
+
 /// Carries what a change would do out of the transaction that is rolled back by failing with it.
 struct Tried {
     told: str
 }
 
 /// Makes the change, sees what it did, and always fails.
-fn try_command(c: Xfg) -> () needs { Home, sql.Db, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { sql.Error, std.sys.IoError, std.Malformed, Error, Tried } {
+fn try_command(c: Xfg, steps: Vec<Step>) -> () needs { Home, sql.Db, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { sql.Error, std.sys.IoError, std.Malformed, Error, Tried } {
     if !(writes(c) || c is .Undo || c is .Redo) {
         fail error(.Refused, "only a command that changes the database can be tried, such as set, isa, rm or template put")
     }
@@ -142,15 +207,11 @@ fn try_command(c: Xfg) -> () needs { Home, sql.Db, std.sys.Clock, std.sys.Env, s
     let before = make_files(t, templates()?)
     let was = wrong_values(t)?
     std.sys.Stdio.write_out("Only tried: nothing is saved.\n")?
-    run_command(c)?
+    run_steps(c, steps)?
     let next = load_with_files()?
     let now = wrong_values(next)?
-    if c is .Set { path, .. } {
-        let r = parse_ref(path)
-        if wrong_with(next, r)? is .Some(what) {
-            let line = "${ref_text(r)}: $what"
-            if !now.contains(line) { now.push(line) }
-        }
+    for line in wrong_sets(next, c, steps)? {
+        if !now.contains(line) { now.push(line.clone()) }
     }
     fail Tried { told: tell_effect(before, make_files(next, templates()?), was, now) }
 }
@@ -160,11 +221,10 @@ fn ref_text(r: Ref) -> str {
 }
 
 /// Says so when a value that was just set is wrong. It is saved all the same, since what it needs may come next.
-fn warn(c: Xfg) -> () needs { Home, sql.Db, std.sys.Fs, std.sys.Stdio } fails { sql.Error, Error } {
-    if c is .Set { path, .. } {
-        let r = parse_ref(path)
-        if wrong_with(load_with_files()?, r)? is .Some(what) {
-            std.sys.Stdio.eprintln("xfg: saved, but ${ref_text(r)}: $what")
+fn warn(c: Xfg, steps: Vec<Step>) -> () needs { Home, sql.Db, std.sys.Fs, std.sys.Stdio } fails { sql.Error, Error } {
+    if c is .Set { .. } || !steps.is_empty() {
+        for line in wrong_sets(load_with_files()?, c, steps)? {
+            std.sys.Stdio.eprintln("xfg: saved, but $line")
         }
     }
 }
@@ -172,6 +232,7 @@ fn warn(c: Xfg) -> () needs { Home, sql.Db, std.sys.Fs, std.sys.Stdio } fails { 
 fn writes(c: Xfg) -> bool {
     match c {
         .Set { .. } => true
+        .Do { .. } => true
         .Unset { .. } => true
         .Isa { .. } => true
         .Rm { .. } => true
@@ -190,6 +251,7 @@ fn run_in(db: str, c: Xfg, what: str, trying: bool) -> () needs { std.sys.Clock,
         std.sys.Stdio.write_out(card())?
         return
     }
+    let steps = if c is .Do { file } { read_steps(file)? } else { [] }
     let there = std.sys.Fs.exists(db)?
     if c is .Init && !trying {
         if there {
@@ -207,7 +269,7 @@ fn run_in(db: str, c: Xfg, what: str, trying: bool) -> () needs { std.sys.Clock,
         }
         if trying {
             try {
-                sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { try_command(c)? } }?
+                sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { try_command(c, steps)? } }?
             } catch {
                 Tried { told } => std.sys.Stdio.write_out(told)?
                 e => fail e
@@ -222,9 +284,12 @@ fn run_in(db: str, c: Xfg, what: str, trying: bool) -> () needs { std.sys.Clock,
                 provide { sql.InTx(tx.id()) } {
                     if writes(c) {
                         open_change(what)?
-                        run_command(c)?
-                        warn(c)?
-                        let _ = close_change()?
+                        run_steps(c, steps)?
+                        warn(c, steps)?
+                        let changed = close_change()?
+                        if !steps.is_empty() {
+                            std.sys.Stdio.write_out("${number_of(steps.len(), "command", "commands")}, ${if changed { "saved as one change" } else { "and nothing changed" }}\n")?
+                        }
                     } else {
                         run_command(c)?
                     }

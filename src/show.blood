@@ -133,6 +133,7 @@ pub fn show_model(t: Tree, lib: Vec<Template>) -> str fails { Error } {
         ("xfg uses PATH", "first, to see which lines of the files a value ends up in"),
         ("xfg try COMMAND", "what a command here would do to the files, without saving: xfg try set PATH VALUE"),
         ("xfg set PATH VALUE", "a value, or with PATH#note why something is as it is"),
+        ("xfg do FILE", "several such commands as one change; try do FILE first"),
         ("xfg isa NEW.PATH KIND", "another of a kind; xfg show KIND tells what to set in it"),
         ("xfg template put NAME FILE", "what the files are written by; xfg template show NAME prints one"),
         ("xfg gen DIR", "makes the files, and xfg undo takes back the last change"),

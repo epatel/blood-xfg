@@ -76,6 +76,26 @@ if ! grep -q '^+     Fly$' "$work/try.txt" || ! cmp "$work/before.txt" "$work/af
 fi
 echo "ok: xfg try tells what would change, and changes nothing"
 
+# Several commands are one change, made in full or not at all.
+everything "$work/text3" > "$work/before.txt"
+printf '%s\n' "set 'enums.Xfg#about' Other" "unset 'enums.Nope#about'" > "$work/bad.txt"
+if "$work/xfg2" do "$work/bad.txt" 2> "$work/said.txt" || ! grep -q '^xfg: line 2: ' "$work/said.txt"; then
+    cat "$work/said.txt"
+    echo "FAILED: xfg do has to say which command fails"
+    exit 1
+fi
+everything "$work/text4" > "$work/after.txt"
+cmp "$work/before.txt" "$work/after.txt"
+printf '%s\n' "set 'enums.Xfg#about' Other" "set enums.More.x '\$(y)'" "rename enums.More Most" "set enums.Gone.x 1" "isa enums.Gone" | "$work/xfg2" do > "$work/said.txt"
+grep -q '^5 commands, saved as one change$' "$work/said.txt"
+"$work/xfg2" undo > /dev/null
+"$work/xfg2" export "$work/text5"
+diff -r "$work/text4" "$work/text5"
+"$work/xfg2" redo > /dev/null
+"$work/xfg2" tree enums.Most | grep -qF '$(y)'
+"$work/xfg2" undo > /dev/null
+echo "ok: xfg do makes one change of several commands, or none"
+
 # A command in the model but not in main.blood has to be refused.
 "$work/xfg2" set 'enums.Xfg.commands.Fly#help' 'Not handled anywhere'
 "$work/xfg2" gen out > /dev/null

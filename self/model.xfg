@@ -74,6 +74,10 @@ enums {
         help = "Manage templates"
         args { command { isa = "kinds.subcommand" type = "TemplateCommand" } }
       }
+      Do {
+        help = "Run the commands in FILE, one on each line, or those piped in, as one change: all or none"
+        args { file { isa = "kinds.optional" } }
+      }
       Try {
         help = "Tell what COMMAND would do to the files, and save nothing: xfg try set PATH VALUE"
         args { command { isa = "kinds.rest" } }

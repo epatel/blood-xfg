@@ -1,0 +1,105 @@
+namespace xfg
+
+// Several commands in one text, for `xfg do`.
+
+/// One command, in words, and the line it begins on.
+@derive(Eq, Show)
+pub struct Said {
+    pub line: u64
+    pub words: Vec<str>
+}
+
+const TAB: u8 = 9
+const NEWLINE: u8 = 10
+const RETURN: u8 = 13
+const SPACE: u8 = 32
+const QUOTE: u8 = 34
+const HASH: u8 = 35
+const APOSTROPHE: u8 = 39
+const BACKSLASH: u8 = 92
+
+/// Reads commands as a shell does, one on each line, with `'…'`, `"…"`, `\` and `#` comments. Nothing is
+/// expanded, so `$(path)` is what it says, and a quoted text can go on over several lines. `xfg` in front
+/// of a command may be left out.
+pub fn read_script(text: str) -> Vec<Said> fails { Error } {
+    let out: Vec<Said> = []
+    let words: Vec<str> = []
+    let word = std.bytes.Bytes.new()
+    // A word can be empty, as '' is.
+    let inside = false
+    let line: u64 = 1
+    let began: u64 = 1
+    let i: u64 = 0
+    while i <= text.len() {
+        let c = if i < text.len() { text.byte(i) } else { NEWLINE }
+        if c == NEWLINE || c == SPACE || c == TAB || c == RETURN {
+            if inside {
+                words.push(script_word(word, line)?)
+                word.clear()
+                inside = false
+            }
+            if c == NEWLINE {
+                if !words.is_empty() {
+                    let from: u64 = if words[0] == "xfg" { 1 } else { 0 }
+                    out.push(Said { line: began, words: words.slice(from, words.len()) })
+                    words.clear()
+                }
+                line += 1
+            }
+            i += 1
+            continue
+        }
+        if words.is_empty() && !inside {
+            began = line
+        }
+        if c == HASH && !inside {
+            while i < text.len() && text.byte(i) != NEWLINE {
+                i += 1
+            }
+            continue
+        }
+        if c == BACKSLASH {
+            if i + 1 < text.len() && text.byte(i + 1) == NEWLINE {
+                line += 1
+            } else {
+                inside = true
+                word.push_byte(if i + 1 < text.len() { text.byte(i + 1) } else { BACKSLASH })
+            }
+            i += 2
+            continue
+        }
+        inside = true
+        if c != APOSTROPHE && c != QUOTE {
+            word.push_byte(c)
+            i += 1
+            continue
+        }
+        let opened = line
+        i += 1
+        while i < text.len() && text.byte(i) != c {
+            let b = text.byte(i)
+            if b == BACKSLASH && c == QUOTE && i + 1 < text.len() && "\"\\$$`".contains(text[i + 1..text.floor_char_boundary(i + 2)]) && text.is_char_boundary(i + 2) {
+                i += 1
+                b = text.byte(i)
+            }
+            if b == NEWLINE {
+                line += 1
+            }
+            word.push_byte(b)
+            i += 1
+        }
+        if i >= text.len() {
+            fail Error { kind: .Syntax, what: "a quote that isn't closed", at: "line $opened" }
+        }
+        i += 1
+    }
+    out
+}
+
+fn script_word(word: std.bytes.Bytes, line: u64) -> str fails { Error } {
+    try {
+        word.to_str()?
+    } catch {
+        std.Malformed { .. } => fail Error { kind: .Syntax, what: "not UTF-8 text", at: "line $line" }
+    }
+}

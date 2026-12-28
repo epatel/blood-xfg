@@ -1,0 +1,24 @@
+namespace xfg
+
+fn script_said(text: str) -> str fails { Error } {
+    std.text.join(["${s.line}:${std.text.join(s.words, "|")}" for s in read_script(text)?], "\n")
+}
+
+test "commands are read as a shell reads them, but nothing is expanded" {
+    assert script_said("")? == "" && script_said("\n  # only a comment\n")? == ""
+    assert script_said("xfg isa a.b k\n\n# next\nset a.b.url 'http://$$(host)/'  # why\r\n")? == "1:isa|a.b|k\n4:set|a.b.url|http://$$(host)/"
+    assert script_said("set 'a#note' \"it's $$(x) \\\"so\\\" \\$$(y) \\n\"")? == "1:set|a#note|it's $$(x) \"so\" $$(y) \\n"
+    assert script_said("set a#note b#c")? == "1:set|a#note|b#c"
+    assert script_said("set a 'it'\\''s' ")? == "1:set|a|it's"
+    assert script_said("set a ''")? == "1:set|a|"
+    assert script_said("set a \\\n  b\nset åäö \"é\\é\"")? == "1:set|a|b\n3:set|åäö|é\\é"
+}
+
+test "a quoted text can have several lines, and what follows keeps its line" {
+    assert script_said("set a 'one\ntwo'\nrm b")? == "1:set|a|one\ntwo\n3:rm|b"
+}
+
+test "a quote that isn't closed is told with its line" {
+    let what = try { script_said("rm a\nset b 'x\ny\n")? } catch { e => describe(e) }
+    assert what == "line 2: syntax error: a quote that isn't closed"
+}
