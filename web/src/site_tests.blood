@@ -1035,7 +1035,7 @@ test "the model is written as text, and what others wrote there isn't lost unask
         assert page.contains("+       value = &quot;81&quot;") && page.contains("+ port 81") && !page.contains("Someone else")
         let old = text_mark(xfg.text_there("text")?)
         std.sys.write_text("text/entry/t", "theirs\n")?
-        assert get("/generate").contains("Someone else has changed the text") && get("/generate").contains("+ theirs")
+        assert get("/generate").contains("Someone else has changed the text") && get("/generate").contains("+ theirs") && get("/generate").contains("Take their changes")
         assert send("/generate", [("id", undo_id()?), ("text", old), ("replace", "yes")]).contains("was changed meanwhile")
         assert replace_text("")?.contains("that would be lost") && std.sys.Fs.read_text("text/entry/t")? == "theirs\n" && std.sys.Fs.read_text("out/f")? == "port 80\n"
         assert replace_text("yes")? == "303 /generate?done=1" && std.sys.Fs.read_text("text/entry/t")?.contains("%endfile%")
@@ -1043,5 +1043,35 @@ test "the model is written as text, and what others wrote there isn't lost unask
         xfg.set(xfg.parse_ref("kinds.web.port#form-type"), "int")?
         xfg.set(xfg.parse_ref("site.shop.port"), "many")?
         assert replace_text("yes")?.starts_with("409 ") && !std.sys.Fs.read_text("text/model.xfg")?.contains("many")
+    }
+}
+
+fn take(pick: Vec<(str, str)>) -> str needs { http.App, sql.Db, std.sys.Fs } fails { sql.Error, xfg.Error, std.sys.IoError } {
+    let form: Vec<(str, str)> = [("id", undo_id()?), ("text", text_mark(xfg.text_there("text")?))]
+    for x in pick { form.push(x.clone()) }
+    send("/take", form)
+}
+
+test "what others changed in the text is taken into the database" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, std.sys.Process.Test, xfg.Beside("x.db"), Into(Setup { out: "", script: "", text: "text", db: "x.db", xfg: "", temp: "tmp" }), Site(8391) } {
+        sample()?
+        assert replace_text("")? == "303 /generate?done=1" && take([])?.contains("nothing to take")
+        let was = std.sys.Fs.read_text("text/model.xfg")?
+        // Another layout is nothing to ask about.
+        std.sys.write_text("text/model.xfg", was.replace("\n", "\n\n"))?
+        assert !get("/generate").contains("Someone else") && !get("/generate").contains("name=\"replace\"")
+        std.sys.write_text("text/model.xfg", "${was.replace("sthlm", "oslo").replace("\"80\"", "\"90\"")}extra {\n  isa = \"site\"\n}\n")?
+        xfg.set(xfg.parse_ref("kinds.web.port"), "81")?
+        let page = get("/generate")
+        assert page.contains("- site.host = sthlm\n</span><span class=\"added\">+ site.host = oslo") && page.contains("+ extra is a site") && page.contains("kinds.web.port was changed here too") && page.contains("+ kinds.web.port = 90")
+        assert take([])?.contains("choose which to have") && value("site.host")? == "sthlm"
+        assert take([("pick.attr kinds.web.port#value", "mine")])? == "303 /generate"
+        assert value("site.host")? == "oslo" && value("kinds.web.port")? == "81" && value("extra.host")? == "oslo"
+        // Then only what is from here is left to write.
+        let after = get("/generate")
+        assert !after.contains("Someone else") && after.contains("+       value = &quot;81&quot;") && !after.contains("oslo") && !after.contains("name=\"replace\"")
+        assert send("/undo", [("id", undo_id()?), ("at", "/generate")]).starts_with("303 ") && value("site.host")? == "sthlm" && xfg.load()?.nodes.len() == 9
+        std.sys.write_text("text/model.xfg", "site {")?
+        assert get("/generate").contains("can&#39;t be taken into the database") && take([])?.starts_with("409 ")
     }
 }

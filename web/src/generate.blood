@@ -136,18 +136,38 @@ struct TextCopy {
     there: Vec<xfg.OutFile>
     last: Vec<xfg.OutFile>
     next: Vec<xfg.OutFile>
+    /// Someone else has said something there since that the database doesn't say.
+    lost: bool
+    /// What they changed, if that can be told, or why it can't.
+    merge: Option<xfg.Merge>
+    trouble: str
 }
 
-fn text_copy() -> TextCopy needs { sql.Db, std.sys.Fs, Target } fails { sql.Error, xfg.Error } {
+fn text_copy() -> TextCopy needs { sql.Db, std.sys.Clock, std.sys.Fs, Target } fails { sql.Error, xfg.Error } {
     if Target.text().is_empty() {
-        return TextCopy { there: [], last: [], next: [] }
+        return TextCopy { there: [], last: [], next: [], lost: false, merge: .None, trouble: "" }
     }
     let there = try { xfg.text_there(Target.text())? } catch {
         std.sys.IoError { kind, path } => fail told(kind, path)
         xfg.Error { kind, what, at } => fail xfg.Error { kind, what: what.clone(), at: at.clone() }
     }
     // What is in files that values point at is not a part of the model.
-    TextCopy { there, last: xfg.last_text()?, next: xfg.text_files(xfg.load()?, xfg.templates()?) }
+    let c = TextCopy { there, last: xfg.last_text()?, next: xfg.text_files(xfg.load()?, xfg.templates()?), lost: false, merge: .None, trouble: "" }
+    c.lost = !xfg.text_lost(c.last, c.there, c.next).is_empty()
+    if c.lost && !c.last.is_empty() {
+        try {
+            let m = xfg.merge_text(c.last, c.there)?
+            // It may only be laid out in another way.
+            c.lost = !m.takings.is_empty() || !m.moved.is_empty()
+            c.merge = .Some(m)
+        } catch {
+            xfg.Error { kind, what, at } => {
+                c.trouble = xfg.describe(xfg.Error { kind, what: what.clone(), at: at.clone() })
+            }
+            e => fail e
+        }
+    }
+    c
 }
 
 /// Tells the text in the folder from any other, so that only what a page showed is replaced.
@@ -159,8 +179,117 @@ fn text_mark(files: Vec<xfg.OutFile>) -> str {
     "${h.finish()}"
 }
 
-fn only(files: Vec<xfg.OutFile>, paths: Vec<str>) -> Vec<xfg.OutFile> {
-    [f.clone() for f in files if paths.contains(f.path)]
+/// One thing that they changed, as lines to take away and to add.
+fn taking_lines(x: xfg.Taking) -> Vec<Line> {
+    let cut = x.fact.find(" ") ?? 0
+    let what = x.fact[0..cut].clone()
+    let r = xfg.parse_ref(x.fact[cut + 1..x.fact.len()].clone())
+    let place = if r.attr == "value" { r.path.clone() } else { "${r.path}#${r.attr}" }
+    if what == "template" {
+        // The first line is the folder it is in.
+        let lines = compare(x.mine ?? "", x.theirs ?? "")
+        return shorten(if lines[0].mark == " " { lines.slice(1, lines.len()) } else { lines })
+    }
+    let out: Vec<Line> = []
+    for side in [("-", x.mine.clone()), ("+", x.theirs.clone())] {
+        if side.1 is .Some(v) {
+            let text = v.replace("\n", " / ")
+            out.push(Line { mark: side.0.clone(), text: if what == "node" { r.path.clone() } else if what == "isa" { "${r.path} is a $text" } else { "$place = $text" } })
+        }
+    }
+    out
+}
+
+fn taking_name(x: xfg.Taking) -> str {
+    let cut = x.fact.find(" ") ?? 0
+    let name = x.fact[cut + 1..x.fact.len()].clone()
+    if x.fact.starts_with("template ") { "Template $name" } else if x.fact.starts_with("attr ") && name.ends_with("#value") { name[0..name.len() - "#value".len()].clone() } else { name }
+}
+
+/// What someone else changed in the text, and a way to take that into the database.
+fn take_part(mut b: html.Buffer, f: Frame, c: TextCopy) -> () {
+    if !c.trouble.is_empty() {
+        b.element("h2", [], "Someone else has changed the text")
+        b.element("p", [("class", "wrong")], "It can't be taken into the database: ${c.trouble}")
+        return
+    }
+    let .Some(m) = c.merge else {
+        return
+    }
+    if !c.lost {
+        return
+    }
+    b.element("h2", [], "Someone else has changed the text")
+    b.element("p", [], "This is what they changed since it was last written from here. Taking it is one change, which can be undone.")
+    b.open("form", [("method", "post"), ("action", "/take"), ("class", "take")])
+    hidden(mut b, "id", if f.undo is .Some(u) { "${u.id}" } else { "" })
+    hidden(mut b, "text", text_mark(c.there))
+    let plain: Vec<Line> = []
+    for x in m.takings {
+        if !x.both && !x.fact.starts_with("template ") {
+            for line in taking_lines(x) { plain.push(line.clone()) }
+        }
+    }
+    for path in m.moved {
+        plain.push(Line { mark: "+", text: "another order in ${if path.is_empty() { "the model" } else { path }}" })
+    }
+    if !plain.is_empty() {
+        show_lines(mut b, plain)
+    }
+    for x in m.takings {
+        if !x.both && x.fact.starts_with("template ") {
+            b.element("h3", [], taking_name(x))
+            show_lines(mut b, taking_lines(x))
+        }
+    }
+    for x in m.takings {
+        if x.both {
+            b.open("fieldset", [])
+            b.element("legend", [], "${taking_name(x)} was changed here too")
+            show_lines(mut b, taking_lines(x))
+            for way in [("mine", "Keep what is here"), ("theirs", "Take theirs")] {
+                b.open("label", [])
+                b.void_element("input", [("type", "radio"), ("name", "pick.${x.fact}"), ("value", way.0.clone()), ("required", "")])
+                b.text(way.1)
+                b.close("label")
+            }
+            b.close("fieldset")
+        }
+    }
+    b.element("button", [], "Take their changes")
+    b.close("form")
+}
+
+/// Takes what someone else changed in the text, as one change.
+fn take_changes(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.sys.Fs, Target } fails { sql.Error, xfg.Error } {
+    let c = text_copy()?
+    if text_mark(c.there) != text_in(form, "text") {
+        fail xfg.error(.Refused, "the text in '${Target.text()}' was changed meanwhile; look at it again first")
+    }
+    if !c.trouble.is_empty() {
+        fail xfg.error(.Refused, c.trouble)
+    }
+    let .Some(m) = c.merge else {
+        fail xfg.error(.Refused, "there is nothing to take")
+    }
+    let pick: Vec<str> = []
+    for x in m.takings {
+        if x.both {
+            let way = text_in(form, "pick.${x.fact}")
+            if way == "theirs" {
+                pick.push(x.fact.clone())
+            } else if way != "mine" {
+                fail xfg.error(.Refused, "${taking_name(x)} was changed here too; choose which to have")
+            }
+        }
+    }
+    sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } {
+        xfg.open_change("web: take what others changed in the text")?
+        xfg.take_text(m, pick)?
+        let _ = xfg.close_change()?
+        // From now on theirs is what there was.
+        xfg.keep_text(c.there)?
+    } }?
 }
 
 /// What would change in the text, and what others wrote there that would be lost.
@@ -171,13 +300,10 @@ fn text_part(mut b: html.Buffer, c: TextCopy) -> () {
         b.element("p", [], "It is what is in the database.")
         return
     }
-    let lost = xfg.text_lost(c.last, c.there, c.next)
-    if !lost.is_empty() && c.last.is_empty() {
+    if c.lost && c.last.is_empty() {
         b.element("p", [("class", "wrong")], "This text wasn't written from this database. What it says that the database doesn't is lost when it is replaced.")
-    } else if !lost.is_empty() {
-        b.element("p", [("class", "wrong")], "Someone else has changed the text since it was last written from here. This is what they did, and it is lost when the text is replaced:")
-        changed_files(mut b, differences(only(c.last, lost), only(c.there, lost)))
-        b.element("h2", [], "What would be written")
+    } else if c.lost {
+        b.element("p", [("class", "wrong")], "What someone else changed is lost when the text is replaced by this:")
     }
     changed_files(mut b, list)
 }
@@ -195,6 +321,9 @@ fn generate_page(f: Frame, x: ToFix, c: TextCopy, done: bool) -> html.Html needs
         return end(move b)?
     }
     let n = count_to_fix(x)
+    if !done {
+        take_part(mut b, f, c)
+    }
     if n > 0 {
         b.open("p", [])
         b.text("Nothing can be generated yet. There ${if n == 1 { "is 1 thing" } else { "are $n things" }} ")
@@ -233,7 +362,7 @@ fn generate_page(f: Frame, x: ToFix, c: TextCopy, done: bool) -> html.Html needs
     b.open("form", [("method", "post"), ("action", "/generate"), ("class", "add")])
     hidden(mut b, "id", if f.undo is .Some(u) { "${u.id}" } else { "" })
     hidden(mut b, "text", text_mark(c.there))
-    if !xfg.text_lost(c.last, c.there, c.next).is_empty() {
+    if c.lost {
         b.open("label", [])
         b.void_element("input", [("type", "checkbox"), ("name", "replace"), ("value", "yes"), ("required", "")])
         b.text("Replace the text that is there")
@@ -260,7 +389,7 @@ fn generate_page(f: Frame, x: ToFix, c: TextCopy, done: bool) -> html.Html needs
 }
 
 /// Writes the files and the text, unless there is something to fix.
-fn write_files(x: ToFix, form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Fs, Target } fails { sql.Error, xfg.Error } {
+fn write_files(x: ToFix, form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.sys.Fs, Target } fails { sql.Error, xfg.Error } {
     if Target.out().is_empty() && Target.text().is_empty() {
         fail xfg.error(.Refused, "xfg-web was started without a folder to write to")
     }
@@ -271,7 +400,7 @@ fn write_files(x: ToFix, form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Fs
     if text_mark(c.there) != text_in(form, "text") {
         fail xfg.error(.Refused, "the text in '${Target.text()}' was changed meanwhile; look at it again first")
     }
-    if !xfg.text_lost(c.last, c.there, c.next).is_empty() && text_in(form, "replace").is_empty() {
+    if c.lost && text_in(form, "replace").is_empty() {
         fail xfg.error(.Refused, "someone else has changed the text in '${Target.text()}', and that would be lost")
     }
     if !Target.out().is_empty() {

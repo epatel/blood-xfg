@@ -114,6 +114,12 @@ pre { overflow-x: auto; padding: 12px; background: var(--raised); border: 1px so
 .noting { margin-top: 6px; }
 .noting button { align-self: start; }
 .noting textarea { flex: 1 1 100%; max-width: 70ch; }
+.take { border-bottom: 1px solid var(--line); padding-bottom: 20px; }
+.take fieldset { border: 0; margin: 18px 0 0; padding: 0; }
+.take legend { font-weight: 600; padding: 0; }
+.take label { margin-right: 18px; }
+.take [type=radio] { width: auto; margin: 0 6px 0 0; }
+.take button { margin-top: 16px; }
 .lead { max-width: 70ch; margin: 8px 0 0; color: var(--soft); }
 .notice { margin-bottom: 20px; padding: 10px 14px; background: var(--raised); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 5px; overflow-wrap: anywhere; }
 .notice li { font: 13.5px/1.5 var(--mono); }

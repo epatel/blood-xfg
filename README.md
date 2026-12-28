@@ -263,8 +263,11 @@ one first to see what it would write.
 
 With `--text`, which also works alone, "Generate" writes `model.xfg`, `entry/` and `include/` to that folder, and
 shows how they would change first. Other things in it, such as pictures, are left alone. The database remembers what
-it wrote. When someone else has changed the text since, as after a `git pull`, the page shows what they did and asks
-before it replaces that. Their changes aren't read into the database.
+it wrote. When someone else has changed the text since, as after a `git pull`, the page lists what they changed, and
+"Take their changes" puts that in the database, as one change that can be undone. Values, notes, kinds, the order of
+nodes and whole templates are compared one by one with what is in the database, so it only asks about what was changed
+in both. A node that got another name in the text is one that went away and one that is new. The text isn't replaced
+without asking while there is something in it to take.
 
 All of these are chosen when `xfg-web` starts, and no page can change them.
 

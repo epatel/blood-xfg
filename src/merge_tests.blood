@@ -1,0 +1,100 @@
+namespace xfg
+
+const MERGE_BASE: str = "k {\n  a {\n    value = \"1\"\n  }\n}\ns {\n  one {\n    isa = \"k\"\n  }\n  two {\n    x = \"2\"\n  }\n  three {\n  }\n}\n"
+
+fn as_files(model: str, t: str) -> Vec<OutFile> {
+    let out: Vec<OutFile> = [OutFile { path: "model.xfg", text: model.clone() }]
+    if !t.is_empty() {
+        out.push(OutFile { path: "entry/t", text: t.clone() })
+    }
+    out
+}
+
+/// Both began with MERGE_BASE and the template `body`. The database has `ours` now, and the text `theirs`.
+fn merged(ours: (str, str), theirs: (str, str), pick: Vec<str> = []) -> str needs { std.sys.Clock } fails { sql.Error, Error } {
+    provide { sql.sqlite.Memory } {
+        create()?
+        read_texts([ours.0.clone()])?
+        if !ours.1.is_empty() {
+            put_template(Template { name: "t", body: ours.1.clone(), entry: true })?
+        }
+        let before = "${to_text(load()?)}${all_bodies()?}"
+        let m = merge_text(as_files(MERGE_BASE, "body\n"), as_files(theirs.0, theirs.1))?
+        sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } {
+            open_change("take")?
+            take_text(m, pick)?
+            let _ = close_change()?
+        } }?
+        let out = "${std.text.join(["${x.fact}${if x.both { "!" } else { "" }}" for x in m.takings], ", ")}${if m.moved.is_empty() { "" } else { " moved ${std.text.join(m.moved, ",")}" }}\n${to_text(load()?)}${all_bodies()?}"
+        // It is one change.
+        if next_undo()?.is_some() {
+            let _ = undo()?
+        }
+        assert next_undo()?.is_none() && "${to_text(load()?)}${all_bodies()?}" == before
+        out
+    }
+}
+
+fn all_bodies() -> str needs { sql.Db } fails { sql.Error } {
+    std.text.join(["${x.entry} ${x.body}" for x in templates()?], "")
+}
+
+fn merge_refused(ours: str, theirs: str, pick: Vec<str> = []) -> str needs { std.sys.Clock } {
+    try { merged((ours.clone(), ""), (theirs.clone(), ""), pick)? } catch {
+        Error { what, .. } => what.clone()
+        e => "database: $e"
+    }
+}
+
+test "what only they changed is taken, and what was changed here stays" {
+    provide { std.sys.Clock.Live } {
+        let base = (MERGE_BASE.clone(), "body\n")
+        assert merged(base, base)? == "\n${MERGE_BASE}true body\n"
+        // Only the layout differs.
+        assert merged(base, ("k { a { value = \"1\" } } s { one { isa = \"k\" } two { x = \"2\" } three { } }", "body\n"))? == "\n${MERGE_BASE}true body\n"
+        // They change a value and a template, add a node in the middle and remove one.
+        let theirs = "k {\n  a {\n    value = 7\n  }\n}\ns {\n  one {\n    isa = \"k\"\n  }\n  new {\n    isa = \"s.one\"\n  }\n  two {\n    x = \"2\"\n  }\n}\n"
+        let ours = MERGE_BASE.replace("x = \"2\"\n  }\n", "x = \"mine\"\n  }\n  last {\n    value = \"9\"\n  }\n")
+        assert merged((ours.clone(), "body\n"), (theirs.clone(), "new\n"))? == "attr k.a#value, node s.new, isa s.new, template t, node s.three\n${theirs.replace("x = \"2\"\n  }\n", "x = \"mine\"\n  }\n  last {\n    value = \"9\"\n  }\n")}true new\n"
+        // A template can go, and a number becomes text.
+        assert merged(base, (MERGE_BASE.clone(), ""))? == "template t\n$MERGE_BASE"
+        assert merged((MERGE_BASE.replace("\"1\"", "1"), "body\n"), (MERGE_BASE.replace("\"1\"", "1"), "body\n"))? == "\n${MERGE_BASE.replace("\"1\"", "1")}true body\n"
+        // Notes and the order of nodes too.
+        let turned = "k {\n  a {\n    value = \"1\"\n  }\n}\n# Why.\ns {\n  three {\n  }\n  one {\n    isa = \"k\"\n  }\n  two {\n    x = \"2\"\n  }\n}\n"
+        assert merged(base, (turned.clone(), "body\n"))? == "attr s#note moved s\n${turned}true body\n"
+        assert merged((ours.clone(), "body\n"), (turned.clone(), "body\n"))?.contains("moved s\n") && merged((ours.clone(), "body\n"), (turned.clone(), "body\n"))?.contains("two {\n    x = \"mine\"\n  }\n  last {")
+    }
+}
+
+test "what both changed is only taken if it is picked" {
+    provide { std.sys.Clock.Live } {
+        let ours = (MERGE_BASE.replace("\"2\"", "\"mine\""), "mine\n")
+        let theirs = (MERGE_BASE.replace("\"2\"", "\"theirs\""), "theirs\n")
+        assert merged(ours, theirs)? == "attr s.two#x!, template t!\n${ours.0}true mine\n"
+        assert merged(ours, theirs, ["template t"])? == "attr s.two#x!, template t!\n${ours.0}true theirs\n"
+        assert merged(ours, theirs, ["attr s.two#x"])? == "attr s.two#x!, template t!\n${theirs.0}true mine\n"
+        // The same change on both sides is no question.
+        assert merged(theirs, theirs)? == "\n${theirs.0}true theirs\n"
+        // They removed what was changed here: it stays, with the node it is in, unless their way is picked.
+        let without = MERGE_BASE.replace("  two {\n    x = \"2\"\n  }\n", "")
+        assert merged(ours, (without.clone(), "body\n"))? == "node s.two, attr s.two#x!\n${ours.0}true mine\n"
+        assert merged(ours, (without.clone(), "body\n"), ["attr s.two#x"])? == "node s.two, attr s.two#x!\n${without}true mine\n"
+        // Something was added here in what they removed.
+        let more = MERGE_BASE.replace("  three {\n", "  three {\n    in {\n    }\n")
+        assert merged((more.clone(), "body\n"), (MERGE_BASE.replace("  three {\n  }\n", ""), "body\n"))? == "node s.three\n${more}true body\n"
+    }
+}
+
+test "text that can't be taken changes nothing" {
+    provide { std.sys.Clock.Live } {
+        assert merge_refused(MERGE_BASE, "k {").contains("missing")
+        assert merge_refused(MERGE_BASE, "a { isa = \"nowhere\" }").contains("nowhere")
+        // The kind of something made here is gone, or it would be of its own kind.
+        assert merge_refused("$MERGE_BASE\nuse {\n  isa = \"s.three\"\n}\n", MERGE_BASE.replace("  three {\n  }\n", "")).contains("'use' is a kind of 's.three'")
+        assert merge_refused(MERGE_BASE.replace("k {\n", "k {\n  isa = \"s.two\"\n"), MERGE_BASE.replace("  two {\n", "  two {\n    isa = \"k\"\n")) == "isa of k"
+        provide { sql.sqlite.Memory } {
+            create()?
+            assert try { "${merge_text([], as_files("", ""))?.takings.len()}" } catch { Error { what, .. } => what.clone(), e => "$e" }.contains("never written")
+        }
+    }
+}

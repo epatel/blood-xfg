@@ -684,7 +684,7 @@ fn aimed(form: Vec<(str, str)>) -> Vec<(str, str)> {
     out
 }
 
-fn show_generate(done: bool, did: i64) -> http.Response needs { sql.Db, std.sys.Fs, xfg.Home, Target } fails { sql.Error, xfg.Error } {
+fn show_generate(done: bool, did: i64) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home, Target } fails { sql.Error, xfg.Error } {
     let f = frame("Generate", "", "/generate", did)?
     f.code = true
     http.Response.html(200, generate_page(f, to_fix(xfg.load_with_files()?, xfg.templates()?)?, text_copy()?, done)?)
@@ -723,6 +723,10 @@ fn answer(req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock, std
             check_change(xfg.next_undo()?, form)?
             write_files(to_fix(xfg.load_with_files()?, xfg.templates()?)?, form)?
             http.Response.empty(303).with_header("Location", "/generate?done=1")
+        } else if req.route_id() == 45 {
+            check_change(xfg.next_undo()?, form)?
+            take_changes(form)?
+            http.Response.empty(303).with_header("Location", "/generate")
         } else if req.route_id() == 33 {
             supposed_page(form)?
         } else if req.route_id() == 34 {
@@ -772,6 +776,7 @@ pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock, std.sys.Fs, x
         b.add(.Post, "/another", 39)?
         b.add(.Get, "/generate", 42)?
         b.add(.Post, "/generate", 43)?
+        b.add(.Post, "/take", 45)?
         b.add(.Post, "/preview/another", 40)?
         b.add(.Post, "/another/form", 41)?
         b.add(.Get, "/template", 8)?
