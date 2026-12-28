@@ -165,6 +165,23 @@ fn value_form(mut b: html.Buffer, t: xfg.Tree, o: xfg.Origin, at: str) -> () fai
     b.close("form")
 }
 
+/// Renames the node whose name a part is. An inherited one is renamed where it is stored. `undo` is the
+/// latest change, which a renaming checks is still the latest.
+fn name_form(mut b: html.Buffer, o: xfg.Origin, undo: Option<xfg.Change>, at: str) -> () {
+    let parts = o.stored.split(".")
+    let name = parts[parts.len() - 1].clone()
+    b.open("form", [("method", "post"), ("action", "/rename"), ("class", "tweak name"), ("data-preview", "/preview/rename")])
+    hidden(mut b, "place", o.stored)
+    hidden(mut b, "was", name)
+    hidden(mut b, "at", at)
+    hidden(mut b, "id", if undo is .Some(c) { "${c.id}" } else { "" })
+    b.void_element("input", [("name", "value"), ("value", name), ("aria-label", "Name of ${o.stored}"), ("required", ""), ("autocomplete", "off"), ("spellcheck", "false")])
+    b.element("div", [("class", "help")], "The name of a node. What refers to it follows.")
+    b.element("button", [], "Rename")
+    b.element("button", [("formaction", "/preview/rename")], "Preview")
+    b.close("form")
+}
+
 /// How many times a line of a template is written, and in how many files.
 fn written(files: Vec<xfg.OutFile>, m: xfg.Span) -> (u64, u64) {
     let times: u64 = 0
@@ -254,7 +271,7 @@ fn part_after(f: xfg.OutFile, form: Vec<(str, str)>, was: u64) -> u64 {
 }
 
 /// What made the chosen part, or how to choose one.
-fn panel(mut b: html.Buffer, t: xfg.Tree, files: Vec<xfg.OutFile>, file: xfg.OutFile, look: Look, lib: Vec<xfg.Template>) -> () fails { xfg.Error } {
+fn panel(mut b: html.Buffer, undo: Option<xfg.Change>, t: xfg.Tree, files: Vec<xfg.OutFile>, file: xfg.OutFile, look: Look, lib: Vec<xfg.Template>) -> () fails { xfg.Error } {
     b.open("aside", [("id", "origin"), ("aria-live", "polite")])
     let .Some(n) = look.part else {
         if look.of.is_empty() {
@@ -289,7 +306,11 @@ fn panel(mut b: html.Buffer, t: xfg.Tree, files: Vec<xfg.OutFile>, file: xfg.Out
             b.element("code", [], cut_text(xfg.shown(xfg.Value { text: f.value.clone(), kind: f.kind })))
         }
         b.close("p")
-        value_form(mut b, t, first, part_link(file.path, n))?
+        if r.attr == "name" && !first.stored.is_empty() {
+            name_form(mut b, first, undo, part_link(file.path, n))
+        } else {
+            value_form(mut b, t, first, part_link(file.path, n))?
+        }
         if !first.stored.is_empty() && first.stored != r.path {
             b.open("p", [("class", "help")])
             b.text("It is inherited from ")
@@ -373,7 +394,7 @@ fn file_page(f: Frame, t: xfg.Tree, lib: Vec<xfg.Template>, files: Vec<xfg.OutFi
     b.text("\n")
     linked_text(mut b, file, 0, file.text.len(), look)
     b.close("pre")
-    panel(mut b, t, files, file, look, lib)?
+    panel(mut b, f.undo, t, files, file, look, lib)?
     b.close("div")
     end(move b)?
 }
@@ -486,6 +507,8 @@ const tryOut = async () => {
     const reply = await fetch(form.dataset.preview, { method: 'POST', body: new URLSearchParams(new FormData(form)) });
     const page = new DOMParser().parseFromString(await reply.text(), 'text/html');
     next = page.getElementById('effect');
+    // A new name changes more than files, and there can be something to look at.
+    if (form.matches('.name')) next?.prepend(...page.querySelectorAll('#look, #plan'));
     wrong = page.querySelector('main p')?.textContent ?? 'No preview.';
   } catch {}
   if (mine !== tries) return;

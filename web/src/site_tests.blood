@@ -714,7 +714,7 @@ test "a value is changed from a file that has it" {
         assert send("/set", all) == "303 $at"
         assert value("site.shop.port")? == "81" && value("site.blog.port")? == "81"
         // The file is called something else after this.
-        assert send("/set", [("place", "site.shop.file"), ("was", "conf"), ("from", "site.shop.file"), ("at", at.clone()), ("value", "other")]) == "303 /files"
+        assert send("/set", [("place", "site.shop.file"), ("was", "conf"), ("from", "site.shop.file"), ("at", at.clone()), ("value", "other")]) == "303 /file?name=other&part=0"
     }
 }
 
@@ -759,5 +759,22 @@ test "an empty line is removed from a file" {
         assert send("/line", form) == "303 $at"
         assert xfg.template("t")?.body == "%file:f%\na\n  b\n%endfile%\n"
         assert get(at).contains("  b</a>")
+    }
+}
+
+test "a node is renamed from a file that has its name" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
+        sample()?
+        xfg.set(xfg.parse_ref("main"), "site.shop")?
+        xfg.put_template(xfg.Template { name: "conf", body: "%file:$$($$(main)#name).conf%\n[$$(site.shop#name)] $$(site.shop.port)\n%endfile%\n", entry: true })?
+        let at = "/file?name=shop.conf&part=1"
+        let page = get(at)
+        assert page.contains("class=\"tweak name\"") && page.contains("aria-label=\"Name of site.shop\"")
+        let form: Vec<(str, str)> = [("place", "site.shop"), ("was", "shop"), ("id", undo_id()?), ("at", at.clone()), ("value", "store")]
+        let shown = send("/preview/rename", form)
+        assert shown.contains("<section id=\"plan\">") && shown.contains("main = site.store") && shown.contains("$$(site.store#name)")
+        assert send("/rename", form) == "303 /file?name=store.conf&part=1"
+        assert get("/file?name=store.conf&part=1").contains(">store</a>")
+        assert send("/undo", [("id", undo_id()?), ("at", "/file?name=store.conf&part=1")]).starts_with("303 /file?name=shop.conf&part=1&did=")
     }
 }

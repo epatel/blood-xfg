@@ -537,6 +537,8 @@ fn with_did(page: str, did: str) -> str {
 }
 
 fn change(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    let at = text_in(form, "at")
+    let before = if at.starts_with("/file?") { make(xfg.load_with_files()?, xfg.templates()?).files } else { [] }
     let mark = sql.tx_write { mut tx =>
         provide { sql.InTx(tx.id()) } { apply(id, form)? }
     }?
@@ -544,21 +546,27 @@ fn change(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.s
         return http.Response.empty(303).with_header("Location", "/files")
     }
     // An undo can take away the node the page was about; go to the nearest one that is left.
-    let at = text_in(form, "at")
-    if id == 26 {
+    if id == 26 && !at.starts_with("/file?") {
         at = with_name(text_in(form, "place"), text_in(form, "value").trim())
     }
     if id == 31 {
         return http.Response.empty(303).with_header("Location", mark)
     }
     if at.starts_with("/file?") {
-        // Its name may have come from the value too.
         let query = http.Form.parse(at["/file?".len()..at.len()])
         let name = text_in(query, "name")
+        let part: Option<u64> = try std.num.parse_u64(text_in(query, "part"))
         let to = "/files"
-        for x in trace(xfg.load_with_files()?, xfg.templates()?).files {
+        let after = trace(xfg.load_with_files()?, xfg.templates()?).files
+        // The file may be called something else now. They are still made in the same order.
+        for i in 0..before.len() {
+            if before[i].path == name && before.len() == after.len() {
+                name = after[i].path.clone()
+            }
+        }
+        for x in after {
             if x.path == name {
-                to = if id == 37 { part_link(name, part_after(x, form, std.num.parse_u64(text_in(query, "part")) ?? 0)) } else { at.clone() }
+                to = if id == 37 { part_link(name, part_after(x, form, part ?? 0)) } else if part is .Some(n) { part_link(name, n) } else { file_link(name) }
             }
         }
         at = to
