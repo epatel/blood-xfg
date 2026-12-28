@@ -256,11 +256,15 @@ fn ref_text(r: Ref) -> str {
 }
 
 /// Says so when a value that was just set is wrong. It is saved all the same, since what it needs may come next.
-fn warn(c: Xfg, steps: Vec<Step>) -> () needs { Home, sql.Db, std.sys.Fs, std.sys.Stdio } fails { sql.Error, Error } {
+fn warn(c: Xfg, steps: Vec<Step>, before: Made) -> () needs { Home, sql.Db, std.sys.Fs, std.sys.Stdio } fails { sql.Error, Error } {
     if c is .Set { .. } || c is .Isa { .. } || !steps.is_empty() {
         for line in wrong_sets(load_with_files()?, c, steps)? {
             std.sys.Stdio.eprintln("xfg: saved, but $line")
         }
+    }
+    let stopped = stops_files(before, make_files(load_with_files()?, templates()?))
+    if !stopped.is_empty() {
+        std.sys.Stdio.eprintln("xfg: saved, but now the files can't be made: $stopped")
     }
 }
 
@@ -324,9 +328,10 @@ fn run_in(db: str, c: Xfg, what: str, trying: bool) -> () needs { std.sys.Clock,
             sql.tx_write { mut tx =>
                 provide { sql.InTx(tx.id()) } {
                     if writes(c) {
+                        let before = make_files(load_with_files()?, templates()?)
                         open_change(what)?
                         run_steps(c, steps)?
-                        warn(c, steps)?
+                        warn(c, steps, before)?
                         let changed = close_change()?
                         if !steps.is_empty() {
                             std.sys.Stdio.write_out("${number_of(steps.len(), "command", "commands")}, ${if changed { "saved as one change" } else { "and nothing changed" }}\n")?

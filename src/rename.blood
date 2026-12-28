@@ -261,7 +261,7 @@ fn watch_line(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, line: 
     }
     let key = "t $name $i"
     let _ = w.seen.insert(key.clone())
-    let read: Option<Option<Tag>> = try parse_tag(line)
+    let read: Option<Option<Tag>> = try parse_as_written(line)
     let tag: Option<Tag> = read ?? .None
     let .Some(x) = tag else {
         watch_text(t, vars, scope, line, 0, key, 0, mut w)

@@ -161,6 +161,11 @@ pub fn wrong_values(t: Tree) -> Vec<str> fails { Error } {
     ["${p.path}: ${p.what}" for p in problems(t)?]
 }
 
+/// What a change broke so that the files can't be made any more, or empty.
+pub fn stops_files(before: Made, after: Made) -> str {
+    if before.wrong.is_empty() { after.wrong.clone() } else { "" }
+}
+
 /// Whether the files can be made after a change, and nothing breaks a rule that didn't before.
 pub fn does_well(after: Made, wrong_before: Vec<str>, wrong_after: Vec<str>) -> bool {
     for w in wrong_after {
@@ -227,8 +232,16 @@ pub fn wrong_with(t: Tree, r: Ref) -> Option<str> fails { Error } {
         return .None
     }
     // A note can say anything.
-    if found.value.is_empty() || r.attr == NOTE {
+    if r.attr == NOTE {
         return .None
+    }
+    if found.value.is_empty() {
+        // In a kind that is for those of it to fill in, unless there was something.
+        let left = in_kind(t, r.path)? || is_new_kind(t, split_path(r.path)?)
+        if r.attr != "value" || (left && !takes_away(t, sources(t, split_path(r.path)?))) {
+            return .None
+        }
+        return complaint(t, r, rule_at(t, r)?)?
     }
     if r.attr == "form-pattern" {
         let why = wrong_pattern(found.value)

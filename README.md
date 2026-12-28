@@ -182,7 +182,8 @@ it, and its first lines tell what it gives back. What it sets on a node, as `PAT
 
 `%ifreal:` is true for what is stored at that place, and not for what is inherited there.
 
-A `\` at the end of a line joins it to the next. `gen` runs the templates stored with `--entry`.
+A `\` at the end of a line joins it to the next. In a tag `\%` is a plain `%`, as in `%set:SIZE=50\%%`, and after its last `%`
+there can be nothing. `gen` runs the templates stored with `--entry`.
 It writes nothing if any of them fails, and only replaces a directory that it made itself.
 
 ## In the browser
@@ -281,7 +282,7 @@ rule on a kind covers every node of that kind:
 | `form-step` | how far a slider or knob moves at a time, such as `0.05`; it doesn't limit what is typed |
 | `form-look` | `slider` or `knob`, beside an `int` or a `number` with both limits. Drag a knob up or down, with Shift for small steps; double-click for what it was |
 | `form-choices` | what it can be, as a list, or separated by commas or lines; `$(databases#subitems)` offers the names below a node |
-| `form-pattern` | what all of a text has to look like, as a regular expression, such as `[a-z][a-z0-9-]*`. Say in `form-help` what that means |
+| `form-pattern` | what all of a text has to look like, as a regular expression, such as `[a-z][a-z0-9-]*`. Say in `form-help` what that means. An empty value has to match too, but one that isn't set doesn't |
 | `form-names` | on a node and not on a value: what the nodes in it can be called, given like `form-choices` |
 | `form-kind` | the path of a kind: it has to name a node of that kind, and forms offer those there are |
 | `form-label` | what to call it, instead of its name |

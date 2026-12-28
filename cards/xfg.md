@@ -180,4 +180,4 @@ sets can disturb who includes it. Without that line all that it sets stays set. 
 In `%ifeq:PATH=VALUE%` the left side is a path and the right side is text, so to compare with another value it is
 `%ifeq:this=$(other)%`. It fails if there is nothing at PATH; ask that with `%ifdef:PATH#value%` around it.
 `%ifdef:this.icon#value%` asks if `icon` has a value. Without `#value`, a rule for `icon` in its kind is enough.
-A `\` at the end of a line joins it to the next.
+A `\` at the end of a line joins it to the next. In a tag `\%` is a plain `%`: `%set:SIZE=50\%%`. After the last `%` of a tag there can be nothing.

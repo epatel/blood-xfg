@@ -67,7 +67,9 @@ const tagIn = line => {
   while (end < line.length && line[end] !== ':' && line[end] !== '%') end++;
   const word = line.slice(from + 1, end);
   if (BARE.includes(word) && line[end] === '%') return { from, to: end + 1, word, arg: '' };
-  const close = line.indexOf('%', end + 1);
+  let close = end + 1;
+  while (close < line.length && (line[close] !== '%' || line[close - 1] === '\\\\')) close++;
+  if (close >= line.length) close = -1;
   if (!TAKES.includes(word) || line[end] !== ':' || close < 0) return null;
   return { from, to: close + 1, word, arg: line.slice(end + 1, close) };
 };

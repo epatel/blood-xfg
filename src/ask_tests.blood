@@ -112,3 +112,25 @@ test "a list can be gone through inside itself" {
         assert written_by("%block:s.tags%\n%block:s.tags%\n$$(this)\n%endblock%\n$$(this).\n%endblock%\n")? == "x\ny\nx.\nx\ny\ny.\n"
     }
 }
+
+test "a tag can say % and has nothing after it" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        hosts()?
+        assert written_by("%set:S=50\\%%\n$$(S)\n%set:N=$$(substr:0,2,50\\%)%\n$$(N)\n%ifeq:S=50\\%%\nsame\n%endif%\n")? == "50%\n50%\nsame\n"
+        put_template(Template { name: "p", body: "$$(A)\n", entry: false })?
+        assert written_by("%include:p|A=7\\% of $$(s.tag)%\n100% \\%\n%post% x\n")? == "7% of y\n100% \\%\n%post% x\n"
+        for line in ["%set:S=50%%", "%set:N=a%x%", "%ifdef:s% y\n%endif%", "%ifdef:s%\n%endif% s", "%answers% x"] {
+            assert written_by("$line\n")?.contains("which would be lost; a % inside a tag is written as \\%")
+        }
+        // The line is told that it is on, also when the end of what is around it is looked for.
+        let told = make_files(load()?, [Template { name: "t", body: "%file:f%\n%include:p%\n%endfile%\n", entry: true }, Template { name: "p", body: "%note% x\n%answers% y\n", entry: false }]).wrong
+        assert told.starts_with("p:2: ")
+        let inside = make_files(load()?, [Template { name: "t", body: "%file:f%\nx\n%set:S=5%%\n%endfile%\n", entry: true }]).wrong
+        assert inside.starts_with("t:3: ")
+        assert written_by("%set:S=50\\%\n")?.contains("expected %set:...%")
+        // What comes after it in the line is still renamed where it is.
+        put_template(Template { name: "t", body: "%file:f%\n%set:S=5\\% $$(s.tag) \\% $$(s.tag)%\n$$(S)\n%endfile%\n", entry: true })?
+        let _ = rename(load()?, "s.tag", "label")?
+        assert template("t")?.body == "%file:f%\n%set:S=5\\% $$(s.label) \\% $$(s.label)%\n$$(S)\n%endfile%\n"
+    }
+}

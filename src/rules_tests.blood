@@ -188,3 +188,29 @@ test "what is in a node has to be called something that is allowed" {
         assert listed()?.starts_with("b.notes: its form-names can't be worked out")
     }
 }
+
+test "an empty value is told of where it is written" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["kinds { step { p { value = \"100\" form-required = \"yes\" } } host { n { form-required = \"yes\" } m { value = \"\" form-required = \"yes\" } } } beat { isa = \"kinds.step\" } fill { isa = \"beat\" } z { value = \"a\" form-pattern = \"[a-z]+\" } y { form-pattern = \"[a-z]+\" } o { value = \"\" form-pattern = \"|[a-z]+\" }"])?
+        assert listed()? == ""
+        set(parse_ref("beat.p"), "")?
+        assert listed()? == "beat.p: it has to be set" && wrong_with(load()?, parse_ref("beat.p"))? == .Some("it has to be set")
+        unset(parse_ref("beat.p"))?
+        // In a kind it is for others to fill in.
+        set(parse_ref("kinds.host.n"), "")?
+        assert listed()? == ""
+        set_isa("h", "kinds.host")?
+        assert wrong_with(load()?, parse_ref("kinds.host.n"))?.is_none()
+        assert listed()? == "h.n: it has to be set; h.m: it has to be set"
+        remove("h")?
+        set(parse_ref("z"), "")?
+        assert listed()? == "z: it is empty, which is not of the form [a-z]+" && wrong_with(load()?, parse_ref("z"))?.is_some()
+    }
+}
+
+test "a change that stops the files is told of once" {
+    let good = Made { files: [], wrong: "", at: "" }
+    let bad = Made { files: [], wrong: "t:1: not found: x", at: "t:1" }
+    assert stops_files(good, bad) == "t:1: not found: x" && stops_files(bad, bad) == "" && stops_files(bad, good) == ""
+}

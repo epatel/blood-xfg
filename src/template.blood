@@ -109,8 +109,8 @@ pub fn tag_end(body: str, at: u64) -> Option<(u64, Option<u64>)> fails { Error }
     if closer.is_empty() {
         return .None
     }
-    let end = matching(lines, at - 1, lines.len(), closer, false)?
-    let split = if closer == "endif" { matching(lines, at - 1, lines.len(), closer, true)? } else { end }
+    let end = matching("", lines, at - 1, lines.len(), closer, false)?
+    let split = if closer == "endif" { matching("", lines, at - 1, lines.len(), closer, true)? } else { end }
     .Some((end + 1, if split < end { .Some(split + 1) } else { .None }))
 }
 
@@ -131,8 +131,32 @@ fn without_arg() -> Vec<str> {
 }
 
 /// Reads a tag line. Other lines that start with `%` are ordinary text, so an RPM `%post` is safe.
-/// Text after the closing `%` is a comment.
+/// `\%` in it is a plain `%`.
 fn parse_tag(line: str) -> Option<Tag> fails { Error } {
+    let read = parse_as_written(line)?
+    let .Some(tag) = read else {
+        return .None
+    }
+    .Some(Tag { word: tag.word.clone(), arg: tag.arg.replace("\\%", "%") })
+}
+
+/// Where the tag that says something from `from` on ends: the first `%` that has no `\` before it.
+fn arg_end(s: str, from: u64) -> u64 {
+    let at = from
+    while at < s.len() && (s.byte(at) != '%' || s.byte(at - 1) == '\\') {
+        at += 1
+    }
+    at
+}
+
+fn nothing_after(s: str, close: u64) -> () fails { Error } {
+    if !s[close + 1..s.len()].trim().is_empty() {
+        fail error(.Syntax, "there is text after ${s[0..close + 1]}, which would be lost; a % inside a tag is written as \\%")
+    }
+}
+
+/// As [[xfg.parse_tag]], with what it says as it is in the line, so that places in it are places there.
+fn parse_as_written(line: str) -> Option<Tag> fails { Error } {
     let s = line.trim()
     if !s.starts_with("%") {
         return .None
@@ -156,15 +180,20 @@ fn parse_tag(line: str) -> Option<Tag> fails { Error } {
         if s.byte(end) != '%' {
             fail error(.Syntax, "%$word% takes no argument")
         }
+        if word != "note" {
+            nothing_after(s, end)?
+        }
         return .Some(Tag { word, arg: "" })
     }
     if word == "answers" && s.byte(end) == '%' {
+        nothing_after(s, end)?
         return .Some(Tag { word, arg: "" })
     }
-    let close = s.find_from("%", end + 1) ?? s.len()
+    let close = arg_end(s, end + 1)
     if s.byte(end) != ':' || close == s.len() {
         fail error(.Syntax, "expected %$word:...%")
     }
+    nothing_after(s, close)?
     .Some(Tag { word, arg: s[end + 1..close].clone() })
 }
 
@@ -176,11 +205,20 @@ fn family(word: str) -> str {
     else { "" }
 }
 
+/// The tag on a line of the template `name`, which is told in what is wrong with it.
+fn tag_on(name: str, lines: Vec<str>, i: u64) -> Option<Tag> fails { Error } {
+    try {
+        parse_tag(lines[i])?
+    } catch {
+        e => fail Error { kind: e.kind, what: e.what.clone(), at: "$name:${i + 1}" }
+    }
+}
+
 /// The line that closes the tag on line `at`, or for a condition the `%else%` before it.
-fn matching(lines: Vec<str>, at: u64, to: u64, closer: str, stop_at_else: bool) -> u64 fails { Error } {
+fn matching(name: str, lines: Vec<str>, at: u64, to: u64, closer: str, stop_at_else: bool) -> u64 fails { Error } {
     let depth: u64 = 0
     for i in at + 1..to {
-        let found = parse_tag(lines[i])?
+        let found = tag_on(name, lines, i)?
         if found is .Some(tag) {
             if tag.word == closer {
                 if depth == 0 {
@@ -436,9 +474,9 @@ fn take_back(mut r: Render, given: Vec<Given>) -> () {
 }
 
 /// The line that says what a template answers with, which only notes can come before.
-fn answers_at(lines: Vec<str>) -> Option<u64> fails { Error } {
+fn answers_at(name: str, lines: Vec<str>) -> Option<u64> fails { Error } {
     for i in 0..lines.len() {
-        let read = parse_tag(lines[i])?
+        let read = tag_on(name, lines, i)?
         let .Some(tag) = read else {
             return .None
         }
@@ -453,8 +491,8 @@ fn answers_at(lines: Vec<str>) -> Option<u64> fails { Error } {
 }
 
 /// The variables that a template answers with, or nothing if all that it sets stays set.
-fn answers_of(lines: Vec<str>) -> Option<Vec<str>> fails { Error } {
-    let at = answers_at(lines)?
+fn answers_of(template: str, lines: Vec<str>) -> Option<Vec<str>> fails { Error } {
+    let at = answers_at(template, lines)?
     let .Some(i) = at else {
         return .None
     }
@@ -469,7 +507,7 @@ fn answers_of(lines: Vec<str>) -> Option<Vec<str>> fails { Error } {
     for part in tag.arg.split(",") {
         let name = part.trim().clone()
         if name.is_empty() || name.contains("#") || name.contains("$") {
-            fail error(.Syntax, "expected %answers:name,name%")
+            fail Error { kind: .Syntax, what: "expected %answers:name,name%", at: "$template:${i + 1}" }
         }
         out.push(name)
     }
@@ -607,7 +645,7 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
         return i + 1
     }
     if tag.word == "answers" {
-        if answers_at(lines)? != .Some(i) {
+        if answers_at(p.name, lines)? != .Some(i) {
             fail error(.Syntax, "%answers% has to be at the top of a template, where only %note% can come before it")
         }
         return i + 1
@@ -626,7 +664,7 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
         r.depth += 1
         let by = origins_of(t, r.vars, r.traces, p.scope, parts[0], false)
         let around = inside(t, r, p, tag, i, tag.word, name, false, by)
-        let answers = answers_of(inner)?
+        let answers = answers_of(name, inner)?
         let vars = if answers.is_some() { r.vars.clone() } else { Map.new<str, Value>() }
         let made = if answers.is_some() { r.traces.made.clone() } else { Map.new<str, Vec<Origin>>() }
         let given = give(t, mut r, p, parts)?
@@ -643,7 +681,7 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
     if closer.is_empty() {
         fail error(.Syntax, "stray %${tag.word}%")
     }
-    let end = matching(lines, i, to, closer, false)?
+    let end = matching(p.name, lines, i, to, closer, false)?
     if closer == "endfile" {
         let path = expand(t, r.vars, p.scope, tag.arg)?
         let by = origins_of(t, r.vars, r.traces, p.scope, tag.arg, false)
@@ -652,7 +690,7 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
         run(t, lib, mut r, inner, lines, i + 1, end)?
         let _ = r.open.pop() ?? 0
     } else if closer == "endif" {
-        let split = matching(lines, i, to, closer, true)?
+        let split = matching(p.name, lines, i, to, closer, true)?
         let yes = holds(t, r, p, tag)?
         let why = reasons(t, r, p, tag)
         let inner = Place { name: p.name.clone(), scope: p.scope.clone(), last: p.last, because: because(p, why), around: inside(t, r, p, tag, i, tag.word, "", !yes, why) }

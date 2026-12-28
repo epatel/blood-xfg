@@ -389,7 +389,11 @@ pub fn complaint(t: Tree, r: Ref, rule: Rule) -> Option<str> fails { Error } {
         return .Some(rule.broken.clone())
     }
     if raw.is_empty() || (rule.list && raw == "[]") {
-        return if rule.required { .Some("it has to be set") } else { .None }
+        if rule.required {
+            return .Some("it has to be set")
+        }
+        let suits = found.is_none() || rule.list || rule.pattern.is_empty() || looks_like(rule.pattern, "")
+        return if suits { .None } else { .Some("it is empty, which is not of the form ${rule.pattern}") }
     }
     if found is .Some(f) {
         if f.kind == .List {
@@ -556,6 +560,25 @@ fn is_something(t: Tree, node: u64) -> bool {
     false
 }
 
+/// Whether the first of these nodes has an empty value where one that it is of has something. That is not
+/// left for others to fill in.
+fn takes_away(t: Tree, from: Vec<u64>) -> bool {
+    for i in 0..from.len() {
+        if t.nodes[from[i]].attrs.get_view("value") is .Some(v) {
+            let empty = v.text.is_empty() || v.text == "[]"
+            if i == 0 && !empty {
+                return false
+            }
+            if i > 0 && !empty {
+                return true
+            }
+        } else if i == 0 {
+            return false
+        }
+    }
+    false
+}
+
 /// `from` is what [[xfg.sources]] gives for `path`, and `own` whether the node is stored right there.
 fn visit(t: Tree, bases: Set<u64>, path: str, from: Vec<u64>, own: bool, around: Base, mut above: Vec<u64>, mut out: Vec<Problem>) -> () fails { Error } {
     // A node inside itself by way of its kind would go on forever.
@@ -576,7 +599,8 @@ fn visit(t: Tree, bases: Set<u64>, path: str, from: Vec<u64>, own: bool, around:
         let found = lookup(t, split_path(path)?, "value")
         let raw = if found is .Some(f) { f.value.clone() } else { "" }
         // What a kind works out may need what those of it say.
-        let skip = (base != .Free && (raw.is_empty() || raw == "[]")) || (base == .Only && raw.contains("$("))
+        let bare = (raw.is_empty() || raw == "[]") && !(base == .Also && own && takes_away(t, from))
+        let skip = (base != .Free && bare) || (base == .Only && raw.contains("$("))
         let what: Option<str> = if skip { .None } else { complaint(t, Ref { path: path.clone(), attr: "value" }, rule_of(t, path)?)? }
         if what is .Some(w) {
             out.push(Problem { path: path.clone(), what: w.clone() })
