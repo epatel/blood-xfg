@@ -158,7 +158,11 @@ fn field(mut b: html.Buffer, r: Row) -> () {
         let rows = std.num.min(std.num.max(r.raw.split("\n").len(), r.raw.len() / 60 + if r.rule.kind == "lines" { 3 } else { 1 }), 20)
         b.element("textarea", [("name", "value"), ("rows", "$rows"), ("aria-label", label), ("spellcheck", "false")], "\n${r.raw}")
     } else {
-        b.void_element("input", [("name", "value"), ("value", r.raw.clone()), ("aria-label", label), ("spellcheck", "false"), ("autocomplete", "off"), ("placeholder", xfg.expects(r.rule))])
+        let attrs: Vec<(str, str)> = [("name", "value"), ("value", r.raw.clone()), ("aria-label", label), ("spellcheck", "false"), ("autocomplete", "off"), ("placeholder", xfg.expects(r.rule))]
+        if r.rule.kind == "color" {
+            attrs.push(("data-color", ""))
+        }
+        b.void_element("input", attrs)
     }
 }
 

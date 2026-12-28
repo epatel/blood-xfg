@@ -130,7 +130,7 @@ rule on a kind covers every node of that kind:
 | attribute | says |
 |---|---|
 | `form-help` | what the value is for |
-| `form-type` | `int`, `node` (the path of a node) or `lines` (text of several lines) |
+| `form-type` | `int`, `node` (the path of a node), `lines` (text of several lines) or `color` (`#2f5d8c` or `0xFF2F5D8C`, with a picker beside it) |
 | `form-min`, `form-max` | limits for an `int` |
 | `form-choices` | what it can be, separated by commas or lines; `$(databases#subitems)` offers the names below a node |
 | `form-kind` | the path of a kind: it has to name a node of that kind, and forms offer those there are |

@@ -138,6 +138,41 @@ const templateColours = (text, usual) => {
   }
   return root;
 };
+// A colour as it is written: what is in front, its red, green and blue, and how much it covers.
+const colourIn = text => {
+  let [, front, digits] = /^(#|0x)([0-9a-f]+)$$/i.exec(text.trim()) ?? [];
+  if (!digits || ![3, 4, 6, 8].includes(digits.length) || front !== '#' && digits.length < 6) return null;
+  if (digits.length < 6) digits = [...digits].map(d => d + d).join('');
+  const number = front !== '#' && digits.length === 8;
+  return { front, number, rgb: number ? digits.slice(2) : digits.slice(0, 6), cover: number ? digits.slice(0, 2) : digits.slice(6) };
+};
+// Puts a colour picker beside a text field. It writes the colour the way it was written before.
+const addPicker = field => {
+  const box = document.createElement('div'), picker = document.createElement('input');
+  let last = null;
+  const says = () => colourIn(field.value) ?? colourIn(field.placeholder) ?? colourIn(field.closest('li')?.querySelector('.result')?.textContent ?? '');
+  const show = () => {
+    const now = says();
+    last = now ?? last;
+    picker.value = '#' + (now?.rgb.toLowerCase() ?? '000000');
+    picker.classList.toggle('unknown', !now);
+  };
+  picker.type = 'color';
+  picker.setAttribute('aria-label', 'Pick a colour');
+  box.className = 'colour';
+  field.before(box);
+  box.append(picker, field);
+  picker.addEventListener('input', () => {
+    const was = says() ?? last, rgb = picker.value.slice(1);
+    const small = was && /[a-f]/.test(was.rgb + was.cover) || !was || was.front === '#' && !/[A-F]/.test(was.rgb + was.cover);
+    const digits = small ? rgb : rgb.toUpperCase();
+    field.value = !was ? '#' + rgb : was.front + (was.number ? was.cover + digits : digits + was.cover);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  field.addEventListener('input', show);
+  addEventListener('pageshow', show);
+  show();
+};
 // Lays the colours over the text field, which keeps doing everything else itself.
 const colourEditor = form => {
   const area = form.elements.value, box = document.createElement('div'), pre = document.createElement('pre');

@@ -124,6 +124,9 @@ h3 { margin: 16px 0 6px; font: 600 13.5px/1.5 var(--mono); overflow-wrap: anywhe
 .sides { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; margin-top: 14px; }
 .sides h2:first-child { margin-top: 0; }
 .template textarea { font: 13.5px/1.5 var(--mono); white-space: pre; overflow-x: auto; }
+.colour { display: flex; flex: 1; gap: 8px; min-width: 0; }
+.colour [type=color] { flex: none; width: 46px; height: auto; min-height: 32px; padding: 3px; border-style: solid !important; cursor: pointer; }
+.colour .unknown { opacity: .4; }
 .ink { position: relative; }
 .ink textarea { display: block; }
 .ink:not(.plain) textarea { color: transparent; caret-color: var(--ink); }

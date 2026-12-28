@@ -80,7 +80,7 @@ kinds {
 app {
   class { value = "AstrosApp" }
   title { value = "Who is in space" }
-  color { value = "0xFF2F5D8C" form-help = "The colour the theme is made from." }
+  color { value = "0xFF2F5D8C" form-type = "color" form-help = "The colour the theme is made from." }
 }
 
 # What the service sends.

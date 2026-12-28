@@ -94,3 +94,22 @@ test "a value can have to be of a kind" {
         assert problems(load()?)?.is_empty()
     }
 }
+
+test "a value can have to be a colour" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        set(parse_ref("a.ink#form-type"), "color")?
+        for good in ["#fff", "#2F5d8c", "#2f5d8c80", "0xFF2F5D8C", "0x2f5d8c"] {
+            set(parse_ref("a.ink"), good)?
+            assert problems(load()?)?.is_empty()
+        }
+        for bad in ["blue", "#12345", "0xfff", "#ggg", "2f5d8c", "#"] {
+            set(parse_ref("a.ink"), bad)?
+            assert problems(load()?)?.len() == 1
+        }
+        // It can come from another value.
+        set(parse_ref("b"), "#123456")?
+        set(parse_ref("a.ink"), "$$(b)")?
+        assert problems(load()?)?.is_empty()
+    }
+}

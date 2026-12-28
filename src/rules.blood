@@ -128,8 +128,8 @@ pub fn rule_of(t: Tree, path: str) -> Rule fails { Error } {
             }
         } else if name == "form-type" {
             rule.kind = text.trim().clone()
-            if rule.kind != "int" && rule.kind != "node" && rule.kind != "lines" {
-                rule.broken = "its form-type is '$text', not int, node or lines"
+            if rule.kind != "int" && rule.kind != "node" && rule.kind != "lines" && rule.kind != "color" {
+                rule.broken = "its form-type is '$text', not int, node, lines or color"
             }
         } else if name == "form-min" || name == "form-max" {
             let n = parse_int(text.trim())
@@ -172,6 +172,9 @@ pub fn expects(r: Rule) -> str {
     if r.kind == "node" {
         return "the path of a node"
     }
+    if r.kind == "color" {
+        return "a colour, such as #2f5d8c or 0xFF2F5D8C"
+    }
     if r.kind != "int" {
         return ""
     }
@@ -182,6 +185,22 @@ pub fn expects(r: Rule) -> str {
         return "a whole number, at least $low"
     }
     if r.max is .Some(high) { "a whole number, at most $high" } else { "a whole number" }
+}
+
+/// Whether a value is a colour as CSS has it, `#` and 3, 4, 6 or 8 digits, or as a number, `0x` and 6 or 8.
+fn is_color(value: str) -> bool {
+    let digits = if value.starts_with("#") { value[1..value.len()].clone() } else if value.starts_with("0x") { value[2..value.len()].clone() } else { "" }
+    let n = digits.len()
+    if n != 6 && n != 8 && !(value.starts_with("#") && (n == 3 || n == 4)) {
+        return false
+    }
+    for i in 0..n {
+        let c = digits.byte(i)
+        if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+            return false
+        }
+    }
+    true
 }
 
 /// What is wrong with the value of `r` under a rule. A value that can't be worked out is let through:
@@ -208,6 +227,8 @@ pub fn complaint(t: Tree, r: Ref, rule: Rule) -> Option<str> fails { Error } {
     } else if rule.kind == "node" {
         let parts: Option<Vec<str>> = try split_path(value)
         fits = if parts is .Some(p) { !p.is_empty() && !sources(t, p).is_empty() } else { false }
+    } else if rule.kind == "color" {
+        fits = is_color(value)
     } else if rule.kind == "int" {
         let n = parse_int(value)
         fits = if n is .Some(i) { i >= (rule.min ?? i) && i <= (rule.max ?? i) } else { false }
