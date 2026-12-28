@@ -1,3 +1,4 @@
+%note% Starts a provider for each of the sources, so that all screens share what is fetched.
 %file:main.dart%
 %include:header%
 import 'package:flutter/material.dart';

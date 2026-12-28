@@ -96,3 +96,20 @@ test "a note is found through the kind, and a rename leaves it readable" {
         assert problems(load()?)?.is_empty()
     }
 }
+
+test "a template can say something of itself, which is not written" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["a { port { value = 80 } } list { x { } }"])?
+        let body = "%note% Costs 100% of $$(nothing),\n  %note% %block:it% too.\n%note%\n%note% More.\n%file:f%\n%note% Inside.\n%block:list%\n%ifdef:nope%\n%note% Left out.\n%else%\n%note%\n$$(a.port)\n%endif%\n%endblock%\n%endfile%\n"
+        put_template(Template { name: "t", body: body.clone(), entry: true })?
+        assert template_note(body) == "Costs 100% of $$(nothing),\n%block:it% too.\n\nMore."
+        assert template_note("x\n%note% y\n") == "" && template_note("") == ""
+        let files = generate_traced(load()?, templates()?)?
+        assert files.len() == 1 && files[0].text == "80\n"
+        assert show_model(load()?, templates()?)?.contains("know of the templates:\n  t  Costs 100% of $$(nothing), %block:it% too.\n")
+        // It is only text, so a new name for a node leaves it as it is, and the rest follows.
+        let _ = rename("a", "b")?
+        assert template("t")?.body == body.replace("a.port", "b.port")
+    }
+}

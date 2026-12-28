@@ -27,7 +27,8 @@ setup files. One value can end up in many files, so change the description, not 
    saves nothing. Then change it with `set`, `isa`, `rename`, `rm` or `template put`. Each is one change, and `xfg undo` takes back the last.
 5. `xfg check` lists the values that break their rules. `xfg gen DIR` makes the files. It replaces all of DIR,
    but only if xfg made it. If the project has a script for this, use that.
-6. When you find out why something is as it is, write it: `xfg set 'PATH#note' '…'`.
+6. When you find out why something is as it is, write it: `xfg set 'PATH#note' '…'`, or a `%note%` line at the
+   top of a template.
 
 The database is `$$XFG_DB`, or `xfg.db` in the current folder. Use the commands, not SQL: they keep the history.
 Quote what has `$$(` or `#` in it with `'…'`, or the shell changes it.
@@ -98,6 +99,7 @@ A tag has a line to itself. `gen` runs the templates that are stored with `--ent
 
 | Tag | Does |
 |---|---|
+| `%note% TEXT` | says something to who reads the template, and writes nothing |
 | `%file:NAME%` … `%endfile%` | writes a file; `%file+:` adds to it |
 | `%block:PATH%` … `%endblock%` | once for each node in PATH, or each item of a list, as `this` |
 | `%include:TEMPLATE%` | runs another template here |

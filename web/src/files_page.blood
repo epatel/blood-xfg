@@ -110,6 +110,12 @@ fn folder(mut b: html.Buffer, list: str, items: Vec<Item>, lo: u64, hi: u64, at:
     b.close("ul")
 }
 
+/// What the list says beside a template.
+fn about_template(x: xfg.Template) -> str {
+    let note = xfg.note_start(xfg.template_note(x.body))
+    if x.entry { note } else if note.is_empty() { "only included by others" } else { "only included by others. $note" }
+}
+
 fn files_page(f: Frame, made: xfg.Made, lib: Vec<xfg.Template>) -> html.Html fails { xfg.Error } {
     let b = html.Buffer.new()
     begin(mut b, f)
@@ -125,7 +131,7 @@ fn files_page(f: Frame, made: xfg.Made, lib: Vec<xfg.Template>) -> html.Html fai
     }
     folders(mut b, "files", [Item { path: x.path.clone(), link: file_link(x.path), from: x.from.clone() } for x in made.files])
     b.element("h2", [], "Templates")
-    folders(mut b, "templates", [Item { path: x.name.clone(), link: template_link(x.name), note: if x.entry { "" } else { "only included by others" } } for x in lib])
+    folders(mut b, "templates", [Item { path: x.name.clone(), link: template_link(x.name), note: about_template(x) } for x in lib])
     b.open("form", [("action", "/template"), ("class", "add")])
     b.void_element("input", [("name", "name"), ("placeholder", "new template, or folder/name"), ("aria-label", "Name of the new template"), ("required", ""), ("autocomplete", "off"), ("spellcheck", "false")])
     b.element("button", [], "Write it")
@@ -219,6 +225,7 @@ fn tag_help(mut b: html.Buffer) -> () {
     for (tag, what) in [
         ("$$(site.host)", "the value at a path, tried from the current node and then from the top; $$(this#name) is the current node's name"),
         ("%file:NAME% … %endfile%", "writes a file"),
+        ("%note% TEXT", "says something to who reads the template, and writes nothing; at the top it is shown with the template"),
         ("%block:PATH% … %endblock%", "repeats for each node inside PATH, which is the current node meanwhile"),
         ("%include:TEMPLATE%", "runs another template here"),
         ("%ifdef:PATH% … %else% … %endif%", "if there is such a place; also ifeq:PATH=VALUE, ifneq, ifndef, iflast and ifreal"),
@@ -241,6 +248,10 @@ fn template_page(f: Frame, typed: xfg.Template, stored: Option<xfg.Template>, be
     b.element("a", [("href", "/files")], "Files")
     b.close("nav")
     b.element("h1", [], typed.name)
+    let note = xfg.template_note(typed.body)
+    if !note.is_empty() {
+        b.element("p", [("class", "note")], note)
+    }
     b.open("div", [("class", "sides")])
     b.open("div", [])
     // An included template is in the language of a file it writes in.

@@ -1,3 +1,4 @@
+%note% For a screen on widgets/fetched. Set needs_data first: yes if the screen names the class of its items, and otherwise no.
 import 'package:flutter/material.dart';
 
 %ifeq:needs_data=yes%

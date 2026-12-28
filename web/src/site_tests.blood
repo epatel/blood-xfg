@@ -342,6 +342,12 @@ test "files and templates are listed in folders" {
         assert shown.contains("<pre class=\"diff\" data-file=\"lib/a/x.dart\">") && shown.contains("src=\"/highlight.js\"")
         assert get("/template?name=screens%2Flist").starts_with("200 ")
         assert send("/template", [("name", "screens"), ("known", ""), ("value", "x\n")]).contains("because &#39;screens/")
+        // What a template says of itself is in the list, with its text and beside a line that it wrote.
+        xfg.put_template(xfg.Template { name: "screens/list", entry: false, body: "%note% Says <hi>\n%note% twice.\nhi\n" })?
+        assert get("/files").contains("only included by others. Says &lt;hi&gt; twice.</span>")
+        assert get("/template?name=screens%2Flist").contains("<p class=\"note\">Says &lt;hi&gt;\ntwice.</p>")
+        let line = get("/file?name=lib%2Fa%2Fx.dart&part=0")
+        assert line.contains("screens/list, line 3</a>") && line.contains("<p class=\"note\">Says &lt;hi&gt;\ntwice.</p>")
     }
 }
 

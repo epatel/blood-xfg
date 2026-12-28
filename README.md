@@ -156,6 +156,7 @@ A tag has a line to itself.
 
 | Tag | Does |
 |---|---|
+| `%note% TEXT` | Says something to who reads the template, and writes nothing. Those that it begins with are shown with it, by `xfg show`, `xfg template list` and in the browser |
 | `%file:NAME%` … `%endfile%` | Writes a file; `%file+:` appends |
 | `%block:PATH%` … `%endblock%` | Repeats for each child, inherited ones too, or each item of a list, with `this` set to it |
 | `%include:TEMPLATE%` | Runs another template here |

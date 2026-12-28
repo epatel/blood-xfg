@@ -1,3 +1,4 @@
+%note% Not for the app: generate.sh reads this to copy the pictures and to list them in pubspec.yaml.
 %file:assets.txt%
 %block:screens%
 %ifdef:this.hero#value%

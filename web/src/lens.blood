@@ -579,6 +579,10 @@ fn panel(mut b: html.Buffer, undo: Option<xfg.Change>, t: xfg.Tree, files: Vec<x
     b.element("a", [("href", line_link(m.template, m.line))], "${m.template}, line ${m.line}")
     b.close("p")
     if find_one(lib, m.template) is .Some(x) {
+        let note = xfg.template_note(x.body)
+        if !note.is_empty() {
+            b.element("p", [("class", "note")], note)
+        }
         line_form(mut b, x, m.line, m, at)?
         let count = written(files, m)
         if count.0 > 1 {

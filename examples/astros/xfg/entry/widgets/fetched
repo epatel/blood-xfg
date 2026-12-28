@@ -1,3 +1,5 @@
+%note% The one widget that all screens with a list are built on. It always makes a ListView and asks for one item
+%note% at a time, so something else than a list, such as a grid, has to be given to it as a single item.
 %file:widgets/fetched.dart%
 %include:header%
 import 'package:flutter/material.dart';

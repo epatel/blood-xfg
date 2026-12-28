@@ -1,3 +1,4 @@
+%note% Writes each of the screens, by the template that its kind names.
 %block:screens%
 %file:screens/$(this#name)_screen.dart%
 %include:header%

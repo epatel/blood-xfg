@@ -15,6 +15,25 @@ pub fn note_of(t: Tree, path: Vec<str>) -> Option<(str, str)> {
     .None
 }
 
+/// What a template says of itself: the `%note%` lines that it begins with. One with nothing after it
+/// is an empty line.
+pub fn template_note(body: str) -> str {
+    let out: Vec<str> = []
+    for line in body_lines(body) {
+        let s = line.trim()
+        if !s.starts_with("%note%") {
+            break
+        }
+        out.push(s["%note%".len()..s.len()].trim().clone())
+    }
+    std.text.join(out, "\n").trim().clone()
+}
+
+/// The first part of a note, on one line.
+pub fn note_start(note: str) -> str {
+    note.split("\n\n")[0].replace("\n", " ")
+}
+
 /// A note as `#` comments, or nothing if it wouldn't be read back as it is.
 fn as_comment(v: Value, indent: str) -> Option<str> {
     if v.kind != .Text || v.text.is_empty() || v.text.contains("\r") {

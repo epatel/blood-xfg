@@ -58,7 +58,8 @@ fn run_template(c: TemplateCommand) -> () needs { sql.Db, std.sys.Clock, std.sys
         .List => {
             for x in templates()? {
                 let mark = if x.entry { "*" } else { " " }
-                std.sys.Stdio.write_out("$mark ${x.name}\n")?
+                let note = note_start(template_note(x.body))
+                std.sys.Stdio.write_out("$mark ${x.name}${if note.is_empty() { "" } else { "  # $note" }}\n")?
             }
         }
         .Show { name } => std.sys.Stdio.write_out(template(name)?.body)?

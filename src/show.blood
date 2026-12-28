@@ -119,6 +119,11 @@ pub fn show_model(t: Tree, lib: Vec<Template>) -> str fails { Error } {
             out.push("\nFiles that xfg gen DIR makes of it, and the templates that write them (xfg template show NAME):\n")
             table(files, mut out)
         }
+        let told = [(x.name.clone(), note_start(template_note(x.body))) for x in lib if !template_note(x.body).is_empty()]
+        if !told.is_empty() {
+            out.push("\nWhat is good to know of the templates:\n")
+            table(told, mut out)
+        }
     } catch {
         Error { kind, what, at } => {
             out.push("\nThe files can't be made: ${describe(Error { kind, what: what.clone(), at: at.clone() })}\n")

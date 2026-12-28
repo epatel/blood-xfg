@@ -1,3 +1,4 @@
+%note% A screen is a tab if it has an icon. The others are only reached from another screen.
 %file:app.dart%
 %include:header%
 import 'package:flutter/material.dart';

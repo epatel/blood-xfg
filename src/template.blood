@@ -127,7 +127,7 @@ fn with_arg() -> Vec<str> {
 }
 
 fn without_arg() -> Vec<str> {
-    ["endfile", "endblock", "endlocal", "iflast", "ifnlast", "else", "endif"]
+    ["endfile", "endblock", "endlocal", "iflast", "ifnlast", "else", "endif", "note"]
 }
 
 /// Reads a tag line. Other lines that start with `%` are ordinary text, so an RPM `%post` is safe.
@@ -403,6 +403,9 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
     let .Some(tag) = found else {
         let made = expand(t, r.vars, p.scope, lines[i])?
         put_line(mut r, p, i, made, pieces_of(t, r.vars, r.traces, p.scope, lines[i], made))
+        return i + 1
+    }
+    if tag.word == "note" {
         return i + 1
     }
     if tag.word == "set" {
