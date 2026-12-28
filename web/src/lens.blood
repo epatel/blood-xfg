@@ -122,6 +122,48 @@ fn reached(files: Vec<xfg.OutFile>, of: str) -> Vec<Reached> {
     out
 }
 
+/// Changes the value that a part comes from, where it is read or where it is inherited from.
+fn value_form(mut b: html.Buffer, t: xfg.Tree, o: xfg.Origin, at: str) -> () fails { xfg.Error } {
+    let r = xfg.parse_ref(o.place)
+    if o.stored.is_empty() || r.path.is_empty() || xfg.is_builtin(r.attr) {
+        return
+    }
+    let found = row(t, o.place, r.path, r.attr)?
+    let .Some(x) = found else {
+        return
+    }
+    if x.rule.readonly {
+        b.element("p", [("class", "help")], "It is read-only.")
+        return
+    }
+    b.open("form", [("method", "post"), ("action", "/set"), ("class", "tweak row")])
+    seen(mut b, x, at)
+    field(mut b, x)
+    if !x.complaint.is_empty() {
+        b.element("div", [("class", "wrong")], x.complaint)
+    }
+    if !x.broken && x.result != x.raw {
+        b.element("output", [("class", "result")], x.result)
+    }
+    if !x.rule.help.is_empty() {
+        b.element("div", [("class", "help")], x.rule.help)
+    }
+    if !x.own {
+        let source = if r.attr == "value" { x.from.clone() } else { "${x.from}#${r.attr}" }
+        b.open("label", [])
+        b.void_element("input", [("type", "radio"), ("name", "to"), ("value", x.place.clone()), ("checked", "")])
+        b.text("Only here")
+        b.close("label")
+        b.open("label", [])
+        b.void_element("input", [("type", "radio"), ("name", "to"), ("value", source)])
+        b.text("In ${x.from}, for all that inherit it")
+        b.close("label")
+    }
+    b.element("button", [], "Save")
+    b.element("button", [("formaction", "/preview/set")], "Preview")
+    b.close("form")
+}
+
 /// What made the chosen part, or how to choose one.
 fn panel(mut b: html.Buffer, t: xfg.Tree, files: Vec<xfg.OutFile>, file: xfg.OutFile, look: Look, lib: Vec<xfg.Template>) -> () fails { xfg.Error } {
     b.open("aside", [("id", "origin"), ("aria-live", "polite")])
@@ -154,6 +196,7 @@ fn panel(mut b: html.Buffer, t: xfg.Tree, files: Vec<xfg.OutFile>, file: xfg.Out
             b.element("code", [], cut_text(xfg.shown(xfg.Value { text: f.value.clone(), kind: f.kind })))
         }
         b.close("p")
+        value_form(mut b, t, first, part_link(file.path, n))?
         if !first.stored.is_empty() && first.stored != r.path {
             b.open("p", [("class", "help")])
             b.text("It is inherited from ")
@@ -327,7 +370,62 @@ const putParts = (pre, parts) => {
     node.replaceWith(out);
   }
 };
-let looking = 0;
+let looking = 0, trying, tries = 0;
+const lens = document.querySelector('.lens');
+const tweak = () => document.querySelector('#origin .tweak');
+// While a value is changed, what that does to all files is shown instead of the file.
+const tryOut = async () => {
+  const mine = ++tries, form = tweak();
+  if (!form || !typed(form)) {
+    lens.classList.remove('trying');
+    document.getElementById('effect')?.remove();
+    return;
+  }
+  let next = null, wrong = 'xfg-web does not answer. Is it still running?';
+  try {
+    const reply = await fetch('/preview/set', { method: 'POST', body: new URLSearchParams(new FormData(form)) });
+    const page = new DOMParser().parseFromString(await reply.text(), 'text/html');
+    next = page.getElementById('effect');
+    wrong = page.querySelector('main p')?.textContent ?? 'No preview.';
+  } catch {}
+  if (mine !== tries) return;
+  if (!next) {
+    next = document.createElement('section');
+    next.id = 'effect';
+    const p = document.createElement('p');
+    p.className = 'wrong';
+    p.textContent = wrong;
+    next.append(p);
+  }
+  paint(next);
+  document.getElementById('effect')?.remove();
+  lens.prepend(next);
+  lens.classList.add('trying');
+};
+// The panel is replaced when something else is chosen, so its form is found anew each time.
+const dressTweak = () => {
+  const form = tweak();
+  if (!form) return;
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.className = 'cancel';
+  cancel.textContent = 'Cancel';
+  cancel.addEventListener('click', () => {
+    form.reset();
+    form.elements.value.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  form.querySelector('[formaction]').replaceWith(cancel);
+};
+lens?.addEventListener('input', () => {
+  tries++;
+  clearTimeout(trying);
+  trying = setTimeout(tryOut, 150);
+});
+addEventListener('beforeunload', e => {
+  const form = tweak();
+  if (form && form !== sending && typed(form)) e.preventDefault();
+});
+addEventListener('pageshow', () => { if (lens) tryOut(); });
 document.querySelector('.lens pre')?.addEventListener('click', async e => {
   const link = e.target.closest('a[data-part]');
   if (!link || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -341,6 +439,10 @@ document.querySelector('.lens pre')?.addEventListener('click', async e => {
     const next = page.getElementById('origin');
     if (!next) throw 0;
     document.getElementById('origin').replaceWith(next);
+    dress(next);
+    dressTweak();
+    // Undo leads back to the part that is chosen now.
+    document.querySelector('header nav').replaceWith(page.querySelector('header nav'));
     const looks = new Map([...page.querySelectorAll('.lens a[data-part]')].map(a => [a.dataset.part, a.className]));
     for (const a of document.querySelectorAll('.lens a[data-part]')) a.className = looks.get(a.dataset.part) ?? a.className;
     history.replaceState(null, '', link.href);

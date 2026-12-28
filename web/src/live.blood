@@ -40,8 +40,10 @@ if (form && wanted) {
   area.setSelectionRange(from, from + (lines[wanted - 1] ?? '').length);
   area.scrollTop = (wanted - 1) * parseFloat(getComputedStyle(area).lineHeight) - area.clientHeight / 2;
 }
-document.querySelectorAll('input[data-color]').forEach(addPicker);
-document.querySelectorAll('[data-pick]').forEach(addFiles);
+dress(document);
+dressTweak();
+const here = document.querySelector('.lens a.here')?.getBoundingClientRect();
+if (here && (here.top < 0 || here.bottom > innerHeight)) document.querySelector('.lens a.here').scrollIntoView({ block: 'center' });
 const sheet = document.querySelector('form.sheet');
 const edits = [...document.querySelectorAll('form.edit')];
 const others = [...document.querySelectorAll('main form.add')];

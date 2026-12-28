@@ -219,7 +219,7 @@ fn show(id: u32, query: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sy
             let part: Option<u64> = try std.num.parse_u64(text_in(query, "part"))
             for i in 0..made.files.len() {
                 if made.files[i].path == name {
-                    let page = frame(name, "", "/files")?
+                    let page = frame(name, "", if part is .Some(n) { part_link(name, n) } else { file_link(name) }, did_in(query))?
                     page.code = true
                     page.wide = true
                     return http.Response.html(200, file_page(page, t, lib, made.files, i, Look { part, of: text_in(query, "of") })?)
@@ -537,6 +537,17 @@ fn change(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.s
     if id == 31 {
         return http.Response.empty(303).with_header("Location", mark)
     }
+    if at.starts_with("/file?") {
+        // Its name may have come from the value too.
+        let name = text_in(http.Form.parse(at["/file?".len()..at.len()]), "name")
+        let there = false
+        for x in make(xfg.load_with_files()?, xfg.templates()?).files {
+            there = there || x.path == name
+        }
+        if !there {
+            at = "/files"
+        }
+    }
     let did = if id == 13 || id == 14 { text_in(form, "id") } else { "" }
     if link(at) == at {
         return http.Response.empty(303).with_header("Location", with_did(at, did))
@@ -565,9 +576,25 @@ fn trouble(status: u16, what: str, form: Vec<(str, str)>) -> http.Response needs
     }
 }
 
+/// A form can say with `to` that the value is changed where it is inherited from, instead of in `place`.
+/// What the page showed is the same for both.
+fn aimed(form: Vec<(str, str)>) -> Vec<(str, str)> {
+    let to = text_in(form, "to")
+    if to.is_empty() {
+        return form.clone()
+    }
+    let out: Vec<(str, str)> = [("place", to)]
+    for pair in form {
+        if pair.0 != "place" && pair.0 != "to" {
+            out.push(pair.clone())
+        }
+    }
+    out
+}
+
 fn answer(req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } {
     let post = req.method() == .Post
-    let form = http.Form.parse(std.text.from_utf8_slice(if post { req.body_bytes() } else { req.query() }) ?? "")
+    let form = aimed(http.Form.parse(std.text.from_utf8_slice(if post { req.body_bytes() } else { req.query() }) ?? ""))
     try {
         if req.route_id() == 20 {
             preview(10, form)?

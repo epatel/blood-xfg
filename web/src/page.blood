@@ -28,7 +28,7 @@ fn with_path(page: str, path: str) -> str {
 
 /// The page for a node, or for `at` as it is when it is one of the pages about files.
 fn link(path: str) -> str {
-    if path == "/" || path == "/files" || path.starts_with("/template?") || path.starts_with("/ui?") {
+    if path == "/" || path == "/files" || path.starts_with("/template?") || path.starts_with("/file?") || path.starts_with("/ui?") {
         return path.clone()
     }
     if path.is_empty() { "/node" } else { with_path("/node", path) }

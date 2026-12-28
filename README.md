@@ -132,7 +132,13 @@ Click anything in a file to see what made it: the value it comes from and where 
 made for, the conditions it depends on, and the line of the template. What is underlined comes from the model.
 Everything else in the file from the same place is marked too. The other way around, "Where it ends up" on the
 page of a node lists every line, in all files, that is made of what is in it or is there because of it. For a
-kind, that includes what others inherit from it. `src/origin.blood` works this out, only when it is asked for.
+kind, that includes what others inherit from it.
+
+The value can be changed right there, beside the file. While you do, every line that changes is shown, in all
+files, and nothing is stored until "Save". An inherited value can be changed only here, or where it is
+inherited from, for all that inherit it. The generated text itself is not edited: what a template says is changed in the template.
+
+`src/origin.blood` works out where each part of a file comes from, only when that is asked for.
 
 Files, the lines a preview shows, and templates in the editor have colours when the name of the file ends with
 something [highlight.js](https://highlightjs.org) knows. In a template, tags and references have their own.

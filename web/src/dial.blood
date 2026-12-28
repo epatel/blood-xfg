@@ -148,9 +148,14 @@ const renewTicks = (area, had, next) => {
   area.after(next);
   addTicks(area);
 };
-for (const list of document.querySelectorAll('.ticks')) {
+// Gives fields what belongs beside them.
+const dress = root => {
+for (const list of root.querySelectorAll('.ticks')) {
   list.dataset.of = [...list.querySelectorAll('input')].map(b => b.value).join('\\n');
   addTicks(list.previousElementSibling);
 }
-document.querySelectorAll('input[data-look]').forEach(addDial);
+root.querySelectorAll('input[data-look]').forEach(addDial);
+root.querySelectorAll('input[data-color]').forEach(addPicker);
+root.querySelectorAll('[data-pick]').forEach(addFiles);
+};
 """

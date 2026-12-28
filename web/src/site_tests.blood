@@ -688,3 +688,32 @@ test "a file is picked from the folder of the database" {
         assert get("/file?name=f").contains(">hello</a>")
     }
 }
+
+test "a value is changed from a file that has it" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
+        sample()?
+        xfg.set_isa("site.blog", "kinds.web")?
+        xfg.set(xfg.parse_ref("site.shop.file"), "conf")?
+        xfg.put_template(xfg.Template { name: "conf", body: "%file:$$(site.shop.file)%\n$$(site.shop.port) $$(site.blog.port)\n$$(site.shop#name) $$(site.shop.file)\n%endfile%\n", entry: true })?
+        let at = "/file?name=conf&part=0"
+        let page = get(at)
+        assert page.contains("class=\"tweak row\"") && page.contains("value=\"site.shop.port\" checked") && page.contains("value=\"kinds.web.port\"")
+        assert page.contains("name=\"at\" value=\"/file?name=conf&amp;part=0\"")
+        // A name is not a value to change here.
+        assert !get("/file?name=conf&part=3").contains("class=\"tweak")
+        let form: Vec<(str, str)> = [("place", "site.shop.port"), ("was", "80"), ("from", "kinds.web.port"), ("at", at.clone()), ("value", "81")]
+        let all = form.clone()
+        all.push(("to", "kinds.web.port"))
+        assert send("/preview/set", form).contains("81 80") && send("/preview/set", all).contains("81 81")
+        assert get(at).contains(">80</a>") && !get(at).contains(">81</a>")
+        assert send("/set", form) == "303 $at"
+        assert value("site.shop.port")? == "81" && value("kinds.web.port")? == "80"
+        // Then it is no longer what the page showed.
+        assert send("/set", form).starts_with("409 ")
+        assert send("/undo", [("id", undo_id()?), ("at", at.clone())]).starts_with("303 $at&did=")
+        assert send("/set", all) == "303 $at"
+        assert value("site.shop.port")? == "81" && value("site.blog.port")? == "81"
+        // The file is called something else after this.
+        assert send("/set", [("place", "site.shop.file"), ("was", "conf"), ("from", "site.shop.file"), ("at", at.clone()), ("value", "other")]) == "303 /files"
+    }
+}
