@@ -1,0 +1,204 @@
+namespace xfg.web
+
+/// Where generated files go. It is decided when the program starts, so that no page can choose it.
+pub service Target {
+    /// The folder, or empty when there is none.
+    fn out() -> str
+    /// A shell script that writes the folder it is given, or empty when xfg does that itself.
+    fn script() -> str
+    /// Has the script write `dir`. Gives what it said if it failed, or else nothing.
+    fn run(dir: str) -> str
+    /// The path of a new folder to try things in.
+    fn spare() -> str
+}
+
+pub layer NoTarget: Target {
+    fn out() -> str { "" }
+    fn script() -> str { "" }
+    fn run(dir: str) -> str { "there is no script to write '$dir' with" }
+    fn spare() -> str { "" }
+}
+
+/// How the program was started.
+pub struct Setup {
+    pub out: str
+    pub script: str
+    /// For the script, as XFG_DB and XFG.
+    pub db: str
+    pub xfg: str
+    pub temp: str
+}
+
+const SCRIPT_NS: u64 = 120000000000
+
+pub layer Into(s: Setup): Target needs { std.sys.Process, std.sys.Clock } {
+    fn out() -> str { s.out.clone() }
+    fn script() -> str { s.script.clone() }
+    fn run(dir: str) -> str {
+        // The rest of the environment is passed on as it is.
+        let cmd = std.sys.command("env")
+        std.sys.arg(mut cmd, "XFG_DB=${s.db}")
+        if !s.xfg.is_empty() {
+            std.sys.arg(mut cmd, "XFG=${s.xfg}")
+        }
+        for a in ["sh", s.script.clone(), dir.clone()] {
+            std.sys.arg(mut cmd, a)
+        }
+        std.sys.timeout(mut cmd, SCRIPT_NS)
+        try {
+            let _ = std.sys.Process.run(cmd)?
+            ""
+        } catch {
+            std.sys.Nonzero { output } => {
+                let said = "${output.stdout}\n${output.stderr}".trim().clone()
+                if said.is_empty() { "it failed, and said nothing" } else { said }
+            }
+            std.sys.IoError { kind, path } => "$path: $kind"
+        }
+    }
+    fn spare() -> str { std.path.join(s.temp, "xfg-web-${std.sys.Process.pid()}-${std.sys.Clock.now()}") }
+}
+
+fn told(kind: std.sys.IoKind, path: str) -> xfg.Error {
+    xfg.error(.Refused, "$path: $kind")
+}
+
+/// The files in a folder, by their paths from there. Those with a dot in front are left out.
+fn on_disk(dir: str, inside: str, mut out: Vec<xfg.OutFile>) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    let list = std.sys.Fs.list(dir)?
+    for e in list {
+        if e.name.starts_with(".") {
+            continue
+        }
+        let path = std.path.join(dir, e.name)
+        if e.kind == .Dir {
+            on_disk(path, "$inside${e.name}/", mut out)?
+        } else if e.kind == .File {
+            let text = std.text.from_utf8(std.sys.Fs.read(path)?) ?? "(this is not text)\n"
+            out.push(xfg.OutFile { path: "$inside${e.name}", text })
+        }
+    }
+}
+
+fn files_in(dir: str) -> Vec<xfg.OutFile> needs { std.sys.Fs } fails { xfg.Error } {
+    let out: Vec<xfg.OutFile> = []
+    try {
+        if std.sys.Fs.exists(dir)? {
+            on_disk(dir, "", mut out)?
+        }
+    } catch {
+        std.sys.IoError { kind, path } => fail told(kind, path)
+    }
+    out
+}
+
+/// What the folder would have in it, which with a script takes running that on another one.
+fn would_be(files: Vec<xfg.OutFile>) -> Vec<xfg.OutFile> needs { std.sys.Fs, Target } fails { xfg.Error } {
+    if Target.script().is_empty() {
+        return files.clone()
+    }
+    let spare = Target.spare()
+    try { std.sys.Fs.make_dir_all(spare)? } catch { std.sys.IoError { kind, path } => fail told(kind, path) }
+    defer std.sys.Fs.remove_tree(spare) ?? ()
+    let dir = std.path.join(spare, "out")
+    let wrong = Target.run(dir)
+    if !wrong.is_empty() {
+        fail xfg.error(.Refused, "${Target.script()}: $wrong")
+    }
+    files_in(dir)?
+}
+
+/// All that has to be put right before files can be generated.
+struct ToFix {
+    list: Vec<xfg.Problem>
+    /// Why the files can't be made, or empty, and the line of the template that says so.
+    wrong: str
+    at: str
+    made: Vec<xfg.OutFile>
+}
+
+fn to_fix(t: xfg.Tree, lib: Vec<xfg.Template>) -> ToFix fails { xfg.Error } {
+    let made = make(t, lib)
+    ToFix { list: xfg.problems(t)?, wrong: made.wrong.clone(), at: made.at.clone(), made: made.files.clone() }
+}
+
+fn count_to_fix(x: ToFix) -> u64 {
+    x.list.len() + if x.wrong.is_empty() { 0 } else { 1 }
+}
+
+fn generate_page(f: Frame, x: ToFix, done: bool) -> html.Html needs { std.sys.Fs, Target } fails { xfg.Error } {
+    let b = html.Buffer.new()
+    begin(mut b, f)
+    b.element("h1", [], "Generate")
+    let out = Target.out()
+    if out.is_empty() {
+        b.element("p", [], "To write the files from here, start xfg-web with the folder they go to:")
+        b.element("pre", [], "xfg-web --out DIR\nxfg-web --out DIR --script FILE")
+        b.element("p", [("class", "help")], "FILE is a shell script that is given DIR and writes it, when there is more to do than xfg gen does.")
+        return end(move b)?
+    }
+    let n = count_to_fix(x)
+    if n > 0 {
+        b.open("p", [])
+        b.text("Nothing can be generated yet. There ${if n == 1 { "is 1 thing" } else { "are $n things" }} ")
+        b.element("a", [("href", "/problems")], "to fix")
+        b.text(" first.")
+        b.close("p")
+        return end(move b)?
+    }
+    b.open("p", [("class", "lead")])
+    b.text(if done { "Written to " } else { "Into " })
+    b.element("code", [], out)
+    if !Target.script().is_empty() {
+        b.text(", with ")
+        b.element("code", [], Target.script())
+    }
+    b.text(".")
+    b.close("p")
+    if done {
+        b.open("p", [])
+        b.element("a", [("href", "/generate")], "Compare again")
+        b.close("p")
+        return end(move b)?
+    }
+    let before = Made { files: files_in(out)?, wrong: "", at: "" }
+    let after = Made { files: would_be(x.made)?, wrong: "", at: "" }
+    if differences(before.files, after.files).is_empty() {
+        b.element("p", [], "The files there are what the model gives.")
+    } else {
+        b.element("p", [], "This is how the files there would change. What was written in them by hand is lost.")
+    }
+    b.open("form", [("method", "post"), ("action", "/generate"), ("class", "add")])
+    hidden(mut b, "id", if f.undo is .Some(c) { "${c.id}" } else { "" })
+    b.element("button", [], "Generate")
+    if !Target.script().is_empty() {
+        b.element("span", [], "The script may do more than is shown here, such as copying pictures.")
+    }
+    b.close("form")
+    if !differences(before.files, after.files).is_empty() {
+        effect(mut b, before, after, "", "")
+    }
+    end(move b)?
+}
+
+/// Writes the files, unless there is something to fix.
+fn write_files(x: ToFix) -> () needs { std.sys.Fs, Target } fails { xfg.Error } {
+    let out = Target.out()
+    if out.is_empty() {
+        fail xfg.error(.Refused, "xfg-web was started without a folder to write to")
+    }
+    if count_to_fix(x) > 0 {
+        fail xfg.error(.Refused, "there is something to fix first")
+    }
+    if Target.script().is_empty() {
+        try { xfg.write_out(x.made, out)? } catch {
+            std.sys.IoError { kind, path } => fail told(kind, path)
+            xfg.Error { kind, what, at } => fail xfg.Error { kind, what: what.clone(), at: at.clone() }
+        }
+        return
+    }
+    let wrong = Target.run(out)
+    if !wrong.is_empty() {
+        fail xfg.error(.Refused, "${Target.script()}: $wrong")
+    }
+}

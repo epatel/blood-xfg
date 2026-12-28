@@ -40,6 +40,14 @@ xfg set app.color 0xFF8C2F5D
 sh generate.sh      # uses the database, because XFG_DB is set
 ```
 
+Or from the browser, where "Generate" shows what would change in `lib/` and then runs `generate.sh`:
+
+```sh
+xfg-web --out lib --script generate.sh
+```
+
+With `flutter run` going, press `r` afterwards to see it in the app.
+
 `lib/` belongs to xfg, so don't edit it by hand. To keep a change, make it in `xfg/` too.
 
 ## Outside of `lib/`

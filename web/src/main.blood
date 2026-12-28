@@ -1,10 +1,10 @@
 namespace xfg.web
 
-fn serve(db: str, port: u16) -> () needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Signals, std.sys.Stdio } fails { sql.Error, xfg.Error, std.sys.IoError } {
+fn serve(db: str, port: u16, setup: Setup) -> () needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio } fails { sql.Error, xfg.Error, std.sys.IoError } {
     if !std.sys.Fs.exists(db)? {
         fail xfg.error(.NotFound, "database '$db'; make one with 'xfg init'")
     }
-    provide { sql.sqlite.Open(db, .{}), xfg.Beside(db), Site(port) } {
+    provide { sql.sqlite.Open(db, .{}), xfg.Beside(db), Into(setup), Site(port) } {
         let had = xfg.upgrade()?
         if had != xfg.VERSION {
             std.sys.Stdio.eprintln("xfg-web: upgraded '$db' from version $had to ${xfg.VERSION}")
@@ -23,22 +23,72 @@ fn serve(db: str, port: u16) -> () needs { std.sys.Clock, std.sys.Fs, std.sys.Ne
     }
 }
 
-fn read_port(args: Vec<str>) -> u16 fails { xfg.Error } {
-    if args.is_empty() {
-        return 8391
-    }
-    let n = std.num.parse_u64(args[0]) ?? 0
-    if args.len() > 1 || n == 0 || n > 65535 {
-        fail xfg.error(.Syntax, "usage: xfg-web [PORT]")
-    }
-    n.to_u16()
+/// What the command line says.
+struct Options {
+    port: u16
+    out: str
+    script: str
 }
 
-/// Edits a model in the browser: `xfg-web [PORT]`, with the database in $$XFG_DB or xfg.db.
+const USAGE: str = "usage: xfg-web [PORT] [--out DIR [--script FILE]]"
+
+fn read_options(args: Vec<str>) -> Options fails { xfg.Error } {
+    let o = Options { port: 8391, out: "", script: "" }
+    let i: u64 = 0
+    while i < args.len() {
+        if args[i] == "--out" || args[i] == "--script" {
+            if i + 1 == args.len() || args[i + 1].is_empty() {
+                fail xfg.error(.Syntax, USAGE)
+            }
+            if args[i] == "--out" { o.out = args[i + 1].clone() } else { o.script = args[i + 1].clone() }
+            i += 2
+            continue
+        }
+        let n = std.num.parse_u64(args[i]) ?? 0
+        if n == 0 || n > 65535 {
+            fail xfg.error(.Syntax, USAGE)
+        }
+        o.port = n.to_u16()
+        i += 1
+    }
+    if o.out.is_empty() && !o.script.is_empty() {
+        fail xfg.error(.Syntax, USAGE)
+    }
+    o
+}
+
+/// The script may go to another folder, so it gets whole paths when the shell says where this is.
+fn whole(path: str) -> str needs { std.sys.Env } {
+    let here = std.sys.Env.var("PWD") ?? ""
+    if path.is_empty() || path.starts_with("/") || here.is_empty() { path.clone() } else { std.path.normalize(std.path.join(here, path)) }
+}
+
+/// The xfg beside this program, unless $$XFG names one.
+fn xfg_beside() -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    if std.sys.Env.var("XFG") is .Some(x) {
+        if !x.is_empty() {
+            return x.clone()
+        }
+    }
+    let program: Option<str> = try std.sys.Process.self_path()
+    let dir: Option<str> = try std.path.parent(program ?? "")
+    let path = std.path.join(dir ?? "", "xfg")
+    let there: Option<bool> = try std.sys.Fs.exists(path)
+    // Without it the script finds one itself, or says that it can't.
+    if dir.is_some() && (there ?? false) { path } else { "" }
+}
+
+/// Edits a model in the browser: `xfg-web [PORT] [--out DIR [--script FILE]]`, with the database in $$XFG_DB
+/// or xfg.db.
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         try {
-            serve(std.sys.Env.var("XFG_DB") ?? "xfg.db", read_port(std.os.args())?)?
+            let o = read_options(std.os.args())?
+            let db = std.sys.Env.var("XFG_DB") ?? "xfg.db"
+            if !o.script.is_empty() && !std.sys.Fs.exists(o.script)? {
+                fail xfg.error(.NotFound, "script '${o.script}'")
+            }
+            serve(db, o.port, Setup { out: whole(o.out), script: whole(o.script), db: whole(db), xfg: xfg_beside(), temp: std.sys.temp_dir() })?
             0
         } catch {
             xfg.Error { kind, what, at } => {

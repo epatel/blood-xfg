@@ -28,7 +28,7 @@ fn with_path(page: str, path: str) -> str {
 
 /// The page for a node, or for `at` as it is when it is one of the pages about files.
 fn link(path: str) -> str {
-    if path == "/" || path == "/files" || path.starts_with("/template?") || path.starts_with("/file?") || path.starts_with("/ui?") {
+    if path == "/" || path == "/files" || path == "/problems" || path == "/generate" || path.starts_with("/template?") || path.starts_with("/file?") || path.starts_with("/ui?") {
         return path.clone()
     }
     if path.is_empty() { "/node" } else { with_path("/node", path) }
@@ -102,6 +102,7 @@ fn begin(mut b: html.Buffer, f: Frame) -> () {
     b.element("a", [("href", "/node")], "Model")
     b.element("a", [("href", "/files")], "Files")
     b.element("a", [("href", "/problems")], "To fix")
+    b.element("a", [("href", "/generate")], "Generate")
     b.element("a", [("href", "/log")], "History")
     b.close("nav")
     b.close("header")
@@ -380,12 +381,16 @@ fn rule_form(mut b: html.Buffer, at: str) -> () {
     b.close("form")
 }
 
-fn problems_page(f: Frame, list: Vec<xfg.Problem>) -> html.Html fails { xfg.Error } {
+fn problems_page(f: Frame, x: ToFix) -> html.Html fails { xfg.Error } {
+    let list = x.list
+    let n = count_to_fix(x)
     let b = html.Buffer.new()
     begin(mut b, f)
-    b.element("h1", [], if list.is_empty() { "Nothing to fix" } else { "${list.len()} to fix" })
-    if list.is_empty() {
-        b.element("p", [], "Every value that has rules follows them.")
+    b.element("h1", [], if n == 0 { "Nothing to fix" } else { "$n to fix" })
+    if n == 0 {
+        b.element("p", [], "Every value that has rules follows them, and the files can be made.")
+    } else {
+        b.element("p", [("class", "lead")], "Nothing can be generated until this is fixed.")
     }
     b.open("ul", [("class", "nodes")])
     for i in 0..std.num.min(list.len(), MAX_HITS) {
@@ -394,6 +399,18 @@ fn problems_page(f: Frame, list: Vec<xfg.Problem>) -> html.Html fails { xfg.Erro
         b.open("li", [])
         b.element("a", [("href", "${link(inside)}#v-${parts[parts.len() - 1]}")], list[i].path)
         b.element("span", [], list[i].what)
+        b.close("li")
+    }
+    if !x.wrong.is_empty() {
+        b.open("li", [])
+        let parts = x.at.split(":")
+        let line = if parts.len() == 2 { std.num.parse_u64(parts[1]) ?? 0 } else { 0 }
+        if line > 0 {
+            b.element("a", [("href", line_link(parts[0], line))], "${parts[0]}, line $line")
+        } else {
+            b.element("a", [("href", "/files")], "The files")
+        }
+        b.element("span", [], "The files can't be made: ${x.wrong}")
         b.close("li")
     }
     b.close("ul")

@@ -787,7 +787,7 @@ const tryOut = async () => {
     const reply = await fetch(form.dataset.preview, { method: 'POST', body: new URLSearchParams(new FormData(form)) });
     const page = new DOMParser().parseFromString(await reply.text(), 'text/html');
     next = page.getElementById('effect');
-    refused = !next || !!page.querySelector('.blocked');
+    refused = !next;
     // A new name changes more than files, and there can be something to look at.
     const more = [...page.querySelectorAll('#look, #plan')].filter(e => e.id === 'look' || !refused && form.matches('.name, .another, .gone'));
     next?.prepend(...more);

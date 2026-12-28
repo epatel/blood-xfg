@@ -146,7 +146,8 @@ is written, since a change to it reaches all of them. A line that the files can'
 to change it, or to take it away with the line that ends it.
 
 What a text is made for can be removed there too, and so can a value that is set at that place. First it shows what
-goes away in every file, and what still refers to it. It is refused if the files can't be made without it.
+goes away in every file, and what still refers to it. If the files need it, it can be removed all the same, and
+"To fix" then lists what is wrong.
 
 "Show lines that are left out", above a file, puts in what conditions and empty loops leave out, in grey and as the
 template has it. Click one to see what left it out, and to set the value that it waits for.
@@ -220,6 +221,18 @@ The browser makes a fitting field of it, refuses a value that breaks its rule, a
 "To fix". `xfg set` and `xfg gen` don't refuse what breaks a rule; run `xfg check` first to have a script stop. What a
 kind itself lacks is not listed, since that is for the nodes of the kind to fill in. A value that can't be
 worked out without a template is let through.
+
+### Writing the files from the browser
+
+```sh
+./xfg-web --out DIR                          # the folder that "Generate" writes
+./xfg-web --out DIR --script FILE            # a shell script writes it: sh FILE DIR
+```
+
+"Generate" shows how the files in DIR would change, and writes them when you say so. It waits until "To fix" is
+empty: values that break their rules, and whatever keeps the files from being made. A script is for when there
+is more to do than `xfg gen` does. It is given the folder, with `XFG_DB` and `XFG` set, and is run on a temporary
+one first to see what it would write. Both are chosen when `xfg-web` starts, and no page can change them.
 
 ## Files that values point at
 

@@ -114,9 +114,12 @@ fn files_page(f: Frame, made: Made, lib: Vec<xfg.Template>) -> html.Html fails {
     let b = html.Buffer.new()
     begin(mut b, f)
     b.element("h1", [], "Files")
-    b.element("p", [("class", "lead")], "What xfg gen writes, as the model is now. Nothing is written from here.")
+    b.element("p", [("class", "lead")], "What is generated, as the model is now.")
     if !made.wrong.is_empty() {
         b.element("p", [("class", "wrong")], "They can't be made: ${made.wrong}")
+        b.open("p", [])
+        b.element("a", [("href", "/problems")], "See what to fix")
+        b.close("p")
     } else if made.files.is_empty() {
         b.element("p", [], "No files yet. A template makes one with a line %file:NAME% and, after the text, %endfile%.")
     }
@@ -180,13 +183,12 @@ fn preview_page(f: Frame, plan: Plan, form: Vec<(str, str)>, before: Made, after
         b.close("ul")
         b.close("section")
     }
-    // Beside a file it is refused then.
-    let blocked = !after.wrong.is_empty() && f.at.starts_with("/file?") && !text_in(form, "cut").is_empty() && plan.action != "/line"
-    if blocked || !plan.refer.is_empty() {
+    let breaks = !after.wrong.is_empty() && before.wrong.is_empty() && (plan.action == "/remove" || !text_in(form, "cut").is_empty())
+    if breaks || !plan.refer.is_empty() {
         b.open("section", [("id", "look")])
-        if blocked {
-            b.element("h2", [("class", "blocked")], "It can't be removed yet")
-            b.element("p", [], if plan.refer.is_empty() { "The files need it. Nothing is removed." } else { "The files need it, so nothing is removed. Change these first:" })
+        if breaks {
+            b.element("h2", [], "The files need it")
+            b.element("p", [], if plan.refer.is_empty() { "You can remove it, but nothing can be generated until what is then under \"To fix\" is fixed." } else { "You can remove it, but nothing can be generated until these use something else. What is wrong is then under \"To fix\"." })
         } else {
             b.element("h2", [], "These still refer to it")
             b.element("p", [], "They stay as they are, so look at them too.")

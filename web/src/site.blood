@@ -211,7 +211,7 @@ fn show(id: u32, query: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sy
             let path = text_in(query, "path")
             http.Response.html(200, log_page(frame("History", "", path)?, path, xfg.show_log(path)?)?)
         }
-        5 => http.Response.html(200, problems_page(frame("To fix", "", "")?, xfg.problems(xfg.load_with_files()?)?)?)
+        5 => http.Response.html(200, problems_page(frame("To fix", "", "/problems", did_in(query))?, to_fix(xfg.load_with_files()?, xfg.templates()?)?)?)
         6 => {
             let lib = xfg.templates()?
             http.Response.html(200, files_page(frame("Files", "", "/files", did_in(query))?, make(xfg.load_with_files()?, lib), lib)?)
@@ -547,16 +547,7 @@ fn change(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.s
     let cut = at.starts_with("/file?") && !text_in(form, "cut").is_empty()
     let before = if at.starts_with("/file?") { make(xfg.load_with_files()?, xfg.templates()?).files } else { [] }
     let mark = sql.tx_write { mut tx =>
-        provide { sql.InTx(tx.id()) } {
-            let done = apply(id, form)?
-            if cut && (id == 10 || id == 22) {
-                let made = make(xfg.load_with_files()?, xfg.templates()?)
-                if !made.wrong.is_empty() {
-                    fail xfg.error(.Refused, "the files can't be made without it: ${made.wrong}")
-                }
-            }
-            done
-        }
+        provide { sql.InTx(tx.id()) } { apply(id, form)? }
     }?
     if id == 17 {
         return http.Response.empty(303).with_header("Location", "/files")
@@ -573,7 +564,12 @@ fn change(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.s
         let name = text_in(query, "name")
         let part: Option<u64> = try std.num.parse_u64(text_in(query, "part"))
         let to = "/files"
-        let after = trace(xfg.load_with_files()?, xfg.templates()?).files
+        let now = trace(xfg.load_with_files()?, xfg.templates()?)
+        let after = now.files
+        // Without files there is no page to come back to.
+        if cut && !now.wrong.is_empty() {
+            to = "/problems"
+        }
         // The file may be called something else now. They are still made in the same order.
         for i in 0..before.len() {
             if before[i].path == name && before.len() == after.len() {
@@ -658,7 +654,13 @@ fn aimed(form: Vec<(str, str)>) -> Vec<(str, str)> {
     out
 }
 
-fn answer(req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } {
+fn show_generate(done: bool, did: i64) -> http.Response needs { sql.Db, std.sys.Fs, xfg.Home, Target } fails { sql.Error, xfg.Error } {
+    let f = frame("Generate", "", "/generate", did)?
+    f.code = true
+    http.Response.html(200, generate_page(f, to_fix(xfg.load_with_files()?, xfg.templates()?)?, done)?)
+}
+
+fn answer(req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home, Target } {
     let post = req.method() == .Post
     let form = aimed(http.Form.parse(std.text.from_utf8_slice(if post { req.body_bytes() } else { req.query() }) ?? ""))
     try {
@@ -680,6 +682,17 @@ fn answer(req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock, std
             preview(39, form)?
         } else if req.route_id() == 41 {
             http.Response.html(200, another_page(frame("Add", "", text_in(form, "at"))?, xfg.load_with_files()?, form)?)
+        } else if req.route_id() == 42 {
+            // It may run the script, which no other site should be able to make it do.
+            let from = req.header("Sec-Fetch-Site") ?? ""
+            if from == "cross-site" || from == "same-site" {
+                fail xfg.error(.Refused, "open this page from xfg-web itself")
+            }
+            show_generate(!text_in(form, "done").is_empty(), did_in(form))?
+        } else if req.route_id() == 43 {
+            check_change(xfg.next_undo()?, form)?
+            write_files(to_fix(xfg.load_with_files()?, xfg.templates()?)?)?
+            http.Response.empty(303).with_header("Location", "/generate?done=1")
         } else if req.route_id() == 33 {
             supposed_page(form)?
         } else if req.route_id() == 34 {
@@ -707,7 +720,7 @@ fn answer(req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock, std
 }
 
 /// The editor as an app. `port` is the one it is reached at.
-pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } {
+pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home, Target } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/", 0)?
         b.add(.Get, "/node", 4)?
@@ -726,6 +739,8 @@ pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock, std.sys.Fs, x
         b.add(.Post, "/line", 37)?
         b.add(.Post, "/preview/line", 38)?
         b.add(.Post, "/another", 39)?
+        b.add(.Get, "/generate", 42)?
+        b.add(.Post, "/generate", 43)?
         b.add(.Post, "/preview/another", 40)?
         b.add(.Post, "/another/form", 41)?
         b.add(.Get, "/template", 8)?
