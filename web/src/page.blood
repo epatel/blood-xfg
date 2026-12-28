@@ -353,6 +353,7 @@ fn node_page(t: xfg.Tree, f: Frame, path: str, lib: Vec<xfg.Template>) -> html.H
     let b = html.Buffer.new()
     begin(mut b, f)
     crumbs(mut b, path)
+    columns(mut b, node_columns(t, path)?, false)
     b.element("h1", [], if parts.is_empty() { "Model" } else { parts[parts.len() - 1].clone() })
     if parts.is_empty() {
         intro(mut b, make(t, lib), lib.len(), xfg.problems(t)?.len())

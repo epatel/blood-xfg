@@ -137,6 +137,16 @@ h3 { margin: 16px 0 6px; font: 600 13.5px/1.5 var(--mono); overflow-wrap: anywhe
 .template button { margin-right: 8px; }
 details { margin-top: 20px; color: var(--soft); }
 summary { cursor: pointer; }
+.browse { margin: 6px 0 14px; }
+.columns { display: flex; margin-top: 6px; overflow-x: auto; background: var(--raised); border: 1px solid var(--line); border-radius: 5px; }
+.columns div { position: relative; flex: 0 0 200px; max-height: 290px; padding-bottom: 6px; overflow-y: auto; border-right: 1px solid var(--line); }
+.columns h2 { position: sticky; top: 0; background: var(--raised); margin: 0; padding: 8px 12px 4px; font-size: 13px; }
+.columns p { margin: 0; padding: 2px 12px; font-size: 13px; }
+.columns a { display: block; padding: 3px 12px; color: var(--ink); overflow-wrap: anywhere; }
+.columns a.inherited { color: var(--soft); }
+.columns a:hover { background: color-mix(in srgb, var(--accent) 9%, transparent); text-decoration: none; }
+.columns [aria-current] { background: color-mix(in srgb, var(--accent) 18%, transparent); font-weight: 600; }
+.columns :focus-visible { outline-offset: -2px; }
 dt { margin-top: 8px; font: 13px/1.5 var(--mono); color: var(--ink); }
 dd { margin: 0; font-size: 13px; }
 @media (max-width: 680px) {

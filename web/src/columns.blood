@@ -1,0 +1,139 @@
+namespace xfg.web
+
+/// Something to go to in a column.
+struct Stop {
+    text: str
+    link: str
+    /// The page is about it, or about something inside it.
+    chosen: bool
+    inherited: bool = false
+}
+
+/// Part of a column, with a heading.
+struct Group {
+    title: str
+    stops: Vec<Stop>
+}
+
+/// Lists side by side, each with what is inside the one chosen in the list before it. `open` is for the
+/// first time; after that the page's script remembers whether it was open.
+fn columns(mut b: html.Buffer, list: Vec<Vec<Group>>, open: bool) -> () {
+    let attrs: Vec<(str, str)> = [("class", "browse"), ("data-folder", "browse")]
+    if open {
+        attrs.push(("open", ""))
+    }
+    b.open("details", attrs)
+    b.element("summary", [], "Browse")
+    b.open("nav", [("class", "columns"), ("aria-label", "Browse")])
+    for column in list {
+        b.open("div", [])
+        for g in column {
+            b.element("h2", [], g.title)
+            if g.stops.is_empty() {
+                b.element("p", [], "none")
+            }
+            b.open("ul", [])
+            for s in g.stops {
+                b.open("li", [])
+                let attrs: Vec<(str, str)> = [("href", s.link.clone())]
+                if s.chosen {
+                    attrs.push(("aria-current", "true"))
+                }
+                if s.inherited {
+                    attrs.push(("class", "inherited"))
+                }
+                b.element("a", attrs, s.text)
+                b.close("li")
+            }
+            b.close("ul")
+        }
+        b.close("div")
+    }
+    b.close("nav")
+    b.close("details")
+}
+
+/// The nodes on the way to `path`, each with those beside it, and what is inside the last.
+fn node_columns(t: xfg.Tree, path: str) -> Vec<Vec<Group>> fails { xfg.Error } {
+    let parts = xfg.split_path(path)?
+    let out: Vec<Vec<Group>> = []
+    let at = ""
+    for i in 0..parts.len() + 1 {
+        let next = if i < parts.len() { parts[i].clone() } else { "" }
+        let stops: Vec<Stop> = []
+        let seen = next.is_empty()
+        for n in inner_nodes(t, at)? {
+            seen = seen || n.name == next
+            stops.push(Stop { text: n.name.clone(), link: link(n.path), chosen: n.name == next, inherited: !n.own })
+        }
+        // A plain value isn't listed unless the page is about it.
+        if !seen {
+            stops.push(Stop { text: next.clone(), link: link(join(at, next)), chosen: true })
+        }
+        if !stops.is_empty() {
+            out.push([Group { title: if i == 0 { "Model" } else { parts[i - 1].clone() }, stops }])
+        }
+        at = join(at, next)
+    }
+    out
+}
+
+/// The levels in `views` as they are in `holder`. `view` and `item` are the chosen ones, or empty.
+fn level_groups(t: xfg.Tree, views: Vec<str>, holder: str, view: str, item: str) -> Vec<Group> fails { xfg.Error } {
+    let out: Vec<Group> = []
+    for v in views {
+        if !holder.is_empty() && !has_level(t, v, holder)? {
+            continue
+        }
+        let l = level_at(t, v)?
+        if is_picked(l) {
+            continue
+        }
+        let place = place_in(l, holder)
+        let stops: Vec<Stop> = []
+        if l.one {
+            stops.push(Stop { text: l.title.clone(), link: ui_link(v, place), chosen: v == view })
+        } else {
+            for name in xfg.child_names(t, xfg.split_path(place)?) {
+                if !l.skip.contains(name) {
+                    let node = join(place, name)
+                    stops.push(Stop { text: called(t, l, node), link: ui_link(v, node), chosen: v == view && node == item })
+                }
+            }
+        }
+        out.push(Group { title: l.title, stops })
+    }
+    out
+}
+
+/// As [[xfg.web.node_columns]], for the levels that the model describes.
+fn ui_columns(t: xfg.Tree, view: str, item: str) -> Vec<Vec<Group>> fails { xfg.Error } {
+    let back: Vec<(str, str)> = []
+    let at = view.clone()
+    let node = item.clone()
+    while !at.is_empty() && !node.is_empty() {
+        back.push((at.clone(), node.clone()))
+        let up = outer(at)
+        if !up.is_empty() {
+            node = holder_of(level_at(t, at)?, node)
+        }
+        at = up
+    }
+    // From the outermost level to the page's own.
+    let way = [back[back.len() - 1 - i].clone() for i in 0..back.len()]
+    let out: Vec<Vec<Group>> = []
+    let views = levels_in(t, UI)?
+    let holder = ""
+    for i in 0..way.len() + 1 {
+        let chosen = if i < way.len() { way[i].clone() } else { ("", "") }
+        let groups = level_groups(t, views, holder, chosen.0, chosen.1)?
+        if !groups.is_empty() {
+            out.push(groups)
+        }
+        if i < way.len() {
+            views = levels_in(t, join(chosen.0, "inside"))?
+            holder = chosen.1.clone()
+        }
+    }
+    out
+}

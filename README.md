@@ -115,6 +115,10 @@ tags, and `pick_level` those of another list. Values and boxes on a page are sav
 together, as one change, and the page asks before it is left with something unsaved. Choices that depend on
 another value follow it while the page is filled in. `web/src/ui.blood` starts with all that can be said, and `examples/astros` uses most of it.
 
+"Browse", at the top of a page, has the way to it as lists side by side, each with what is inside the one chosen
+before it. It stays open or closed as it was left; `ui.columns = "yes"` has it open to begin with on the pages
+that the model describes.
+
 "Change this node" on a node's page renames it, sets its kind, moves it among the nodes beside it, or
 deletes it with all that is in it. Renaming and deleting always show first what follows and which files change.
 

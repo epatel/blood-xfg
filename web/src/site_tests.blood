@@ -570,3 +570,27 @@ visits { a { isa = "kinds.visit" town { value = "x" } who { value = "ann" } } }
         assert value("visits.a.town")? == "x"
     }
 }
+
+test "columns lead from one node to another" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+        with_teams()?
+        let page = get("/node?path=teams.x.one")
+        assert page.contains("<h2>Model</h2>") && page.contains("<h2>teams</h2>") && page.contains("<h2>x</h2>") && page.contains("<h2>one</h2>")
+        assert page.contains("<a href=\"/node?path=teams\" aria-current=\"true\">teams</a>") && page.contains("<a href=\"/node?path=teams.y\">y</a>")
+        assert page.contains("<a href=\"/node?path=teams.x.two\">two</a>")
+        assert !page.contains("data-folder=\"browse\" open")
+        // A plain value is only there when the page is about it.
+        assert !get("/node?path=ui.towns").contains("aria-current=\"true\">of</a>")
+        assert get("/node?path=ui.towns.of").contains("aria-current=\"true\">of</a>")
+        // The described ones follow the levels, over what is between them.
+        let ann = get("/ui?view=ui.towns.inside.people&item=towns.x.ann")
+        assert ann.contains("aria-current=\"true\">x</a>") && ann.contains("aria-current=\"true\">ann</a>") && ann.contains(">bob</a>") && !ann.contains(">cid</a>")
+        assert ann.contains("item=teams.x.one\">one</a>")
+        // Boxes to tick are no place to go, and a level is only where it is for.
+        let one = get("/ui?view=ui.all&item=teams.x.one")
+        assert one.contains("<h2>notes</h2><p>none</p>") || one.contains("<h2>Notes</h2><p>none</p>")
+        xfg.set(xfg.parse_ref("ui.columns"), "yes")?
+        assert get("/ui?view=ui.towns").contains("data-folder=\"browse\" open")
+        assert get("/ui?view=ui.towns&item=towns.y").contains(">cid</a>")
+    }
+}

@@ -129,9 +129,21 @@ const later = what => { asked++; clearTimeout(asking); asking = setTimeout(what,
 sheet?.addEventListener('input', () => later(suppose));
 for (const form of edits) form.addEventListener('input', () => { mark(); later(supposeNode); });
 for (const folder of document.querySelectorAll('details[data-folder]')) {
-  const key = 'folder ' + folder.dataset.folder;
-  const was = sessionStorage.getItem(key);
+  const key = 'folder ' + folder.dataset.folder, keep = folder.matches('.browse') ? localStorage : sessionStorage;
+  const was = keep.getItem(key);
   if (was) folder.open = was === 'open';
-  folder.addEventListener('toggle', () => sessionStorage.setItem(key, folder.open ? 'open' : 'closed'));
+  folder.querySelector('summary').addEventListener('click', () => keep.setItem(key, folder.open ? 'closed' : 'open'));
 }
+// Brings the chosen ones into view, without moving the page.
+const show = () => {
+  for (const row of document.querySelectorAll('.columns')) {
+    row.scrollLeft = row.scrollWidth;
+    for (const a of row.querySelectorAll('[aria-current]')) {
+      const list = a.closest('div');
+      list.scrollTop += a.getBoundingClientRect().top - list.getBoundingClientRect().top - list.clientHeight / 2;
+    }
+  }
+};
+document.querySelector('.browse')?.addEventListener('toggle', show);
+show();
 """
