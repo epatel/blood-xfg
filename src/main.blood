@@ -29,6 +29,14 @@ fn edit(name: str) -> () needs { sql.Db, std.sys.Clock, std.sys.Env, std.sys.Fs,
     }?
 }
 
+/// Says what was undone or redone, and how things are now.
+fn tell(c: Change) -> () needs { sql.Db, std.sys.Stdio } fails { sql.Error, std.sys.IoError } {
+    std.sys.Stdio.write_out("${if c.state == "undone" { "undone" } else { "redone" }}: ${brief_command(c.what)}\n")?
+    for line in outcome(c)? {
+        std.sys.Stdio.write_out("    $line\n")?
+    }
+}
+
 fn run_template(c: TemplateCommand) -> () needs { sql.Db, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { sql.Error, std.sys.IoError, std.Malformed, Error } {
     match c {
         .List => {
@@ -58,8 +66,8 @@ fn run_command(c: Xfg) -> () needs { sql.Db, std.sys.Clock, std.sys.Env, std.sys
         .Rm { path } => remove(path)?
         .Move { path, before } => move_node(path, before)?
         .Template { command } => run_template(command)?
-        .Undo => std.sys.Stdio.write_out("undone: ${brief_command(undo()?)}\n")?
-        .Redo => std.sys.Stdio.write_out("redone: ${brief_command(redo()?)}\n")?
+        .Undo => tell(undo()?)?
+        .Redo => tell(redo()?)?
         .Log { path } => std.sys.Stdio.write_out(show_log(path ?? "")?)?
         .Check => {
             let found = problems(load()?)?

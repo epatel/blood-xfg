@@ -229,23 +229,23 @@ fn replay(change: i64, back: bool) -> () needs { sql.Db } fails { sql.Error, Err
 }
 
 /// Takes back the latest change and says what it was. Run it in a transaction.
-pub fn undo() -> str needs { sql.Db } fails { sql.Error, Error } {
+pub fn undo() -> Change needs { sql.Db } fails { sql.Error, Error } {
     let last = next_undo()?
     let .Some(c) = last else {
         fail error(.NotFound, "a change to undo")
     }
     replay(c.id, true)?
-    c.what.clone()
+    Change { id: c.id, at: c.at, what: c.what.clone(), state: "undone" }
 }
 
 /// Makes the change that was undone last again. Run it in a transaction.
-pub fn redo() -> str needs { sql.Db } fails { sql.Error, Error } {
+pub fn redo() -> Change needs { sql.Db } fails { sql.Error, Error } {
     let next = next_redo()?
     let .Some(c) = next else {
         fail error(.NotFound, "a change to redo")
     }
     replay(c.id, false)?
-    c.what.clone()
+    Change { id: c.id, at: c.at, what: c.what.clone(), state: "done" }
 }
 
 @derive(sql.Row)
@@ -294,6 +294,72 @@ pub fn show_log(path: str) -> str needs { sql.Db } fails { sql.Error, Error } {
                 out.push("    and ${list.len() - LOG_LINES} more\n")
             }
         }
+    }
+    out
+}
+
+/// One change, unless it can't be undone or redone any more.
+pub fn change_of(id: i64) -> Option<Change> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT id, at, what, state FROM change WHERE id = $id AND state IN ('done', 'undone')".query_opt<Change>()?
+}
+
+/// What an edit that was taken back left behind.
+fn describe_back(e: Told) -> str {
+    let name = e.name.clone() ?? ""
+    if e.tab == "attr" {
+        let what = if name == "value" { e.place.clone() } else { "${e.place}#$name" }
+        return if e.old is .Some(old) { "$what is ${brief(old)} again" } else { "$what is no longer set here" }
+    }
+    let what = if e.tab == "template" { "template $name" } else { e.place.clone() }
+    if e.old.is_none() {
+        // Not "gone": the place can still be there by inheritance.
+        return if e.tab == "template" { "$what is gone again" } else { "$what is no longer set here" }
+    }
+    if e.new.is_none() {
+        return "$what is back"
+    }
+    if e.tab == "template" { "$what is as it was before" } else { "no longer: ${e.note}" }
+}
+
+@derive(sql.Row)
+struct Told {
+    tab: str
+    name: Option<str>
+    old: Option<str>
+    new: Option<str>
+    place: str
+    note: str
+}
+
+/// How things are after [[xfg.undo]] or [[xfg.redo]] of a change, a line for each. What went or came
+/// back along with a node above it isn't listed on its own.
+pub fn outcome(c: Change) -> Vec<str> needs { sql.Db } fails { sql.Error } {
+    let id = c.id
+    let back = c.state == "undone"
+    let edits = sql"SELECT tab, name, old, new, place, note FROM edit WHERE change = $id ORDER BY id".query_as<Told>()?
+    let whole = Set.new<str>()
+    for e in edits {
+        if e.tab == "node" && (e.new.is_none() || (back && e.old.is_none())) {
+            let _ = whole.insert(e.place.clone())
+        }
+    }
+    let lines: Vec<str> = []
+    let told = Set.new<str>()
+    for e in edits {
+        // Of a value that was changed twice, the first old one is what undo ends at.
+        if back && e.tab == "attr" && !told.insert("${e.place}#${e.name ?? ""}") {
+            continue
+        }
+        // A node that came or went is told by that alone, not by what it was a kind of too.
+        let part = e.tab == "attr" || (e.old.is_some() && e.new.is_some())
+        let above = if part { e.place.clone() } else { above_of(e.place) }
+        if e.tab == "template" || !whole.contains(above) {
+            lines.push(if back { describe_back(e) } else { e.note.clone() })
+        }
+    }
+    let out = [lines[i].clone() for i in 0..std.num.min(lines.len(), LOG_LINES)]
+    if lines.len() > LOG_LINES {
+        out.push("and ${lines.len() - LOG_LINES} more")
     }
     out
 }

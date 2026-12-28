@@ -18,16 +18,26 @@ fn text_in(form: Vec<(str, str)>, name: str) -> str {
     (http.Form.get_cloned(form, name) ?? "").replace("\r\n", "\n")
 }
 
-fn frame(title: str, query: str, at: str) -> Frame needs { sql.Db } fails { sql.Error } {
-    Frame { title: title.clone(), query: query.clone(), undo: xfg.next_undo()?, redo: xfg.next_redo()?, at: at.clone() }
+fn did_in(query: Vec<(str, str)>) -> i64 {
+    std.num.parse_i64(text_in(query, "did")) ?? 0
 }
 
-fn show_node(path: str) -> http.Response needs { sql.Db } fails { sql.Error, xfg.Error } {
+/// `did` is the number of the change that was just undone or redone.
+fn frame(title: str, query: str, at: str, did: i64 = 0) -> Frame needs { sql.Db } fails { sql.Error } {
+    let f = Frame { title: title.clone(), query: query.clone(), undo: xfg.next_undo()?, redo: xfg.next_redo()?, at: at.clone() }
+    f.did = xfg.change_of(did)?
+    if f.did is .Some(c) {
+        f.outcome = xfg.outcome(c)?
+    }
+    f
+}
+
+fn show_node(path: str, did: i64) -> http.Response needs { sql.Db } fails { sql.Error, xfg.Error } {
     let t = xfg.load()?
     if xfg.sources(t, xfg.split_path(path)?).is_empty() {
         fail xfg.error(.NotFound, "'$path'")
     }
-    http.Response.html(200, node_page(t, frame(if path.is_empty() { "Model" } else { path }, "", path)?, path, if path.is_empty() { xfg.templates()? } else { [] })?)
+    http.Response.html(200, node_page(t, frame(if path.is_empty() { "Model" } else { path }, "", path, did)?, path, if path.is_empty() { xfg.templates()? } else { [] })?)
 }
 
 fn find_one(lib: Vec<xfg.Template>, name: str) -> Option<xfg.Template> {
@@ -39,12 +49,12 @@ fn find_one(lib: Vec<xfg.Template>, name: str) -> Option<xfg.Template> {
     .None
 }
 
-fn show_template(name: str) -> http.Response needs { sql.Db } fails { sql.Error, xfg.Error } {
+fn show_template(name: str, did: i64) -> http.Response needs { sql.Db } fails { sql.Error, xfg.Error } {
     xfg.check_template_name(name)?
     let lib = xfg.templates()?
     let stored = find_one(lib, name)
     let typed = stored.clone() ?? xfg.Template { name: name.clone(), body: "%file:$name%\n\n%endfile%\n", entry: true }
-    let f = frame(name, "", template_link(name))?
+    let f = frame(name, "", template_link(name), did)?
     f.editor = true
     let made = make(xfg.load()?, lib)
     http.Response.html(200, template_page(f, typed, stored, made, made)?)
@@ -128,7 +138,7 @@ fn show(id: u32, query: Vec<(str, str)>) -> http.Response needs { sql.Db } fails
         5 => http.Response.html(200, problems_page(frame("To fix", "", "")?, xfg.problems(xfg.load()?)?)?)
         6 => {
             let lib = xfg.templates()?
-            http.Response.html(200, files_page(frame("Files", "", "/files")?, make(xfg.load()?, lib), lib)?)
+            http.Response.html(200, files_page(frame("Files", "", "/files", did_in(query))?, make(xfg.load()?, lib), lib)?)
         }
         7 => {
             let name = text_in(query, "name")
@@ -140,8 +150,8 @@ fn show(id: u32, query: Vec<(str, str)>) -> http.Response needs { sql.Db } fails
             }
             fail xfg.error(.NotFound, if made.wrong.is_empty() { "file '$name'" } else { "file '$name'; the files can't be made: ${made.wrong}" })
         }
-        8 => show_template(text_in(query, "name"))?
-        _ => show_node(text_in(query, "path"))?
+        8 => show_template(text_in(query, "name"), did_in(query))?
+        _ => show_node(text_in(query, "path"), did_in(query))?
     }
 }
 
@@ -280,6 +290,15 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock } 
     "v-$label"
 }
 
+fn with_did(page: str, did: str) -> str {
+    if did.is_empty() {
+        return page.clone()
+    }
+    let out = ""
+    std.url.push_with_query(mut out, page, "did", did)
+    out
+}
+
 fn change(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error } {
     let mark = sql.tx_write { mut tx =>
         provide { sql.InTx(tx.id()) } { apply(id, form)? }
@@ -289,15 +308,16 @@ fn change(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.s
     }
     // An undo can take away the node the page was about; go to the nearest one that is left.
     let at = text_in(form, "at")
+    let did = if id == 13 || id == 14 { text_in(form, "id") } else { "" }
     if link(at) == at {
-        return http.Response.empty(303).with_header("Location", at)
+        return http.Response.empty(303).with_header("Location", with_did(at, did))
     }
     let t = xfg.load()?
     while !at.is_empty() && xfg.sources(t, xfg.split_path(at)?).is_empty() {
         let parts = at.split(".")
         at = std.text.join([parts[i].clone() for i in 0..parts.len() - 1], ".")
     }
-    let to = link(at)
+    let to = with_did(link(at), did)
     if !mark.is_empty() {
         to.push("#")
         std.url.encode_component(mut to, mark)

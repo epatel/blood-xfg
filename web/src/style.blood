@@ -69,6 +69,9 @@ ul { list-style: none; margin: 0; padding: 0; }
 .add input { flex: 1 1 180px; width: auto; }
 pre { overflow-x: auto; padding: 12px; background: var(--raised); border: 1px solid var(--line); border-radius: 5px; }
 .lead { max-width: 70ch; margin: 8px 0 0; color: var(--soft); }
+.notice { margin-bottom: 20px; padding: 10px 14px; background: var(--raised); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 5px; overflow-wrap: anywhere; }
+.notice li { font: 13.5px/1.5 var(--mono); }
+.notice p { margin: 4px 0 0; color: var(--soft); font-size: 13px; }
 h3 { margin: 16px 0 6px; font: 600 13.5px/1.5 var(--mono); overflow-wrap: anywhere; }
 .diff span { display: block; white-space: pre; }
 .diff .added { background: color-mix(in srgb, var(--accent) 16%, transparent); }

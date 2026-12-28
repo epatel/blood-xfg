@@ -287,14 +287,14 @@ test "every change can be undone and redone" {
         }
         for i in 0..13 {
             let what = sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { undo()? } }?
-            assert what == "step ${12 - i}"
+            assert what.what == "step ${12 - i}"
             assert dump()? == states[12 - i]
         }
-        let none: Option<str> = try undo()
+        let none: Option<Change> = try undo()
         assert none is .None
         for i in 0..13 {
             let what = sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { redo()? } }?
-            assert what == "step $i"
+            assert what.what == "step $i"
             assert dump()? == states[i + 1]
         }
         assert show_log("top.b")?.contains("top.b is a top.a")
@@ -315,7 +315,7 @@ test "a new change ends redo, and no change leaves no trace" {
         assert !show_log("")?.contains("the same again")
         assert show_log("")?.contains("second (undone)")
         assert changed("third", 11)?
-        let gone: Option<str> = try redo()
+        let gone: Option<Change> = try redo()
         assert gone is .None
         assert show_log("")?.contains("second (undone)")
     }
@@ -328,7 +328,7 @@ test "undo stops at what was changed outside xfg" {
         let _ = sql"UPDATE attr SET value = 'outside'".exec()?
         let before = dump()?
         let made = try {
-            sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { undo()? } }?
+            sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { undo()?.what } }?
         } catch {
             Error { kind, what, at } => describe(Error { kind, what: what.clone(), at: at.clone() })
             e => "database: $e"

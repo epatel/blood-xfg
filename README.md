@@ -108,7 +108,7 @@ worked out without a template is let through.
 
 Each command that changes something is one change in the database. `xfg log` lists them, newest first, and
 `xfg log PATH` those at or below a path. `xfg undo` takes back the latest one and `xfg redo` makes it again,
-until something else is changed. Undo refuses if the same rows were changed with another SQLite tool since.
+until something else is changed. Both say what they did and how things are after it. Undo refuses if the same rows were changed with another SQLite tool since.
 An export has no history.
 
 ## Upgrades

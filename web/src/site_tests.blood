@@ -68,8 +68,13 @@ test "a value is overridden, put back and undone" {
         assert send("/reset", [("place", "site.shop.port"), ("was", "8080"), ("from", "site.shop.port"), ("at", "site.shop")]).starts_with("303 ")
         assert value("site.shop.port")? == "80"
         assert xfg.child_id(xfg.stored_id("site.shop")?, "port")? is .None
-        assert send("/undo", [("id", undo_id()?), ("at", "site.shop")]) == "303 /node?path=site.shop"
+        assert send("/undo", [("id", undo_id()?), ("at", "site.shop")]) == "303 /node?path=site.shop&did=2"
         assert value("site.shop.port")? == "8080"
+        let page = get("/node?path=site.shop&did=2")
+        assert page.contains("<strong>Undone: reset site.shop.port</strong><ul><li>site.shop.port is back</li></ul>")
+        assert page.contains("Undo again would take back: set site.shop.port 8080")
+        assert !get("/node?path=site.shop").contains("Undone:")
+        assert get("/node?path=site.shop&did=99").starts_with("200 ")
     }
 }
 
@@ -98,7 +103,7 @@ test "undoing a new node leads to the nearest one left" {
     provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
         sample()?
         assert send("/add", [("at", "site"), ("name", "new.deep"), ("value", "")]).starts_with("303 ")
-        assert send("/undo", [("id", undo_id()?), ("at", "site.new.deep")]) == "303 /node?path=site"
+        assert send("/undo", [("id", undo_id()?), ("at", "site.new.deep")]) == "303 /node?path=site&did=1"
     }
 }
 
@@ -195,7 +200,8 @@ test "a template is previewed, saved, undone and deleted" {
         // It keeps the line ends it had.
         assert xfg.template("ports")?.body == "PORT $$(site.shop.port)\r\n"
         assert send("/template", form).starts_with("409 ")
-        assert send("/undo", [("id", undo_id()?), ("at", "/template?name=ports")]) == "303 /template?name=ports"
+        assert send("/undo", [("id", undo_id()?), ("at", "/template?name=ports")]) == "303 /template?name=ports&did=1"
+        assert get("/template?name=ports&did=1").contains("template ports is as it was before")
         assert xfg.template("ports")?.body == "port $$(site.shop.port)\r\n"
         assert send("/template/remove", form) == "303 /files"
         assert get("/files").contains("hosts:3: not found: template &#39;ports&#39;")

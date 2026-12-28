@@ -10,6 +10,9 @@ struct Frame {
     at: str
     /// Uses the full width and the script of the template editor.
     editor: bool = false
+    /// The change that was just undone or redone, and how things are after it.
+    did: Option<xfg.Change> = .None
+    outcome: Vec<str> = []
 }
 
 fn with_path(page: str, path: str) -> str {
@@ -42,8 +45,28 @@ fn step_button(mut b: html.Buffer, action: str, label: str, change: Option<xfg.C
     b.open("form", [("method", "post"), ("action", action.clone())])
     hidden(mut b, "id", "${c.id}")
     hidden(mut b, "at", at)
-    b.element("button", [("title", "$label: ${xfg.brief_command(c.what)}")], label)
+    b.element("button", [("title", "$label: ${plain_command(c.what)}")], label)
     b.close("form")
+}
+
+/// A change without the mark that it was made here.
+fn plain_command(what: str) -> str {
+    xfg.brief_command(if what.starts_with("web: ") { what[5..what.len()].clone() } else { what })
+}
+
+fn notice(mut b: html.Buffer, f: Frame) -> () {
+    let .Some(c) = f.did else {
+        return
+    }
+    b.open("div", [("class", "notice"), ("role", "status")])
+    b.element("strong", [], "${if c.state == "undone" { "Undone" } else { "Redone" }}: ${plain_command(c.what)}")
+    b.open("ul", [])
+    for line in f.outcome {
+        b.element("li", [], line)
+    }
+    b.close("ul")
+    b.element("p", [], if f.undo is .Some(next) { "Undo again would take back: ${plain_command(next.what)}" } else { "There is nothing more to undo." })
+    b.close("div")
 }
 
 fn begin(mut b: html.Buffer, f: Frame) -> () {
@@ -74,6 +97,7 @@ fn begin(mut b: html.Buffer, f: Frame) -> () {
     b.close("nav")
     b.close("header")
     b.open("main", [])
+    notice(mut b, f)
 }
 
 /// Fails if anything written was left out for not being allowed, which is a mistake in this file.

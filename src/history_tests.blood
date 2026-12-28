@@ -1,0 +1,42 @@
+namespace xfg
+
+/// Undoes, then redoes, and gives what each says.
+fn both() -> str needs { sql.Db } fails { sql.Error, Error } {
+    let back = std.text.join(outcome(undo()?)?, "; ")
+    let again = std.text.join(outcome(redo()?)?, "; ")
+    "$back | $again"
+}
+
+test "undo and redo say how things are after them" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        open_change("one")?
+        set(parse_ref("a.b.c"), "1")?
+        let _ = close_change()?
+        assert both()? == "a is no longer set here | a added; a.b added; a.b.c added; a.b.c = \"1\""
+
+        open_change("two")?
+        set(parse_ref("a.b.c"), "2")?
+        set(parse_ref("a.b.c"), "3")?
+        set(parse_ref("a.b.c#note"), "n")?
+        let _ = close_change()?
+        assert both()?.starts_with("a.b.c is \"1\" again; a.b.c#note is no longer set here | ")
+
+        open_change("three")?
+        remove("a.b")?
+        let _ = close_change()?
+        assert both()? == "a.b is back | a.b removed"
+
+        open_change("four")?
+        set_isa("d", "a")?
+        put_template(Template { name: "t", body: "x", entry: true })?
+        let _ = close_change()?
+        assert both()? == "d is no longer set here; template t is gone again | d added; d is a a; template t added"
+
+        open_change("five")?
+        clear_isa("d")?
+        put_template(Template { name: "t", body: "y", entry: true })?
+        let _ = close_change()?
+        assert both()? == "no longer: d is no longer a a; template t is as it was before | d is no longer a a; template t changed"
+    }
+}
