@@ -1,7 +1,8 @@
 namespace xfg.web
 
 /// Refreshes what a template's change does while it is being written, and remembers which folders are
-/// open. It also gives a file colours, if highlight.js knows what its name ends with. The pages work
+/// open. It also gives a file colours, if highlight.js knows what its name ends with. A page with
+/// values that aren't saved asks before it is left. The pages work
 /// without it, the first with the Preview button.
 const LIVE: str = """
 const form = document.querySelector('form.template');
@@ -31,6 +32,14 @@ if (code && window.hljs) {
   const language = code.dataset.file.split(/[./]/).pop().toLowerCase();
   if (hljs.getLanguage(language)) code.innerHTML = hljs.highlight(code.textContent, { language, ignoreIllegals: true }).value;
 }
+const sheet = document.querySelector('form.sheet');
+let sent = false;
+const changed = e => e.type === 'checkbox' ? e.checked !== e.defaultChecked
+  : e.options ? e.selectedIndex !== Math.max(0, [...e.options].findIndex(o => o.defaultSelected))
+  : 'defaultValue' in e && e.type !== 'hidden' && e.value !== e.defaultValue;
+sheet?.addEventListener('submit', () => { sent = true; });
+addEventListener('pageshow', () => { sent = false; });
+addEventListener('beforeunload', e => { if (sheet && !sent && [...sheet.elements].some(changed)) e.preventDefault(); });
 for (const folder of document.querySelectorAll('details[data-folder]')) {
   const key = 'folder ' + folder.dataset.folder;
   const was = sessionStorage.getItem(key);

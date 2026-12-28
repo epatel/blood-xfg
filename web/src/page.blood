@@ -84,7 +84,7 @@ fn begin(mut b: html.Buffer, f: Frame) -> () {
     if f.code {
         b.script_src(html.Url.raw_trusted("/highlight.js"), html.Attrs.new().flag("defer"))
     }
-    if f.editor || f.at == "/files" {
+    if f.editor || f.at == "/files" || f.at == "/" || f.at.starts_with("/ui?") {
         b.script_src(html.Url.raw_trusted("/live.js"), html.Attrs.new().flag("defer"))
     }
     b.close("head")

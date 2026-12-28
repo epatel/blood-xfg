@@ -428,7 +428,7 @@ test "pages described in the model are drawn, and used without paths" {
 fn with_teams() -> () needs { sql.Db } fails { sql.Error, xfg.Error } {
     xfg.create()?
     xfg.read_texts(["""
-kinds { team { tags { old { } } } plain { } }
+kinds { team { size { form-help = "How many." } tags { old { } } } plain { } }
 tags { old { } red { } blue { } }
 towns { x { ann { } bob { } } y { cid { } } }
 teams { x { one { isa = "kinds.team" members { A { value = "towns.x.ann" } } } two { isa = "kinds.plain" } } y { } }
@@ -453,25 +453,29 @@ test "nodes and values are ticked in a list" {
         assert page.contains("value=\"towns.x.ann\" checked=\"\"> x / ann</label>") && page.contains("value=\"towns.y.cid\"> y / cid</label>")
         assert !get("/ui?view=ui.all&item=teams.x.two").contains("checkbox")
         // Tags are nodes with the same name.
-        let tags = [("view", "ui.all.inside.tags"), ("place", "teams.x.one"), ("at", at.clone()), ("had", ""), ("pick", "red"), ("pick", "blue")]
-        let shown = send("/preview/ui/pick", tags)
+        let tags = [("view", "ui.all"), ("place", "teams.x.one"), ("at", at.clone()), ("had.ui.all.inside.tags", ""), ("pick.ui.all.inside.tags", "red"), ("pick.ui.all.inside.tags", "blue")]
+        let shown = send("/preview/ui/save", tags)
         assert shown.contains("+ Tags: red") && shown.contains("+ Tags: blue")
-        assert shown.contains("name=\"pick\" value=\"red\"") && shown.contains("name=\"pick\" value=\"blue\"")
+        assert shown.contains("name=\"pick.ui.all.inside.tags\" value=\"red\"") && shown.contains("name=\"pick.ui.all.inside.tags\" value=\"blue\"")
         assert xfg.child_names(xfg.load()?, xfg.split_path("teams.x.one.tags")?) == ["old"]
-        assert send("/ui/pick", tags) == "303 $at"
+        assert send("/ui/save", tags) == "303 $at"
         assert xfg.child_names(xfg.load()?, xfg.split_path("teams.x.one.tags")?) == ["old", "red", "blue"]
-        assert send("/ui/pick", tags).contains("changed by someone else meanwhile")
+        assert send("/ui/save", tags).contains("changed by someone else meanwhile")
         // Members are values, and the name of one that is taken away is free again.
-        let who = [("view", "ui.all.inside.members"), ("place", "teams.x.one"), ("at", at.clone()), ("had", "towns.x.ann"), ("pick", "towns.y.cid"), ("pick", "towns.x.bob"), ("pick", "kinds.team")]
-        assert send("/ui/pick", who) == "303 $at"
+        let who = [("view", "ui.all"), ("place", "teams.x.one"), ("at", at.clone()), ("had.ui.all.inside.members", "towns.x.ann"), ("pick.ui.all.inside.members", "towns.y.cid"), ("pick.ui.all.inside.members", "towns.x.bob"), ("pick.ui.all.inside.members", "kinds.team"), ("was.size", ""), ("from.size", ""), ("value.size", "3")]
+        assert send("/ui/save", who) == "303 $at"
         assert value("teams.x.one.members.A")? == "towns.x.bob"
         assert value("teams.x.one.members.B")? == "towns.y.cid"
         assert xfg.child_names(xfg.load()?, xfg.split_path("teams.x.one.members")?).len() == 2
+        // A value on the same page is saved along, as one change.
+        assert value("teams.x.one.size")? == "3"
+        assert page.contains("name=\"value.size\"") && std.text.count(page, "action=\"/ui/save\"") == 1
         assert send("/undo", [("id", undo_id()?), ("at", at.clone())]).starts_with("303 ")
         assert value("teams.x.one.members.A")? == "towns.x.ann"
+        assert xfg.lookup(xfg.load()?, xfg.split_path("teams.x.one.size")?, "value").is_none()
         // Only what the level has, where it has it.
-        assert send("/ui/pick", [("view", "ui.all.inside.tags"), ("place", "teams.x.two"), ("had", ""), ("pick", "red")]).starts_with("404 ")
-        assert send("/ui/pick", [("view", "ui.all.inside.notes"), ("place", "teams.x.two"), ("had", ""), ("pick", "red")]).starts_with("404 ")
+        assert send("/ui/save", [("view", "ui.all"), ("place", "teams.x.two"), ("had.ui.all.inside.tags", ""), ("pick.ui.all.inside.tags", "red")]).starts_with("404 ")
+        assert send("/ui/save", [("view", "ui.all"), ("place", "teams.x.two"), ("had.ui.all.inside.notes", ""), ("pick.ui.all.inside.notes", "red")]).starts_with("404 ")
         assert send("/ui/new", [("view", "ui.all.inside.notes"), ("holder", "teams.x.two"), ("kind", "")]).contains("item=teams.x.two.notes.A")
         // Only those in the same one of an outer level.
         xfg.set(xfg.parse_ref("ui.all.of"), "towns")?
