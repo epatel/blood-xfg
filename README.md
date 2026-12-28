@@ -277,6 +277,8 @@ rule on a kind covers every node of that kind:
 | `form-step` | how far a slider or knob moves at a time, such as `0.05`; it doesn't limit what is typed |
 | `form-look` | `slider` or `knob`, beside an `int` or a `number` with both limits. Drag a knob up or down, with Shift for small steps; double-click for what it was |
 | `form-choices` | what it can be, as a list, or separated by commas or lines; `$(databases#subitems)` offers the names below a node |
+| `form-pattern` | what all of a text has to look like, as a regular expression, such as `[a-z][a-z0-9-]*`. Say in `form-help` what that means |
+| `form-names` | on a node and not on a value: what the nodes in it can be called, given like `form-choices` |
 | `form-kind` | the path of a kind: it has to name a node of that kind, and forms offer those there are |
 | `form-label` | what to call it, instead of its name |
 | `form-required` | `yes` or `true`: it has to be set |

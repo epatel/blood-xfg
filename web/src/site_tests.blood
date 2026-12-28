@@ -995,6 +995,21 @@ test "what is wrong is fixed in the list" {
     }
 }
 
+test "a node can only be called what its place allows" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), NoTarget, Site(8391) } {
+        sample()?
+        assert send("/rule", [("at", "steps"), ("name", "form-names"), ("value", "1, 2")]).starts_with("303 ")
+        assert send("/add", [("at", "steps"), ("name", "1"), ("value", "x")]).starts_with("303 ")
+        assert send("/add", [("at", "steps"), ("name", "3"), ("value", "x")]).starts_with("409 ")
+        assert send("/rename", [("place", "steps.1"), ("value", "3"), ("id", undo_id()?), ("at", "/")]).starts_with("409 ")
+        assert get("/problems").contains("Nothing to fix")
+        xfg.set(xfg.parse_ref("steps.9"), "y")?
+        let page = get("/problems")
+        assert page.contains("<h1>1 to fix</h1>") && page.contains("<a href=\"/node?path=steps.9\">steps.9</a>: <span class=\"wrong\">it can&#39;t be called") && !page.contains("id=\"v-steps.9\"")
+        assert get("/node?path=steps.9").contains("it can&#39;t be called") && !get("/node?path=steps.1").contains("it can&#39;t be called")
+    }
+}
+
 test "notes are written on nodes and shown where they matter" {
     provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), NoTarget, Site(8391) } {
         sample()?

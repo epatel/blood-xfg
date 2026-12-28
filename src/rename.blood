@@ -568,6 +568,12 @@ pub fn plan_rename(t: Tree, lib: Vec<Template>, path: str, new: str) -> Renaming
             }
         }
     }
+    let renamed = path.split(".")
+    let _ = renamed.pop() ?? ""
+    renamed.push(new.clone())
+    if wrong_name(next, std.text.join(renamed, "."))? is .Some(what) {
+        out.look.push("$what")
+    }
     // A name can also pick a template or be compared with, which only shows when the files are made.
     let before: Option<Vec<OutFile>> = try generate(t, lib)
     if before.is_some() {

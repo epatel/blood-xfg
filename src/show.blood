@@ -337,7 +337,7 @@ pub fn show_node(t: Tree, path: str) -> str fails { Error } {
     let attrs: Vec<str> = []
     for id in sources(t, parts) {
         for name in t.nodes[id].attrs.keys_view() {
-            if name != "value" && name != NOTE && !rule_names().contains(name) && !attrs.contains(name) {
+            if name != "value" && name != NOTE && !all_rule_names().contains(name) && !attrs.contains(name) {
                 attrs.push(name.clone())
             }
         }
@@ -348,7 +348,7 @@ pub fn show_node(t: Tree, path: str) -> str fails { Error } {
         values.push(("#$name", told_value(t, path, name)?))
     }
     let rules: Vec<(str, str)> = []
-    for name in rule_names() {
+    for name in all_rule_names() {
         if lookup(t, parts, name) is .Some(f) {
             let from = path_of(t, f.node)
             rules.push(("#$name", "= ${on_a_line(shown(Value { text: f.value.clone(), kind: f.kind }))}${if from == path { "" } else { "  (from $from)" }}"))

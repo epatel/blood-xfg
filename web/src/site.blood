@@ -145,6 +145,13 @@ fn told_renaming(r: xfg.Renaming, name: str) -> Vec<xfg.Line> {
     out
 }
 
+/// Fails if a rule says that nothing there can be called that.
+fn check_name_there(t: xfg.Tree, path: str) -> () fails { xfg.Error } {
+    if xfg.wrong_name(t, path)? is .Some(what) {
+        fail xfg.error(.Refused, "$path: $what")
+    }
+}
+
 /// The path of a node after it is given another name.
 fn with_name(path: str, name: str) -> str {
     let parts = path.split(".")
@@ -424,6 +431,7 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock, s
             if !xfg.sources(t, parts).is_empty() {
                 fail xfg.error(.Refused, "'$path' is already there")
             }
+            check_name_there(t, path)?
             xfg.open_change("web: add $path $value")?
             if value.is_empty() && text_in(form, "type") != "list" {
                 let _ = xfg.ensure_path(path)?
@@ -437,7 +445,7 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock, s
             let name = text_in(form, "name")
             let path = text_in(form, "at")
             let rule = xfg.Ref { path: path.clone(), attr: name.clone() }
-            if path.is_empty() || !xfg.rule_names().contains(name) {
+            if path.is_empty() || !xfg.all_rule_names().contains(name) {
                 fail xfg.error(.Refused, "'$name' is not a rule for a value")
             }
             let had = xfg.lookup(xfg.load_with_files()?, xfg.split_path(path)?, name)
@@ -531,6 +539,7 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock, s
         26 => {
             check_change(xfg.next_undo()?, form)?
             let name = value.trim().clone()
+            check_name_there(xfg.load_with_files()?, with_name(place, name))?
             xfg.open_change("web: rename $place $name")?
             let _ = xfg.rename(xfg.load_with_files()?, place, name)?
             let _ = xfg.close_change()?

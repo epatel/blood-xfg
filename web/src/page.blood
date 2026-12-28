@@ -404,7 +404,7 @@ fn rule_form(mut b: html.Buffer, at: str) -> () {
         tag.attr("name", "name")
         tag.attr("aria-label", "Rule for the value")
     }, { mut b =>
-        for name in xfg.rule_names() {
+        for name in xfg.all_rule_names() {
             choice(mut b, name, name, false)
         }
     })
@@ -428,7 +428,7 @@ fn problems_page(f: Frame, t: xfg.Tree, x: ToFix, typed: Vec<str>) -> html.Html 
     b.element("p", [("id", "after"), ("aria-live", "polite")], if typed.is_empty() { "" } else if n == 0 { "Once this is saved, nothing is left to fix." } else { "Once this is saved, $n ${if n == 1 { "is" } else { "are" }} left to fix." })
     let paths = typed.clone()
     for p in x.list {
-        if !paths.contains(p.path) && paths.len() < MAX_HITS {
+        if !p.name && !paths.contains(p.path) && paths.len() < MAX_HITS {
             paths.push(p.path.clone())
         }
     }
@@ -441,6 +441,16 @@ fn problems_page(f: Frame, t: xfg.Tree, x: ToFix, typed: Vec<str>) -> html.Html 
     b.open("div", [("class", "fixes")])
     rows(mut b, list, "/problems")
     b.close("div")
+    for p in x.list {
+        // What a node is called is changed on its page.
+        if p.name {
+            b.open("p", [])
+            node_link(mut b, p.path, p.path)
+            b.text(": ")
+            b.element("span", [("class", "wrong")], p.what)
+            b.close("p")
+        }
+    }
     if x.list.len() > MAX_HITS {
         b.element("p", [], "Only the first $MAX_HITS are shown.")
     }

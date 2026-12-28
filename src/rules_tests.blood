@@ -142,3 +142,49 @@ test "what a node that others are of says itself is checked, and named where it 
         assert listed()? == "ps.d.size: 'w' is not a whole number"
     }
 }
+
+test "a text has to be of a form" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["host { name { value = \"web-1\" form-pattern = \"[a-z][a-z0-9-]*\" } ports { value = [\"a1\", \"b2\"] form-pattern = \"[a-z][0-9]\" } n { value = 7 form-pattern = \"[0-9]{2}\" } }"])?
+        assert listed()? == "host.n: '7' is not of the form [0-9]{2}"
+        set(parse_ref("host.n"), "12")?
+        for (path, text, wrong) in [("host.name", "Web", "'Web'"), ("host.name", "web-1\n", "'web-1\n'"), ("host.name", "a b", "'a b'"), ("host.ports", "[\"a1\", \"b\"]", "'b'")] {
+            let had = value_of(load()?, parse_ref(path))?
+            assign(parse_ref(path), value_as(text, if path == "host.ports" { .List } else { .Text })?)?
+            assert listed()?.starts_with("$path: $wrong is not of the form")
+            set(parse_ref(path), if path == "host.ports" { "x9" } else { had })?
+        }
+        assert listed()? == ""
+        assert expects(rule_of(load()?, "host.name")?) == "of the form [a-z][a-z0-9-]*"
+        // One that can't be read is said when it is set, and can't end what is put around it.
+        for bad in ["(", "a)|(b", "(a"] {
+            set(parse_ref("host.name#form-pattern"), bad)?
+            assert (wrong_with(load()?, parse_ref("host.name#form-pattern"))? ?? "").contains("can't be read: ")
+            assert listed()?.contains("host.name: its form-pattern")
+        }
+    }
+}
+
+test "what is in a node has to be called something that is allowed" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["grid { value = [1, 2, 3] } kinds { line { notes { form-names = \"$$(grid)\" 1 { value = \"-\" } } } } a { isa = \"kinds.line\" notes { 2 { value = \"x\" } } } b { isa = \"a\" } odd { form-names = \"up, down\" up { } }"])?
+        assert listed()? == ""
+        set(parse_ref("a.notes.4"), "y")?
+        assert listed()? == "a.notes.4: it can't be called '4' there, only one of 1, 2, 3"
+        assert (wrong_with(load()?, parse_ref("a.notes.4"))? ?? "").starts_with("it can't be called '4'")
+        assert problems(load()?)?[0].name
+        remove("a.notes.4")?
+        clear_isa("odd.left.deep")?
+        assert listed()? == "odd.left: it can't be called 'left' there, only one of up, down" && wrong_name(load()?, "odd.left.deep")?.is_some()
+        assert rename(load()?, "odd.left", "right")?.look == ["it can't be called 'right' there, only one of up, down"]
+        assert rename(load()?, "odd.right", "down")?.look.is_empty()
+        assert listed()? == ""
+        // The rule can also be only where they are inherited.
+        set(parse_ref("b.notes#form-names"), "1")?
+        assert listed()? == "b.notes.2: it can't be called '2' there, only one of 1"
+        set(parse_ref("b.notes#form-names"), "$$(nothing.here)")?
+        assert listed()?.starts_with("b.notes: its form-names can't be worked out")
+    }
+}

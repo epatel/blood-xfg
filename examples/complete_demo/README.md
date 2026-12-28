@@ -35,11 +35,12 @@ Try one before it is done: `xfg try do examples/complete_demo/changes/cowbell.do
 | Kinds, kinds of kinds, and a kit that only says what differs | `kinds` and `kits` in [`model.xfg`](model.xfg) |
 | Numbers, yes and no, lists, text of several lines, colours, files | `machine` |
 | Values worked out from others | `machine.step`, and `chokes` of the closed hat, which stays within each kit |
+| How a text has to look, and what nodes can be called | `kinds.note`, and `notes` in `kinds.line` |
 | Rules, sliders and knobs | `kinds.sound` and `machine` |
 | Pages for people: lists in lists, boxes to tick, names made up by themselves | `ui` |
 | Is it of this kind? Is it in this list? | [`include/stops`](include/stops) and [`include/row`](include/row) |
 | A template that is given values and answers | [`include/cell`](include/cell): what a sound does at a step. All that plays or shows a step asks it |
-| Another sort of thing: a sound with notes, not only steps | `kinds.bass`, `kinds.line` and `notes`, and [`include/note`](include/note) |
+| Another sort of thing: a sound with notes, not only steps | `kinds.bass` and `kinds.line`, and [`include/note`](include/note) |
 | References that follow when something gets another name | `sound` in each `track` |
 | A template that includes itself, for an order that depends on what needs what | [`include/buses`](include/buses) |
 | Marks that are only there while a template runs | `#done` in [`include/buses`](include/buses) |

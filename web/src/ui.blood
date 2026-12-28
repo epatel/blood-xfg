@@ -992,6 +992,7 @@ fn add_item(t: xfg.Tree, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.C
     if l.skip.contains(name) || !xfg.sources(t, xfg.split_path(path)?).is_empty() {
         fail xfg.error(.Refused, "there is a '$name' in ${l.title} already")
     }
+    check_name_there(t, path)?
     xfg.open_change(if what.kind.is_empty() { "web: add $path" } else { "web: isa $path ${what.kind}" })?
     let _ = xfg.ensure_path(path)?
     if !what.kind.is_empty() {

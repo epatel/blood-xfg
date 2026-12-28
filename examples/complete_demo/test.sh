@@ -77,7 +77,7 @@ echo "ok: the bass plays its notes, leaves the drums alone, and sounds can get o
 grep -q '"closed", 0, .*, 1, { 3 } },' half_time/c/song.h
 
 # A note that isn't one is found, also where another pattern has its own, and so is one at a step that isn't there.
-for wrong in '1 H1' '4 e1' '17 E1'; do
+for wrong in '1 H1' '4 e1' '7 E11' '17 E1'; do
     cp start.db wrong.db
     XFG_DB=wrong.db "$XFG" set patterns.beat.tracks.bass.notes.${wrong% *} ${wrong#* } 2> /dev/null
     if XFG_DB=wrong.db "$XFG" check > wrong.txt 2>&1 || ! grep -q '^patterns.beat.tracks.bass.' wrong.txt; then echo "FAILED: $wrong"; cat wrong.txt; exit 1; fi

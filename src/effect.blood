@@ -220,12 +220,21 @@ pub fn tell_effect(before: Made, after: Made, wrong_before: Vec<str>, wrong_afte
 
 /// What is wrong with a value that was just set, also in a kind, where [[xfg.problems]] doesn't look.
 pub fn wrong_with(t: Tree, r: Ref) -> Option<str> fails { Error } {
+    if wrong_name(t, r.path)? is .Some(what) {
+        return .Some(what.clone())
+    }
     let .Some(found) = lookup(t, split_path(r.path)?, r.attr) else {
         return .None
     }
     // A note can say anything.
     if found.value.is_empty() || r.attr == NOTE {
         return .None
+    }
+    if r.attr == "form-pattern" {
+        let why = wrong_pattern(found.value)
+        if !why.is_empty() && !found.value.contains("$(") {
+            return .Some(why)
+        }
     }
     if complaint(t, r, rule_at(t, r)?)? is .Some(what) {
         let list = found.kind == .Text && found.value.starts_with("[")

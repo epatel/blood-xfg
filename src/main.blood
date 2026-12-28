@@ -208,6 +208,15 @@ fn wrong_sets(t: Tree, c: Xfg, steps: Vec<Step>) -> Vec<str> fails { Error } {
         }
     }
     let out: Vec<str> = []
+    let made: Vec<str> = if c is .Isa { path, .. } { [path.clone()] } else { [] }
+    for s in steps {
+        if s.command is .Isa { path, .. } { made.push(path.clone()) }
+    }
+    for path in made {
+        if wrong_name(t, path)? is .Some(what) {
+            out.push("$path: $what")
+        }
+    }
     for path in paths {
         let r = parse_ref(path)
         if wrong_with(t, r)? is .Some(what) {
@@ -248,7 +257,7 @@ fn ref_text(r: Ref) -> str {
 
 /// Says so when a value that was just set is wrong. It is saved all the same, since what it needs may come next.
 fn warn(c: Xfg, steps: Vec<Step>) -> () needs { Home, sql.Db, std.sys.Fs, std.sys.Stdio } fails { sql.Error, Error } {
-    if c is .Set { .. } || !steps.is_empty() {
+    if c is .Set { .. } || c is .Isa { .. } || !steps.is_empty() {
         for line in wrong_sets(load_with_files()?, c, steps)? {
             std.sys.Stdio.eprintln("xfg: saved, but $line")
         }

@@ -179,6 +179,7 @@ fn add_another(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.s
     if !xfg.sources(t, xfg.split_path(path)?).is_empty() {
         fail xfg.error(.Refused, "there is a '$path' already")
     }
+    check_name_there(t, path)?
     xfg.open_change(if a.kind.is_empty() { "web: add $path" } else { "web: isa $path ${a.kind}" })?
     let _ = xfg.ensure_path(path)?
     if !a.kind.is_empty() {

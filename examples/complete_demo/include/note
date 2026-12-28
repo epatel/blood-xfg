@@ -1,8 +1,5 @@
 %note% Answers in MIDI with the number of the note NOTE, such as 28 for E1, moved up TRANSPOSE semitones; and in NOTE with
 %note% what it is then called. A note that isn't moved keeps the name it was written with, so that Eb1 doesn't become D#1.
-%ifnin:NOTE=notes.names%
-%fail:'$(NOTE)' is not a note; notes.names has those that are%
-%endif%
 %set:MARK=$(substr:1,1,$(NOTE))%
 %set:OCTAVE=$(MARK)%
 %set:MIDI=$(calc:$(index:$(substr:0,0,$(NOTE)),notes.scale)+$(TRANSPOSE))%
@@ -16,5 +13,8 @@
 %endif%
 %set:MIDI=$(calc:$(MIDI)+12*$(OCTAVE)+12)%
 %ifneq:TRANSPOSE=0%
+%ifeq:calc:$(MIDI)/12=0%
+%fail:$(NOTE) is too low to be moved $(TRANSPOSE) semitones%
+%endif%
 %set:NOTE=$(item:$(calc:$(MIDI)!12),notes.scale)$(calc:$(MIDI)/12-1)%
 %endif%

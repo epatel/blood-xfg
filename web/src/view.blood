@@ -71,6 +71,10 @@ fn row(t: xfg.Tree, label: str, path: str, attr: str) -> Option<Row> fails { xfg
             xfg.describe(e)
         }
     }
+    // What it is called may be wrong too, which is said when its value is as it should be.
+    if own && attr == "value" && complaint.is_empty() {
+        complaint = xfg.wrong_name(t, path)? ?? ""
+    }
     .Some(Row { label: label.clone(), place, raw, result, broken, rule, complaint, own, from, hides, note })
 }
 

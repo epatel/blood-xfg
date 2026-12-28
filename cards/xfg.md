@@ -124,6 +124,8 @@ make a list. `--type` can also be `text`, `number` or `bool`. A rule such as `#f
 | `#form-type` | `int`, `number`, `node` (a path), `lines`, `color` or `file` |
 | `#form-min` `#form-max` `#form-step` | the limits of a number, and how far a slider moves |
 | `#form-choices` | a list, or separated by commas; `$(databases#subitems)` is the names in a node |
+| `#form-pattern` | what all of a text has to look like, as a regular expression: `[a-z][a-z0-9-]*` |
+| `#form-names` | on a node: what those in it can be called, given like `#form-choices` |
 | `#form-kind` | it names a node of this kind |
 | `#form-required` `#form-readonly` | `yes` |
 | `#form-look` | `slider` or `knob`, in the browser |

@@ -96,6 +96,11 @@ printf '%s\n' "isa roles.front roles.web" "isa hosts.web4 roles.front" "set host
 agree special 5432 "$two, 192.0.2.14" web1
 echo "ok: a host of a kind of a role has all that the role has"
 
+# An address that isn't one is found before anything is made.
+./xfg set hosts.web4.address 192.0.2.x 2> /dev/null
+if ./xfg check > wrong.txt 2>&1 || ! grep -q "hosts.web4.address: '192.0.2.x' is not of the form" wrong.txt; then echo "FAILED: a wrong address"; cat wrong.txt; exit 1; fi
+echo "ok: a wrong address is found"
+
 [ "$1" = --docker ] || exit 0
 docker build -q -t xfg-server-check "$here/check" > /dev/null
 docker run --rm --network none --cap-add NET_ADMIN -v "$work/all:/all:ro" xfg-server-check

@@ -38,7 +38,7 @@ sed -n '/^fn with_arg/,/^}/p;/^fn without_arg/,/^}/p' "$src/template.blood" | qu
 sed -n 's/.* is not one of \(.*\)")$/\1/p' "$src/quote.blood" | tr -d ' ' | tr , '\n' | look function "$work/all" '\$\(@:'
 sed -n '/^pub fn is_builtin/,/^}/p' "$src/expand.blood" | quoted | look 'attribute that is worked out' "$work/all" '#@[)=%]'
 echo content | look 'attribute that is worked out' "$work/all" '#@\)'
-sed -n '/^pub fn rule_names/,/^}/p' "$src/rules.blood" | quoted | look rule "$here/model.xfg" '@ = '
+sed -n '/^pub fn rule_names/,/^}/p;/^const NAMES/p' "$src/rules.blood" | quoted | look rule "$here/model.xfg" '@ = '
 "$XFG" card | sed -n 's/^| `#form-type` | \(.*\)/\1/p' | grep -o '`[a-z]*`' | tr -d '`' | look form-type "$here/model.xfg" 'form-type = "@"'
 printf '%s\n' slider knob | look form-look "$here/model.xfg" 'form-look = "@"'
 { grep -o 'ui_\(text\|list\)(t, [a-zA-Z]*, "[a-z_]*")' "$page" | quoted; echo columns; echo inside; } | sort -u > "$work/ui"
