@@ -120,7 +120,7 @@ fn run_command(c: Xfg) -> () needs { Home, sql.Db, std.sys.Clock, std.sys.Env, s
         }
         .Tree { path } => std.sys.Stdio.write_out(show_tree(load()?, path ?? "")?)?
         .Rm { path } => remove(path)?
-        .Rename { path, name } => tell_renaming(rename(path, name)?)?
+        .Rename { path, name } => tell_renaming(rename(load_with_files()?, path, name)?)?
         .Move { path, before } => move_node(path, before)?
         .Template { command } => run_template(command)?
         // Handled before this, since these run other commands.

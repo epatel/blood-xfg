@@ -118,7 +118,7 @@ kinds {
 }
 # Sorts of hosts. They are here and not in kinds, because form-kind does not accept a node in kinds as a value, and `on` of a service has to be able to name a role.
 roles {
-  # Everything placed on roles.web runs on every host of this role, so a new web host needs only isa and address. Hosts have to be of it directly: a host of a kind of roles.web gets nothing.
+  # Everything placed on roles.web runs on every host of this role, so a new web host needs only isa and address. A host of a kind of roles.web, for a special sort of web host, gets it too.
   web {
     isa = "kinds.host"
   }

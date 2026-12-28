@@ -31,7 +31,7 @@ fn raw(path: str) -> str needs { sql.Db } fails { sql.Error, Error } {
 
 fn refused(path: str, name: str) -> str needs { sql.Db } fails { sql.Error } {
     try {
-        let _ = rename(path, name)?
+        let _ = rename(load()?, path, name)?
         "renamed"
     } catch {
         Error { what, .. } => what.clone()
@@ -43,7 +43,7 @@ test "what means the node follows its new name, and nothing else" {
     provide { std.sys.Clock.Live, sql.sqlite.Memory } {
         shop()?
         let was = files()?
-        let r = rename("kinds.web.port", "listen")?
+        let r = rename(load()?, "kinds.web.port", "listen")?
         assert std.text.join(r.nodes, " ") == "kinds.web.port site.blog.port"
         assert r.look.is_empty()
         assert files()? == was
@@ -60,17 +60,17 @@ test "values that name a node follow it" {
     provide { std.sys.Clock.Live, sql.sqlite.Memory } {
         shop()?
         let was = files()?
-        let _ = rename("dbs.main", "primary")?
+        let _ = rename(load()?, "dbs.main", "primary")?
         assert raw("site.shop.db")? == "primary"
         assert files()? == was
-        let _ = rename("dbs", "stores")?
+        let _ = rename(load()?, "dbs", "stores")?
         assert raw("kinds.web.db#form-choices")? == "$$(stores#subitems)"
         assert template("a")?.body.contains("$$(stores.$$(db).port)")
         assert files()? == was
-        let _ = rename("site.blog", "news")?
+        let _ = rename(load()?, "site.blog", "news")?
         assert raw("site.shop.next")? == "site.news"
         assert files()? == was.replace("blog", "news")
-        let _ = rename("kinds", "types")?
+        let _ = rename(load()?, "kinds", "types")?
         assert files()? == was.replace("blog", "news")
         assert problems(load()?)?.is_empty()
     }
@@ -84,7 +84,7 @@ test "what can't be decided is left and listed" {
         set(parse_ref("site.other.db"), "main")?
         put_template(Template { name: "c", entry: false, body: "$$(port)\n%ifeq:this#name=port%\n%endif%\n" })?
         put_template(Template { name: "d", entry: true, body: "%file:d%\n%block:site%\n%ifdef:port%\n$$(port)\n%endif%\n%endblock%\n%endfile%\n" })?
-        let r = rename("kinds.web.port", "listen")?
+        let r = rename(load()?, "kinds.web.port", "listen")?
         // Among the sites is one whose port is its own.
         assert std.text.join(r.look, "|") == "template a:3: %ifdef:port%|template a:4: $$(this#name) port $$(port) $$(url) $$(calc:$$(port)+1) $$(dbs.$$(db).port)|template c:1: $$(port)|template c:2: %ifeq:this#name=port%|template d:3: %ifdef:port%|template d:4: $$(port)"
         assert template("d")?.body.contains("$$(port)")
@@ -99,9 +99,9 @@ test "a variable called like a node keeps the same name" {
         put_template(Template { name: "a", entry: true, body: "%file:out%\n$$(greet)\n%set:temp.who=you%\n$$(greet)\n%ifdef:temp.who%\n$$(temp.who)\n%endif%\n%endfile%\n" })?
         let was = files()?
         assert was == "hello nobody\nhello you\nyou\n"
-        assert rename("temp.who", "whom")?.look.is_empty()
+        assert rename(load()?, "temp.who", "whom")?.look.is_empty()
         assert files()? == was
-        assert rename("temp", "vars")?.look.is_empty()
+        assert rename(load()?, "temp", "vars")?.look.is_empty()
         assert files()? == was
         assert template("a")?.body.contains("%set:vars.whom=you%")
     }
@@ -113,7 +113,7 @@ test "a name that picks a template is pointed out" {
         set(parse_ref("parts.one.x"), "1")?
         put_template(Template { name: "all", entry: true, body: "%file:out%\n%block:parts%\n%include:$$(this#name)%\n%endblock%\n%endfile%\n" })?
         put_template(Template { name: "one", entry: false, body: "$$(x)\n" })?
-        assert std.text.join(rename("parts.one", "two")?.look, "") == "the files can't be made with the new name: all:3: not found: template 'two'"
+        assert std.text.join(rename(load()?, "parts.one", "two")?.look, "") == "the files can't be made with the new name: all:3: not found: template 'two'"
     }
 }
 
@@ -134,7 +134,7 @@ test "a rename is one change" {
         shop()?
         let was = to_text(load()?)
         open_change("rename")?
-        let _ = rename("dbs.main", "primary")?
+        let _ = rename(load()?, "dbs.main", "primary")?
         let _ = close_change()?
         let now = to_text(load()?)
         let back = outcome(undo()?)?

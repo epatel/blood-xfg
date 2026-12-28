@@ -1,0 +1,29 @@
+%note% Three small programs that print the name of the machine and how many bars it plays. The test compares what they say,
+%note% so that every language gets the quotes in the name right.
+%set:BARS=0%
+%block:song.parts%
+%set:BARS=$(calc:$(BARS)+$(this.times))%
+%endblock%
+%include:listed|FILE=dart/song.dart|WHAT=prints its name%
+%include:listed|FILE=blood/src/main.blood|WHAT=prints its name%
+%file:dart/song.dart%
+const name = $(dart:machine.name);
+const bars = $(BARS);
+
+void main() => print('$name: $bars bars');
+%endfile%
+%file:blood/package.blood%
+Package { name: "song" }
+%endfile%
+%file:blood/src/main.blood%
+namespace song
+
+const NAME: str = $(blood:machine.name)
+const BARS: u64 = $(BARS)
+
+pub fn main() -> () fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        std.sys.Stdio.write_out("$NAME: $BARS bars\n")?
+    }
+}
+%endfile%

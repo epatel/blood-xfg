@@ -1,0 +1,52 @@
+namespace xfg
+
+/// What a template writes in its only file, or why it can't.
+fn written_by(body: str) -> str needs { sql.Db } fails { sql.Error, Error } {
+    put_template(Template { name: "t", body: "%file:f%\n$body%endfile%\n", entry: true })?
+    try {
+        (generate_traced(load()?, templates()?)?)[0].text.clone()
+    } catch {
+        Error { kind, what, at } => "$kind: $what"
+        e => fail e
+    }
+}
+
+fn hosts() -> () needs { sql.Db } fails { sql.Error, Error } {
+    create()?
+    read_texts(["r { base { } web { isa = \"r.base\" } front { isa = \"r.web\" } db { isa = \"r.base\" } }\nh { a { isa = \"r.front\" } b { isa = \"r.web\" } c { isa = \"r.db\" } }\ns { on { value = [\"r.web\", \"h.c\"] } one { value = \"r.web\" } none { value = [] } tags { value = [\"x\", \"y\"] } tag { value = \"y\" } bad { value = [\"r.nope\"] } }"])?
+}
+
+test "a node can be asked if it is of a kind, at any distance, or of one of a list" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        hosts()?
+        assert written_by("%block:h%\n%ifisa:this=r.web%\n$$(this#name) web\n%else%\n$$(this#name) no\n%endif%\n%endblock%\n")? == "a web\nb web\nc no\n"
+        assert written_by("%block:h%\n%ifisa:this=s.on%\n$$(this#name)\n%endif%\n%endblock%\n")? == "a\nb\nc\n"
+        assert written_by("%set:H=h.a%\n%ifisa:$$(H)=$$(s.one)%\nyes\n%endif%\n%ifisa:$$(H)=h.a%\nitself\n%endif%\n%ifisa:$$(H)=s.none%\nno\n%endif%\n%ifnisa:$$(H)=r.db%\nnot\n%endif%\n")? == "yes\nitself\nnot\n"
+        for (body, want) in [("%ifisa:h.x=r.web%\n%endif%\n", "NotFound: h.x"), ("%ifisa:h.a=r.x%\n%endif%\n", "NotFound: r.x"), ("%ifisa:h.a=s.bad%\n%endif%\n", "NotFound: r.nope"), ("%ifisa:h.a%\n%endif%\n", "Syntax: expected %ifisa:path=value%")] {
+            assert written_by(body)?.contains(want)
+        }
+    }
+}
+
+test "a value can be asked if it is in a list" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        hosts()?
+        assert written_by("%ifin:s.tag=s.tags%\nin\n%endif%\n%ifnin:s.one=s.tags%\nout\n%endif%\n%ifin:s.tag=s.none%\nno\n%endif%\n")? == "in\nout\n"
+        assert written_by("%ifin:s.tag=s.one%\n%endif%\n")?.contains("'s.one' is not a list") && written_by("%ifin:s.tag=s.x%\n%endif%\n")?.contains("NotFound: s.x")
+    }
+}
+
+test "what is given to an included template is put back after it, and its answer stays" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        hosts()?
+        put_template(Template { name: "ask", body: "%set:ANSWER=$$(A)$$(B)%\n%set:A=changed%\n", entry: false })?
+        assert written_by("%set:A=1%\n%include:ask|A=2|B=$$(A) $$(s.tag)%\n$$(A) $$(ANSWER)\n%ifdef:B%\nleft\n%endif%\n")? == "1 21 y\n"
+        assert written_by("%include:ask|A%\n")?.contains("expected %include:template|name=value%")
+        // It is all followed when a node gets another name.
+        put_template(Template { name: "t", body: "%file:f%\n%include:ask|A=$$(s.tag)|B=$$(s.one)%\n%ifin:s.tag=s.tags%\n%ifisa:h.a=s.on%\n$$(ANSWER)\n%endif%\n%endif%\n%endfile%\n", entry: true })?
+        let _ = rename(load()?, "s", "service")?
+        assert template("t")?.body == "%file:f%\n%include:ask|A=$$(service.tag)|B=$$(service.one)%\n%ifin:service.tag=service.tags%\n%ifisa:h.a=service.on%\n$$(ANSWER)\n%endif%\n%endif%\n%endfile%\n"
+        let told = show_from(load()?, templates()?, parse_spot("f:1")?, .None)?
+        assert told.contains("Only if service.tag is in service.tags") && told.contains("Only if h.a is of service.on") && told.contains("service.tag = y")
+    }
+}

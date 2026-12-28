@@ -227,7 +227,7 @@ pub fn check_template_name(name: str) -> () fails { Error } {
     }
     for i in 0..name.len() {
         let b = name.byte(i)
-        if b <= ' ' || b == '\\' || b == '%' || b == '$' || b == ':' {
+        if b <= ' ' || b == '\\' || b == '%' || b == '$' || b == ':' || b == '|' {
             ok = false
         }
     }

@@ -227,8 +227,8 @@ fn tag_help(mut b: html.Buffer) -> () {
         ("%file:NAME% … %endfile%", "writes a file"),
         ("%note% TEXT", "says something to who reads the template, and writes nothing; at the top it is shown with the template"),
         ("%block:PATH% … %endblock%", "repeats for each node inside PATH, which is the current node meanwhile"),
-        ("%include:TEMPLATE%", "runs another template here"),
-        ("%ifdef:PATH% … %else% … %endif%", "if there is such a place; also ifeq:PATH=VALUE, ifneq, ifndef, iflast and ifreal"),
+        ("%include:TEMPLATE%", "runs another template here; with |NAME=VALUE after its name, that is set while it runs"),
+        ("%ifdef:PATH% … %else% … %endif%", "if there is such a place; also ifeq:PATH=VALUE, ifin:PATH=LIST, ifisa:NODE=KIND, iflast and ifreal, and with an n as in ifneq the opposite"),
         ("%set:NAME=VALUE%", "a variable, read as $$(NAME)"),
         ("%local:PATH% … %endlocal%", "makes PATH the current node"),
     ] {

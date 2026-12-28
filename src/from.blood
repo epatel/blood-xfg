@@ -136,7 +136,7 @@ pub fn tag_words(a: Around) -> str {
     let eq = a.says.find("=") ?? a.says.len()
     let right = if eq < a.says.len() { a.says[eq + 1..a.says.len()].clone() } else { "" }
     let equal = if right.is_empty() { "empty" } else { right }
-    let not = a.other != (a.word == "ifndef" || a.word == "ifnreal" || a.word == "ifneq" || a.word == "ifnlast")
+    let not = a.other != (a.word == "ifndef" || a.word == "ifnreal" || a.word == "ifneq" || a.word == "ifnlast" || a.word == "ifnin" || a.word == "ifnisa")
     match a.word {
         "block" => "Once for each node in ${a.says}"
         "each" => "Once for each item of ${a.says}"
@@ -147,6 +147,8 @@ pub fn tag_words(a: Around) -> str {
         "ifdef" | "ifndef" => if not { "Only if there is no ${a.says}" } else { "Only if there is ${a.says}" }
         "ifreal" | "ifnreal" => if not { "Only if ${a.says} is not set right there" } else { "Only if ${a.says} is set right there" }
         "ifeq" | "ifneq" => if not { "Only if ${a.says[0..eq]} is not $equal" } else { "Only if ${a.says[0..eq]} is $equal" }
+        "ifin" | "ifnin" => if not { "Only if ${a.says[0..eq]} is not in $equal" } else { "Only if ${a.says[0..eq]} is in $equal" }
+        "ifisa" | "ifnisa" => if not { "Only if ${a.says[0..eq]} is not of $equal" } else { "Only if ${a.says[0..eq]} is of $equal" }
         _ => if not { "Not for the last one" } else { "Only for the last one" }
     }
 }

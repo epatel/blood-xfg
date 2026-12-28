@@ -1,0 +1,12 @@
+%note% Answers in ORDER with the places of the buses, each after those that go into it, starting at the bus BUS. Needs places of buses.
+%note% It includes itself. The mark that a bus is done is only there while a template runs, and is not in the model.
+%ifndef:$(BUS)#done%
+%set:$(BUS)#done=yes%
+%block:buses%
+%ifeq:this.into=$(BUS)%
+%include:buses|BUS=$(this#path)%
+%endif%
+%endblock%
+%set:ORDER=$(ORDER)$(SEP)$($(BUS)#place)%
+%set:SEP=, %
+%endif%

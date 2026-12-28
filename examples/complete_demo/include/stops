@@ -1,0 +1,13 @@
+%note% Answers in STOPS with the places of the sounds of the kit that the sound SOUND stops.
+%note% A kit that is a kind of another has the sounds of that one, so it asks what they are of and not what they are called.
+%set:STOPS=%
+%set:SEP=%
+%block:$(SOUND).chokes%
+%set:STOPPED=$(this)%
+%block:$(machine.kit).sounds%
+%ifisa:this=$(STOPPED)%
+%set:STOPS=$(STOPS)$(SEP)$(this#place)%
+%set:SEP=, %
+%endif%
+%endblock%
+%endblock%

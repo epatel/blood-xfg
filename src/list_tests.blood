@@ -96,7 +96,7 @@ test "rules are about each item, and a list stays one" {
 test "names in a list are renamed too" {
     provide { std.sys.Clock.Live, sql.sqlite.Memory } {
         model("dbs { main { port { value = 1 } } other { } } use { value = [\"dbs.main\", \"$$(dbs.main.port)\", \"main\", 7] } pick { value = [\"main\", \"other\"] form-choices = \"$$(dbs#subitems)\" }")?
-        let _ = rename("dbs.main", "first")?
+        let _ = rename(load()?, "dbs.main", "first")?
         let text = to_text(load()?)
         assert text.contains("value = [\"dbs.first\", \"$$(dbs.first.port)\", \"main\", 7]\n")
         assert text.contains("value = [\"first\", \"other\"]\n")

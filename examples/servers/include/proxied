@@ -1,11 +1,11 @@
-%note% Gives in $(BACK) the service that nginx passes requests for $(S) to: its `api`, or itself if it has a port.
+%note% Gives in BACK the service that nginx passes requests for SITE to: its `api`, or itself if it has a port.
 %note% It is `none` for what has no domain, or has nothing behind it.
 %set:BACK=none%
-%ifdef:$(S).domain#value%
-%ifdef:$(S).port#value%
-%set:BACK=$(S)%
+%ifdef:$(SITE).domain#value%
+%ifdef:$(SITE).port#value%
+%set:BACK=$(SITE)%
 %endif%
-%ifdef:$(S).api#value%
-%set:BACK=$($(S).api)%
+%ifdef:$(SITE).api#value%
+%set:BACK=$($(SITE).api)%
 %endif%
 %endif%

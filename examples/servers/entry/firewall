@@ -1,7 +1,6 @@
 %note% Opens only what the host needs. A port is open to the hosts that have something that connects to it (client_here).
 %block:hosts%
-%set:ME=$(this#path)%
-%set:H=$(ME)%
+%set:HOST=$(this#path)%
 %include:public_here%
 %file:$(this#name)/nftables.conf%
 #!/usr/sbin/nft -f
@@ -20,17 +19,13 @@ table inet filter {
         tcp dport { 80, 443 } accept comment "nginx"
 %endif%
 %block:services%
-%set:T=$(this#path)%
-%set:S=$(T)%
-%set:H=$(ME)%
-%include:runs_here%
-%ifdef:$(T).port#value%
-%ifeq:RUNS=yes%
+%ifdef:this.port#value%
+%ifisa:$(HOST)=this.on%
+%set:TO=$(this#path)%
 %set:FROM=%
 %set:SEP=%
 %block:hosts%
-%set:H=$(this#path)%
-%include:client_here%
+%include:client_here|HOST=$(this#path)%
 %ifeq:CLIENT=yes%
 %set:FROM=$(FROM)$(SEP)$(this.address)%
 %set:SEP=, %

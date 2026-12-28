@@ -1,0 +1,43 @@
+%note% The cover is the song itself: a row for each sound, a column for each step, and a sheet for each part.
+%note% Its height follows from how many parts there are.
+%include:listed|FILE=art/cover.svg|WHAT=the cover, drawn from the beat%
+%set:HEIGHT=90%
+%block:song.parts%
+%set:HEIGHT=$(calc:$(HEIGHT)+120)%
+%endblock%
+%include:places|LIST=song.parts%
+%file:art/cover.svg%
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 $(HEIGHT)" font-family="Georgia, serif">
+<rect width="400" height="$(HEIGHT)" fill="$(machine.paper)"/>
+<text x="24" y="44" font-size="17" fill="$(machine.ink)">$(xml:machine.name)</text>
+%set:TOP=70%
+%block:song.parts%
+%set:PATTERN=patterns.$(this.pattern)%
+<text x="24" y="$(calc:$(TOP)+8)" font-size="9" fill="$(machine.ink)">$(format:02d,$(calc:$(this#place)+1)) $(xml:$(PATTERN).title), $(this.times) \
+%ifneq:this.times=1%
+bars\
+%else%
+bar\
+%endif%
+</text>
+%set:Y=$(calc:$(TOP)+16)%
+%block:$(machine.kit).sounds%
+%set:SOUND=$(this#path)%
+%set:X=24%
+%block:machine.grid%
+<rect x="$(X)" y="$(Y)" width="18" height="12" fill="\
+%set:FILL=none%
+%ifdef:$(PATTERN).tracks.$($(SOUND)#name).steps#value%
+%ifin:this=$(PATTERN).tracks.$($(SOUND)#name).steps%
+%set:FILL=$($(SOUND).color)%
+%endif%
+%endif%
+$(FILL)" stroke="$(machine.ink)" stroke-opacity="0.2"/>
+%set:X=$(calc:$(X)+22)%
+%endblock%
+%set:Y=$(calc:$(Y)+16)%
+%endblock%
+%set:TOP=$(calc:$(TOP)+120)%
+%endblock%
+</svg>
+%endfile%

@@ -532,7 +532,7 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock, s
             check_change(xfg.next_undo()?, form)?
             let name = value.trim().clone()
             xfg.open_change("web: rename $place $name")?
-            let _ = xfg.rename(place, name)?
+            let _ = xfg.rename(xfg.load_with_files()?, place, name)?
             let _ = xfg.close_change()?
         }
         30 => save_item(xfg.load_with_files()?, form)?

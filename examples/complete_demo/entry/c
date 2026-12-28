@@ -1,0 +1,171 @@
+%note% A C program that writes the song to a sound file. The tables are in song.h, and what plays them is the same for all songs.
+%include:listed|FILE=c/song.h|WHAT=the song as tables%
+%include:listed|FILE=c/render.c|WHAT=makes the sound from them%
+%include:places|LIST=$(machine.kit).sounds%
+%include:places|LIST=buses%
+%include:places|LIST=patterns%
+%file:c/song.h%
+#define NAME $(c:machine.name)
+#define TEMPO $(machine.tempo)
+#define SWING $(machine.swing)
+#define VOLUME $(machine.volume)
+#define RATE $(machine.rate)
+#define INK 0x$(substr:1,6,$(machine.ink))
+
+typedef struct { double ratio, level; } Partial;
+typedef struct { const char *name; int tone; double gain, pan, decay, pitch, drop, bright; int bus, partials; Partial partial[27]; int stops, stop[64]; } Sound;
+typedef struct { const char *name; double drive, gain; int into; } Bus;
+typedef struct { const char *rows[64]; } Pattern;
+typedef struct { int pattern, times; } Part;
+
+static const Sound sounds[] = {
+%block:$(machine.kit).sounds%
+%include:stops|SOUND=$(this#path)%
+%set:GAIN=$(this.gain)%
+%ifeq:this.mute=true%
+%set:GAIN=0%
+%endif%
+%set:COUNT=0%
+%set:PARTIALS=%
+%ifisa:this=kinds.tone%
+%set:COUNT=$(this.partials#num)%
+%block:this.partials%
+%set:PARTIALS=$(PARTIALS){$(this.ratio), $(this.level)}, %
+%endblock%
+%endif%
+%ifisa:this=kinds.tone%
+    { $(c:this#name), 1, $(GAIN), $(this.pan), $(this.decay), $(this.pitch), $(this.drop), 0, \
+%else%
+    { $(c:this#name), 0, $(GAIN), $(this.pan), $(this.decay), 0, 0, $(this.bright), \
+%endif%
+$($(this.bus)#place), $(COUNT), { $(PARTIALS){0, 0} }, $(this.chokes#num), { $(STOPS) } },
+%endblock%
+};
+static const Bus buses[] = {
+%block:buses%
+%set:INTO=-1%
+%ifneq:this.into=%
+%set:INTO=$($(this.into)#place)%
+%endif%
+    { $(c:this#name), $(this.drive), $(this.gain), $(INTO) },
+%endblock%
+};
+%set:ORDER=%
+%set:SEP=%
+%block:buses%
+%ifeq:this.into=%
+%include:buses|BUS=$(this#path)%
+%endif%
+%endblock%
+static const int order[] = { $(ORDER) };
+static const Pattern patterns[] = {
+%block:patterns%
+%set:PATTERN=$(this#path)%
+    { { \
+%block:$(machine.kit).sounds%
+%include:row|NAME=$(this#name)%
+"$(ROW)", \
+%endblock%
+} },
+%endblock%
+};
+static const Part parts[] = {
+%block:song.parts%
+    { $(patterns.$(this.pattern)#place), $(this.times) },
+%endblock%
+};
+%endfile%
+%file:c/render.c%
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "song.h"
+
+#define COUNT(list) ((int)(sizeof(list) / sizeof((list)[0])))
+static const double PI = 3.141592653589793;
+
+typedef struct { double *left, *right; } Track;
+
+static int starts(int sound, const char *const *bars, int step) {
+    return bars[step / 16 * COUNT(sounds) + sound][step % 16] == 'x';
+}
+
+static int at(int step) {
+    return (int)floor(((step + (step % 2) * SWING) * 15.0 / TEMPO) * RATE);
+}
+
+/* From one hit until it has died out, or is stopped. */
+static void play(const Sound *s, Track out, int from, int to) {
+    uint32_t seed = 1;
+    double low = 0;
+    for (int i = from; i < to; i++) {
+        double x = (double)(i - from) / RATE, v = 0;
+        if (s->tone) {
+            double turn = 2 * PI * s->pitch * (x + s->drop * (1 - exp(-30 * x)) / 30);
+            v = sin(turn);
+            for (int p = 0; p < s->partials; p++) v += s->partial[p].level * sin(turn * s->partial[p].ratio);
+        } else {
+            seed = seed * 1664525u + 1013904223u;
+            double noise = seed / 2147483648.0 - 1;
+            low += (1 - s->bright) * (noise - low);
+            v = noise - (1 - s->bright) * 0.5 * noise + low * 0.5;
+        }
+        v *= s->gain * exp(-5 * x / s->decay);
+        out.left[i] += v * (1 - fmax(s->pan, 0));
+        out.right[i] += v * (1 + fmin(s->pan, 0));
+    }
+}
+
+static void put(FILE *f, uint32_t v, int bytes) {
+    while (bytes--) { fputc(v & 255, f); v >>= 8; }
+}
+
+int main(int argc, char **argv) {
+    int count = 0;
+    for (int p = 0; p < COUNT(parts); p++) count += parts[p].times;
+    const char **bars = malloc((size_t)count * COUNT(sounds) * sizeof *bars);
+    for (int p = 0, b = 0; p < COUNT(parts); p++)
+        for (int t = 0; t < parts[p].times; t++, b++)
+            for (int s = 0; s < COUNT(sounds); s++) bars[b * COUNT(sounds) + s] = patterns[parts[p].pattern].rows[s];
+    int steps = count * 16, length = at(steps) + RATE;
+    Track track[COUNT(buses)];
+    for (int b = 0; b < COUNT(buses); b++) {
+        track[b].left = calloc(length, sizeof(double));
+        track[b].right = calloc(length, sizeof(double));
+    }
+    for (int s = 0; s < COUNT(sounds); s++)
+        for (int step = 0; step < steps; step++) {
+            if (!starts(s, bars, step)) continue;
+            int end = at(step) + (int)floor(sounds[s].decay * 2 * RATE);
+            for (int later = step + 1; later < steps; later++)
+                for (int o = 0; o < COUNT(sounds); o++) {
+                    if (!starts(o, bars, later)) continue;
+                    int stops = o == s;
+                    for (int k = 0; k < sounds[o].stops; k++) stops |= sounds[o].stop[k] == s;
+                    if (stops && at(later) < end) end = at(later);
+                }
+            play(&sounds[s], track[sounds[s].bus], at(step), end < length ? end : length);
+        }
+    FILE *f = argc > 1 ? fopen(argv[1], "wb") : NULL;
+    if (!f) { fprintf(stderr, "usage: render FILE.wav\n"); return 1; }
+    fputs("RIFF", f); put(f, 36 + length * 4, 4); fputs("WAVEfmt ", f); put(f, 16, 4); put(f, 1, 2); put(f, 2, 2);
+    put(f, RATE, 4); put(f, RATE * 4, 4); put(f, 4, 2); put(f, 16, 2); fputs("data", f); put(f, length * 4, 4);
+    for (int i = 0; i < length; i++)
+        for (int n = 0; n < COUNT(order); n++) {
+            const Bus *b = &buses[order[n]];
+            double left = tanh(track[order[n]].left[i] * b->drive) * b->gain, right = tanh(track[order[n]].right[i] * b->drive) * b->gain;
+            if (b->into >= 0) {
+                track[b->into].left[i] += left;
+                track[b->into].right[i] += right;
+            } else {
+                put(f, (uint32_t)(int32_t)floor(left * VOLUME * 32767 + 0.5), 2);
+                put(f, (uint32_t)(int32_t)floor(right * VOLUME * 32767 + 0.5), 2);
+            }
+        }
+    if (fclose(f)) return 1;
+    printf("%s: %d bars\n", NAME, count);
+    return 0;
+}
+%endfile%

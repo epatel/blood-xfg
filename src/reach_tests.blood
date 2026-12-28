@@ -47,7 +47,7 @@ test "tracing and renaming follow the content of a file" {
         put_template(Template { name: "t", body, entry: true })?
         let f = generate_traced(load_with_files()?, templates()?)?
         assert f[0].marks[0].by == [Origin { place: "a.body", stored: "a.body" }]
-        let _ = rename("a.body", "text")?
+        assert rename(load_with_files()?, "a.body", "text")?.look.is_empty()
         assert template("t")?.body.contains("$$(a.text#content)")
         assert generate(load_with_files()?, templates()?)?[0].text == "bee\n"
     }

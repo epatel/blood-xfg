@@ -165,7 +165,12 @@ A tag has a line to itself.
 | `%local:PATH%` … `%endlocal%` | Sets `this` to another node |
 | `%set:NAME=VALUE%` | Sets a variable, read as `$(NAME)` |
 | `%set:PATH#ATTR=VALUE%` | Sets an attribute for that place, for the rest of this template; the model stays as it is, and so do nodes that inherit from there |
+| `%ifin:PATH=LIST%` `%ifnin:PATH=LIST%` | If the value at PATH is one of those in the list at LIST |
+| `%ifisa:NODE=KIND%` `%ifnisa:NODE=KIND%` | If NODE is KIND, or a kind of it at any distance. If KIND is the path of a list of nodes, it is enough to be of one of them |
 | `%ifdef:PATH%` `%ifndef:PATH%` `%ifeq:PATH=VALUE%` `%ifneq:PATH=VALUE%` `%iflast%` `%ifnlast%` `%ifreal:PATH%` `%ifnreal:PATH%` | Chooses, with `%else%` and `%endif%` |
+
+`%include:TEMPLATE|A=VALUE|B=VALUE%` sets variables that are put back as they were when that template is done. What it
+sets itself stays, so it can answer in a variable.
 
 `%ifreal:` is true for what is stored at that place, and not for what is inherited there.
 
@@ -381,10 +386,18 @@ A field can be of another type. `include/ordered` then writes every type after t
 and every object after the objects in it, whatever their order in the model. Types that contain each
 other have no such order, and the C compiler refuses what comes out.
 
-## A Flutter app
+## The complete demo
+
+[`examples/complete_demo`](examples/complete_demo) is a drum machine that uses every command, tag, function, rule and page setting there is, and
+a test that says so when something is missing. `sh examples/complete_demo/tour.sh` goes through all commands. It makes a page that
+plays, the same sound in C and Python, a database and a cover.
+
+## Servers
 
 [`examples/servers`](examples/servers) is the setup of three servers, where one changed fact has to be followed on several
 hosts: nginx, systemd, firewalls, PostgreSQL and deploy scripts.
+
+## A Flutter app
 
 [`examples/astros`](examples/astros) is an app that shows who is in space. Its data, provider and screens are
 described in `xfg/model.xfg`, and `sh examples/astros/generate.sh` writes `lib/` from that. The rest of the

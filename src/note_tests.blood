@@ -109,7 +109,7 @@ test "a template can say something of itself, which is not written" {
         assert files.len() == 1 && files[0].text == "80\n"
         assert show_model(load()?, templates()?)?.contains("know of the templates:\n  t  Costs 100% of $$(nothing), %block:it% too.\n")
         // It is only text, so a new name for a node leaves it as it is, and the rest follows.
-        let _ = rename("a", "b")?
+        let _ = rename(load()?, "a", "b")?
         assert template("t")?.body == body.replace("a.port", "b.port")
     }
 }

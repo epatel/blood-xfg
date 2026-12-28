@@ -123,7 +123,7 @@ fn because(p: Place, more: Vec<Origin>) -> Vec<Origin> {
 const MAX_INCLUDES: u64 = 50
 
 fn with_arg() -> Vec<str> {
-    ["file", "file+", "include", "block", "local", "set", "ifdef", "ifndef", "ifreal", "ifnreal", "ifeq", "ifneq"]
+    ["file", "file+", "include", "block", "local", "set", "ifdef", "ifndef", "ifreal", "ifnreal", "ifeq", "ifneq", "ifin", "ifnin", "ifisa", "ifnisa"]
 }
 
 fn without_arg() -> Vec<str> {
@@ -306,9 +306,64 @@ fn holds(t: Tree, r: Render, p: Place, tag: Tag) -> bool fails { Error } {
     if eq == tag.arg.len() {
         fail error(.Syntax, "expected %${tag.word}:path=value%")
     }
+    if tag.word == "ifisa" || tag.word == "ifnisa" {
+        let what = expand(t, r.vars, p.scope, tag.arg[0..eq].clone())?
+        let kind = expand(t, r.vars, p.scope, tag.arg[eq + 1..tag.arg.len()].clone())?
+        return is_of(t, r, p, what, kind)? == (tag.word == "ifisa")
+    }
     let left = expand(t, r.vars, p.scope, "$(${tag.arg[0..eq]})")?
     let right = expand(t, r.vars, p.scope, tag.arg[eq + 1..tag.arg.len()].clone())?
+    if tag.word == "ifin" || tag.word == "ifnin" {
+        let held = list_at(t, r, p, right)?
+        let .Some(list) = held else {
+            fail not_a_list(t, p, right)?
+        }
+        let there = false
+        for x in list.items {
+            there = there || x.text == left
+        }
+        return there == (tag.word == "ifin")
+    }
     (left == right) == (tag.word == "ifeq")
+}
+
+/// Why something can't be gone through as a list: it isn't there, or it is something else.
+fn not_a_list(t: Tree, p: Place, text: str) -> Error fails { Error } {
+    if (resolve(t, p.scope, parse_ref(text).path)?).is_none() { error(.NotFound, text) } else { error(.Refused, "'$text' is not a list") }
+}
+
+/// Whether a node is the one called `kind`, or a kind of it at any distance. If `kind` has a list, it is
+/// enough that this goes for one of those that the list names.
+fn is_of(t: Tree, r: Render, p: Place, what: str, kind: str) -> bool fails { Error } {
+    let place = resolve(t, p.scope, what)?
+    let .Some(path) = place else {
+        fail error(.NotFound, what)
+    }
+    let base = resolve(t, p.scope, kind)?
+    let names: Vec<str> = []
+    if base is .Some(b) {
+        names.push(std.text.join(b, "."))
+    }
+    let held = list_at(t, r, p, kind)?
+    if held is .Some(list) {
+        for x in list.items {
+            if sources(t, split_path(x.text)?).is_empty() {
+                fail error(.NotFound, x.text)
+            }
+            names.push(x.text.clone())
+        }
+    } else if base.is_none() {
+        fail error(.NotFound, kind)
+    }
+    if names.contains(std.text.join(path, ".")) {
+        return true
+    }
+    for id in sources(t, path) {
+        if names.contains(path_of(t, id)) {
+            return true
+        }
+    }
+    false
 }
 
 /// The values that a condition looks at.
@@ -317,12 +372,64 @@ fn reasons(t: Tree, r: Render, p: Place, tag: Tag) -> Vec<Origin> {
         return []
     }
     let eq = tag.arg.find("=") ?? tag.arg.len()
-    if tag.word != "ifeq" && tag.word != "ifneq" || eq == tag.arg.len() {
+    if !takes_two(tag.word) || eq == tag.arg.len() {
         return origins_of(t, r.vars, r.traces, p.scope, tag.arg, true)
     }
     let out = origins_of(t, r.vars, r.traces, p.scope, tag.arg[0..eq].clone(), true)
-    join_origins(mut out, origins_of(t, r.vars, r.traces, p.scope, tag.arg[eq + 1..tag.arg.len()].clone(), false))
+    // The right side is a text for `ifeq`, and a place for the others.
+    join_origins(mut out, origins_of(t, r.vars, r.traces, p.scope, tag.arg[eq + 1..tag.arg.len()].clone(), !tag.word.ends_with("eq")))
     out
+}
+
+/// Whether a condition compares what is on both sides of a `=`.
+fn takes_two(word: str) -> bool {
+    word == "ifeq" || word == "ifneq" || word == "ifin" || word == "ifnin" || word == "ifisa" || word == "ifnisa"
+}
+
+/// What `%include:NAME|A=VALUE|B=VALUE%` sets while that template runs, with what is to be put back after it.
+struct Given {
+    key: str
+    had: Option<Value>
+    made: Option<Vec<Origin>>
+}
+
+fn give(t: Tree, mut r: Render, p: Place, parts: Vec<str>) -> Vec<Given> fails { Error } {
+    let out: Vec<Given> = []
+    let values: Vec<Value> = []
+    let origins: Vec<Vec<Origin>> = []
+    // All of them are worked out before any is set, so that one can be given what another had.
+    for i in 1..parts.len() {
+        let eq = parts[i].find("=") ?? parts[i].len()
+        let key = parts[i][0..eq].trim().clone()
+        if eq == parts[i].len() || key.is_empty() || key.contains("#") || key.contains("$") {
+            fail error(.Syntax, "expected %include:template|name=value%")
+        }
+        let text = parts[i][eq + 1..parts[i].len()].clone()
+        values.push(expand_value(t, r.vars, p.scope, text)?)
+        let by = origins_of(t, r.vars, r.traces, p.scope, text, false)
+        join_origins(mut by, p.because)
+        origins.push(by)
+        out.push(Given { key: key.clone(), had: r.vars.get_cloned(key), made: r.traces.made.get_cloned(key) })
+    }
+    for i in 0..out.len() {
+        r.vars.insert(out[i].key.clone(), values[i].clone())
+        r.traces.made.insert(out[i].key.clone(), origins[i].clone())
+    }
+    out
+}
+
+fn take_back(mut r: Render, given: Vec<Given>) -> () {
+    for k in 0..given.len() {
+        let g = given[given.len() - 1 - k]
+        let _ = r.vars.shift_remove(g.key)
+        let _ = r.traces.made.shift_remove(g.key)
+        if g.had is .Some(v) {
+            r.vars.insert(g.key.clone(), v.clone())
+        }
+        if g.made is .Some(by) {
+            r.traces.made.insert(g.key.clone(), by.clone())
+        }
+    }
 }
 
 fn find_template(lib: Vec<Template>, name: str) -> u64 fails { Error } {
@@ -433,17 +540,20 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
         return i + 1
     }
     if tag.word == "include" {
-        let name = expand(t, r.vars, p.scope, tag.arg)?
+        let parts = tag.arg.split("|")
+        let name = expand(t, r.vars, p.scope, parts[0])?
         if r.depth == MAX_INCLUDES {
             fail error(.Cycle, "%include:$name%")
         }
         let id = find_template(lib, name)?
         let inner = body_lines(lib[id].body)
         r.depth += 1
-        let by = origins_of(t, r.vars, r.traces, p.scope, tag.arg, false)
+        let by = origins_of(t, r.vars, r.traces, p.scope, parts[0], false)
         let around = inside(t, r, p, tag, i, tag.word, name, false, by)
+        let given = give(t, mut r, p, parts)?
         run(t, lib, mut r, Place { name, scope: p.scope.clone(), last: p.last, because: because(p, by), around }, inner, 0, inner.len())?
         r.depth -= 1
+        take_back(mut r, given)
         return i + 1
     }
     let closer = family(tag.word)

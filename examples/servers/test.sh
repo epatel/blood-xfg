@@ -89,6 +89,13 @@ is "both still have something that uses the database" "$two" "$(opens fewer db1 
 is "web1 has nothing that uses it" "192.0.2.12" "$(opens fewer db1 5432)"
 echo "ok: a host is only let in for what runs there"
 
+# A special sort of web host is a web host too.
+make special
+printf '%s\n' "isa roles.front roles.web" "isa hosts.web4 roles.front" "set hosts.web4.address 192.0.2.14" | ./xfg do > /dev/null
+./xfg gen all/special > /dev/null
+agree special 5432 "$two, 192.0.2.14" web1
+echo "ok: a host of a kind of a role has all that the role has"
+
 [ "$1" = --docker ] || exit 0
 docker build -q -t xfg-server-check "$here/check" > /dev/null
 docker run --rm --network none --cap-add NET_ADMIN -v "$work/all:/all:ro" xfg-server-check

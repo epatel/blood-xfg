@@ -1,8 +1,7 @@
 %note% Run as root on the host, from any folder. The firewall and nginx are checked before they are taken into use.
 %note% A program that isn't placed on the host is stopped and removed, or a moved service would run in two places.
 %block:hosts%
-%set:ME=$(this#path)%
-%set:H=$(ME)%
+%set:HOST=$(this#path)%
 %include:public_here%
 %file:$(this#name)/deploy.sh%
 #!/bin/sh
@@ -21,10 +20,8 @@ systemctl enable nftables
 nft -f /etc/nftables.conf
 %note% Databases first, then programs, then nginx: each needs the one before.
 %block:services%
-%set:S=$(this#path)%
-%include:runs_here%
-%ifdef:$(S).database_name#value%
-%ifeq:RUNS=yes%
+%ifdef:this.database_name#value%
+%ifisa:$(HOST)=this.on%
 
 # $(this#name): $(this.description)
 install -d /etc/postgresql/$(this.version)/main/conf.d
@@ -35,11 +32,9 @@ systemctl restart postgresql@$(this.version)-main
 %endif%
 %endblock%
 %block:services%
-%set:S=$(this#path)%
-%include:runs_here%
-%ifdef:$(S).exec#value%
+%ifdef:this.exec#value%
 
-%ifeq:RUNS=yes%
+%ifisa:$(HOST)=this.on%
 # $(this#name): $(this.description)
 id $(this.user) >/dev/null 2>&1 || useradd --system --shell /usr/sbin/nologin $(this.user)
 install -d /etc/$(org.id)
@@ -62,11 +57,9 @@ fi
 
 # nginx
 %block:services%
-%set:S=$(this#path)%
-%include:runs_here%
-%ifdef:$(S).domain#value%
-%ifeq:RUNS=yes%
-%ifdef:$(S).root#value%
+%ifdef:this.domain#value%
+%ifisa:$(HOST)=this.on%
+%ifdef:this.root#value%
 install -d $(this.root)
 %endif%
 install -m 644 nginx/$(this#name).conf /etc/nginx/conf.d/$(this#name).conf

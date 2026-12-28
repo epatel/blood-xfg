@@ -1,0 +1,12 @@
+%note% Makes the sound file with both programs. Everything is done from the folder of the script, wherever it is run from.
+%include:listed|FILE=build.sh|WHAT=compiles the C program and makes beat.wav%
+%file:build.sh%
+#!/bin/sh
+# Makes beat.wav of $(machine.tempo) beats a minute.
+set -e
+cd "\$(dirname "$0")"
+name=$(sh:machine.name)
+${CC:-cc} -O2 -Wall -Werror -o render c/render.c -lm
+./render beat.wav
+echo "made beat.wav: $name"
+%endfile%

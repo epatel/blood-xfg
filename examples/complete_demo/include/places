@@ -1,0 +1,7 @@
+%note% Numbers the nodes in LIST from 0, as `#place`, since programs find things in a table by number.
+%note% That attribute is only there for the template that asks for it, and is not saved in the model.
+%set:PLACE=0%
+%block:$(LIST)%
+%set:$(this#path)#place=$(PLACE)%
+%set:PLACE=$(calc:$(PLACE)+1)%
+%endblock%

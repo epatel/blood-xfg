@@ -1,0 +1,53 @@
+%note% The song for other programs to read. Python uses song.json too.
+%include:listed|FILE=data/song.json|WHAT=the song, for other programs%
+%include:listed|FILE=data/song.sql|WHAT=makes a database of it, with a view of how much each sound is used%
+%include:listed|FILE=data/song.xml|WHAT=the parts in order%
+%include:places|LIST=song.parts%
+%file:data/song.json%
+%include:shared/song%
+%endfile%
+%file:data/song.sql%
+-- $(machine.name)
+BEGIN;
+CREATE TABLE sound (name TEXT PRIMARY KEY, label TEXT NOT NULL, gain REAL NOT NULL, muted INTEGER NOT NULL);
+CREATE TABLE tag (sound TEXT NOT NULL REFERENCES sound, tag TEXT NOT NULL);
+CREATE TABLE hit (pattern TEXT NOT NULL, sound TEXT NOT NULL REFERENCES sound, step INTEGER NOT NULL);
+CREATE TABLE part (place INTEGER PRIMARY KEY, pattern TEXT NOT NULL, times INTEGER NOT NULL);
+CREATE TABLE about (name TEXT NOT NULL);
+INSERT INTO about VALUES ($(sql:machine.name));
+%block:$(machine.kit).sounds%
+%set:SOUND=$(this#path)%
+INSERT INTO sound VALUES ($(sql:this#name), $(sql:this.label), $(this.gain), $(this.mute));
+%block:tags%
+%ifdef:$(SOUND).tags.$(this#name)%
+INSERT INTO tag VALUES ($(sql:$(SOUND)#name), $(sql:this#name));
+%endif%
+%endblock%
+%endblock%
+%block:patterns%
+%set:PATTERN=$(this#name)%
+%block:this.tracks%
+%set:NAME=$(this#name)%
+%block:this.steps%
+INSERT INTO hit VALUES ($(sql:PATTERN), $(sql:NAME), $(this));
+%endblock%
+%endblock%
+%endblock%
+%block:song.parts%
+INSERT INTO part VALUES ($(this#place), $(sql:this.pattern), $(this.times));
+%endblock%
+CREATE VIEW used AS SELECT sound, sum(times) AS hits FROM part JOIN hit USING (pattern) GROUP BY sound ORDER BY hits DESC, sound;
+COMMIT;
+%endfile%
+%file:data/song.xml%
+<?xml version="1.0" encoding="UTF-8"?>
+<song name="$(xml:machine.name)" tempo="$(machine.tempo)">
+%block:song.parts%
+%local:patterns.$(this.pattern)%
+  <part pattern="$(this#name)" title="$(xml:this.title)" \
+%endlocal%
+bars="$(this.times)"/>
+%endblock%
+  <motto>$(xml:machine.motto)</motto>
+</song>
+%endfile%

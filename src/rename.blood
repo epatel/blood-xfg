@@ -268,6 +268,16 @@ fn watch_line(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, line: 
     let left = x.arg[0..eq].clone()
     if x.word == "block" || x.word == "local" || x.word == "ifdef" || x.word == "ifndef" || x.word == "ifreal" || x.word == "ifnreal" {
         watch_ref(t, vars, scope, x.arg, base, key, .Place, 0, mut w)
+    } else if x.word == "include" {
+        let at: u64 = 0
+        for part in x.arg.split("|") {
+            let from = if at == 0 { 0 } else { (part.find("=") ?? 0) + 1 }
+            watch_text(t, vars, scope, part[from..part.len()].clone(), base + at + from, key, 0, mut w)
+            at += part.len() + 1
+        }
+    } else if (x.word == "ifin" || x.word == "ifnin" || x.word == "ifisa" || x.word == "ifnisa") && eq < x.arg.len() {
+        watch_ref(t, vars, scope, left, base, key, if x.word.ends_with("in") { .Value } else { .Place }, 0, mut w)
+        watch_ref(t, vars, scope, x.arg[eq + 1..x.arg.len()].clone(), base + eq + 1, key, .Place, 0, mut w)
     } else if x.word == "ifeq" || x.word == "ifneq" {
         watch_ref(t, vars, scope, left, base, key, .Value, 0, mut w)
         if eq < x.arg.len() {
@@ -598,10 +608,11 @@ fn with_lines(x: Template, edits: Vec<LineEdit>) -> Template {
     Template { name: x.name.clone(), body: std.text.join(lines, "\n"), entry: x.entry }
 }
 
-/// Gives a node another name, and changes what refers to it. Run it in a transaction.
-pub fn rename(path: str, new: str) -> Renaming needs { sql.Db } fails { sql.Error, Error } {
+/// Gives a node another name, and changes what refers to it. Run it in a transaction. `t` is what is stored, with the
+/// files that it points at, or templates that use those can't be followed.
+pub fn rename(t: Tree, path: str, new: str) -> Renaming needs { sql.Db } fails { sql.Error, Error } {
     let lib = templates()?
-    let plan = plan_rename(load()?, lib, path, new)?
+    let plan = plan_rename(t, lib, path, new)?
     let ids: Vec<i64> = []
     for p in plan.nodes {
         ids.push(stored_id(p)?)

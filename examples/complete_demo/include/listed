@@ -1,0 +1,4 @@
+%note% Adds a line about the file FILE to the list of files, which all templates write together.
+%file+:FILES.md%
+- `$(FILE)`: $(WHAT)
+%endfile%

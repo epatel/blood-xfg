@@ -1,0 +1,76 @@
+%note% Makes the same sound as the C program, from data/song.json, to compare them. It is slower, and needs nothing but Python.
+%include:listed|FILE=python/render.py|WHAT=makes the same sound in Python%
+%file:python/render.py%
+"""Writes the song to a sound file: python3 render.py FILE.wav"""
+import array
+import json
+import math
+import os
+import sys
+import wave
+
+NAME = $(json:machine.name)
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "song.json"), encoding="utf-8") as f:
+    SONG = json.load(f)
+RATE = SONG["rate"]
+
+
+def at(step):
+    return math.floor((step + (step % 2) * SONG["swing"]) * 15.0 / SONG["tempo"] * RATE)
+
+
+def play(sound, left, right, start, end):
+    seed, low = 1, 0.0
+    to_left, to_right = 1 - max(sound["pan"], 0), 1 + min(sound["pan"], 0)
+    for i in range(start, end):
+        x = (i - start) / RATE
+        if "pitch" in sound:
+            turn = 2 * math.pi * sound["pitch"] * (x + sound["drop"] * (1 - math.exp(-30 * x)) / 30)
+            v = math.sin(turn) + sum(level * math.sin(turn * ratio) for ratio, level in sound["partials"])
+        else:
+            seed = (seed * 1664525 + 1013904223) & 0xFFFFFFFF
+            noise, dark = seed / 2147483648.0 - 1, 1 - sound["bright"]
+            low += dark * (noise - low)
+            v = noise - dark * 0.5 * noise + low * 0.5
+        v *= sound["gain"] * math.exp(-5 * x / sound["decay"])
+        left[i] += v * to_left
+        right[i] += v * to_right
+
+
+def render():
+    sounds = SONG["sounds"]
+    bars = [SONG["patterns"][name]["rows"] for name, times in SONG["parts"] for _ in range(times)]
+    rows = ["".join(bar[s] for bar in bars) for s in range(len(sounds))]
+    steps = len(bars) * 16
+    length = at(steps) + RATE
+    tracks = [([0.0] * length, [0.0] * length) for _ in SONG["buses"]]
+    for s, sound in enumerate(sounds):
+        enders = [rows[o] for o, other in enumerate(sounds) if o == s or s in other["stops"]]
+        for step in range(steps):
+            if rows[s][step] == "x":
+                later = [at(n) for n in range(step + 1, steps) if any(row[n] == "x" for row in enders)]
+                end = min([at(step) + math.floor(sound["decay"] * 2 * RATE), length] + later)
+                play(sound, *tracks[sound["bus"]], at(step), end)
+    out = array.array("h")
+    for n in SONG["order"]:
+        bus = SONG["buses"][n]
+        done = [[math.tanh(v * bus["drive"]) * bus["gain"] for v in side] for side in tracks[n]]
+        if bus["into"] < 0:
+            for pair in zip(*done):
+                out.extend(math.floor(v * SONG["volume"] * 32767 + 0.5) for v in pair)
+        else:
+            for side, into in zip(done, tracks[bus["into"]]):
+                for i, v in enumerate(side):
+                    into[i] += v
+    return out, len(bars)
+
+
+if __name__ == "__main__":
+    samples, count = render()
+    if sys.byteorder == "big":
+        samples.byteswap()
+    with wave.open(sys.argv[1], "wb") as f:
+        f.setparams((2, 2, RATE, 0, "NONE", "not compressed"))
+        f.writeframes(samples.tobytes())
+    print(f"{NAME}: {count} bars")
+%endfile%

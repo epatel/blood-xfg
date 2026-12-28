@@ -1,0 +1,60 @@
+%note% What people read first. It is called so that it runs before the others, which add their files to FILES.md.
+%file:FILES.md%
+# What is made of the model
+%endfile%
+%include:listed|FILE=README.md|WHAT=about the machine%
+%file:README.md%
+# $(machine.name)
+
+> $(machine.motto)
+
+$(machine.about#content)
+
+It plays at $(machine.tempo) beats a minute with the kit $($(machine.kit).title), which has $($(machine.kit).sounds#num) sounds.
+
+%ifnin:machine.rate=machine.usual_rates%
+Its sample rate is $(machine.rate), which some players don't take.
+
+%endif%
+## The song
+
+%block:song.parts%
+- $($(patterns.$(this.pattern)#path).title), bars: $(this.times)\
+%iflast%
+, and that is the end\
+%endif%
+.
+%endblock%
+
+%block:kits%
+## The kit $(this.title)
+%ifneq:this#isa=kinds.kit%
+
+It is a kind of `$(this#isa)`, and what isn't said here is as it is there.
+%endif%
+
+%block:this.sounds%
+%ifreal:this%
+- **$(this.label)**: \
+%ifisa:this=kinds.tone%
+a tone of $(this.pitch) Hz\
+%else%
+noise\
+%endif%
+%ifneq:this.chokes#num=0%
+, and it stops $(this.chokes#num) other\
+%endif%
+.
+%endif%
+%ifnreal:this%
+- $(this.label), as it is there.
+%endif%
+%endblock%
+
+%endblock%
+## Credits
+
+%block:song.credits%
+- $(this)
+%endblock%
+%endfile%

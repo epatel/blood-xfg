@@ -1,0 +1,2 @@
+Every sound here is worked out from a few numbers: there are no recordings.
+The page, the C program & the Python program are <made> from one model, and play the same beat.

@@ -1,0 +1,102 @@
+%note% The whole song as JSON, for the data file and inside the script of the page.
+%include:places|LIST=$(machine.kit).sounds%
+%include:places|LIST=buses%
+%include:places|LIST=patterns%
+{
+  "name": $(json:machine.name),
+  "motto": $(json:machine.motto),
+  "tempo": $(json:machine.tempo),
+  "swing": $(machine.swing),
+  "volume": $(machine.volume),
+  "rate": $(machine.rate),
+  "loop": $(json:machine.loop),
+  "kit": $(json:$(machine.kit).title),
+  "sounds": [
+%block:$(machine.kit).sounds%
+%include:stops|SOUND=$(this#path)%
+    {"name": $(json:this#name), "label": $(json:this.label), "color": $(json:this.color), "pan": $(this.pan), "decay": $(this.decay), \
+%ifeq:this.mute=true%
+"gain": 0, \
+%else%
+"gain": $(this.gain), \
+%endif%
+"bus": $($(this.bus)#place), "stops": [$(STOPS)], \
+%ifisa:this=kinds.tone%
+"pitch": $(this.pitch), "drop": $(this.drop), "partials": [\
+%block:this.partials%
+[$(this.ratio), $(this.level)]\
+%ifnlast%
+, \
+%endif%
+%endblock%
+], \
+%endif%
+%ifnisa:this=kinds.tone%
+"bright": $(this.bright), \
+%endif%
+"tags": [\
+%block:this.tags%
+$(json:this#name)\
+%ifnlast%
+, \
+%endif%
+%endblock%
+]}\
+%ifnlast%
+,
+%else%
+
+%endif%
+%endblock%
+  ],
+%set:ORDER=%
+%set:SEP=%
+%block:buses%
+%ifeq:this.into=%
+%include:buses|BUS=$(this#path)%
+%endif%
+%endblock%
+  "order": [$(ORDER)],
+  "buses": [
+%block:buses%
+    {"name": $(json:this#name), "drive": $(this.drive), "gain": $(this.gain), "into": \
+%ifeq:this.into=%
+-1}\
+%else%
+$($(this.into)#place)}\
+%endif%
+%ifnlast%
+,
+%else%
+
+%endif%
+%endblock%
+  ],
+  "patterns": {
+%block:patterns%
+%set:PATTERN=$(this#path)%
+    $(json:this#name): {"title": $(json:this.title), "rows": [\
+%block:$(machine.kit).sounds%
+%include:row|NAME=$(this#name)%
+"$(ROW)"\
+%ifnlast%
+, \
+%endif%
+%endblock%
+]}\
+%ifnlast%
+,
+%else%
+
+%endif%
+%endblock%
+  },
+  "parts": [\
+%block:song.parts%
+[$(json:this.pattern), $(this.times)]\
+%ifnlast%
+, \
+%endif%
+%endblock%
+]
+}

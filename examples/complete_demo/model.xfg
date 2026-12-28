@@ -1,0 +1,295 @@
+# A drum machine that shows everything xfg can do. One model becomes a page that plays, a C program and a Python program that
+# write the same beat to a sound file, a database, a cover and more. Start with `machine`, then `song`, `patterns` and `kits`.
+
+# What the whole machine is set to. These are what most people want to change.
+machine {
+  # The quotes, the & and the $ are here on purpose: each language has its own way to write them.
+  name { value = "The \"Kvarn\" 16 & Grandma's $9 beats" form-required = "yes" form-help = "On the page, the cover and in every program." }
+  tempo { value = 112 form-type = "int" form-min = 60 form-max = 200 form-look = "slider" form-help = "Beats each minute." }
+  swing { value = 0.16 form-type = "number" form-min = 0 form-max = 0.6 form-step = 0.02 form-look = "knob" form-help = "How late every second step is, as a part of a step." }
+  volume { value = 0.8 form-type = "number" form-min = 0 form-max = 1 form-step = 0.05 form-look = "knob" }
+  kit { value = "kits.studio" form-type = "node" form-kind = "kinds.kit" form-help = "Which sounds are used, everywhere." }
+  rate { value = 22050 form-type = "int" form-choices = "11025, 22050, 44100" form-label = "Sample rate" }
+  # Those that every player takes. Another one works too, and the README then says so.
+  usual_rates { value = [44100, 48000] form-type = "int" }
+  loop { value = true form-label = "Start again at the end" }
+  paper { value = "#f4efe6" form-type = "color" form-label = "Background" }
+  ink { value = "#2b2622" form-type = "color" form-label = "Text" }
+  badge { value = "files/badge.svg" form-type = "file" form-help = "An SVG picture, put into the page." }
+  about { value = "files/about.txt" form-type = "file" form-label = "Text about it" }
+  motto {
+    value = "Sixteen steps.
+No waiting."
+    form-type = "lines"
+  }
+  # Sixteen steps are a bar, and the programs count on that.
+  grid { value = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] form-type = "int" form-readonly = "yes" form-label = "Steps of a bar" }
+  # In whole milliseconds, worked out from the tempo. Nothing else says how long a step is.
+  step { value = "$(calc:15000/$(machine.tempo))" form-readonly = "yes" }
+}
+
+# Words to tick for a sound.
+tags {
+  deep { }
+  bright { }
+  short { }
+}
+
+# What there can be several of. A new one is a kind of one of these.
+kinds {
+  # A set of sounds. A kit can be a kind of another kit, and then only says what differs.
+  kit {
+    title { form-required = "yes" }
+    sounds { }
+  }
+  # Use kinds.tone or kinds.noise. In `track` a sound can say what a pattern gets when it is added there.
+  sound {
+    label { form-required = "yes" }
+    color { value = "#c8553d" form-type = "color" }
+    gain { value = 0.8 form-type = "number" form-min = 0 form-max = 1 form-step = 0.05 form-look = "knob" }
+    pan { value = 0 form-type = "number" form-min = -1 form-max = 1 form-step = 0.1 form-look = "knob" form-help = "-1 is left and 1 is right." }
+    decay { value = 0.3 form-type = "number" form-min = 0.02 form-max = 1.5 form-step = 0.02 form-look = "slider" form-help = "In seconds." }
+    bus { value = "buses.drums" form-kind = "kinds.bus" form-help = "Where it goes in the mixer." }
+    mute { value = false }
+    tags { }
+    chokes { }
+  }
+  # A falling sine wave, with other waves on top.
+  tone {
+    isa = "kinds.sound"
+    pitch { value = 60 form-type = "number" form-min = 20 form-max = 2000 form-help = "In Hz, where it ends." }
+    drop { value = 2 form-type = "number" form-min = 0 form-max = 8 form-step = 0.5 form-look = "knob" form-help = "How much higher it starts." }
+    partials { }
+  }
+  noise {
+    isa = "kinds.sound"
+    bright { value = 0.5 form-type = "number" form-min = 0.05 form-max = 1 form-step = 0.05 form-look = "knob" }
+  }
+  partial {
+    ratio { value = 2 form-type = "number" form-min = 0.5 form-max = 12 form-step = 0.5 form-look = "knob" }
+    level { value = 0.3 form-type = "number" form-min = 0 form-max = 1 form-step = 0.05 form-look = "knob" }
+  }
+  track {
+    steps { value = [] form-type = "int" form-choices = "$(machine.grid)" form-help = "1, 5, 9 and 13 are the beats." }
+  }
+  pattern {
+    title { form-required = "yes" }
+    tracks { }
+  }
+  # A bus is mixed when all that goes into it is ready, so the programs need them in that order: include/buses.
+  bus {
+    into { value = "" form-kind = "kinds.bus" form-help = "Empty for the last one." }
+    drive { value = 1 form-type = "number" form-min = 0.5 form-max = 8 form-step = 0.5 form-look = "knob" }
+    gain { value = 1 form-type = "number" form-min = 0 form-max = 1 form-step = 0.05 form-look = "slider" }
+  }
+  part {
+    pattern { form-required = "yes" form-choices = "$(patterns#subitems)" }
+    times { value = 1 form-type = "int" form-min = 1 form-max = 8 form-help = "How many bars." }
+  }
+  # Two bars, unless it says something else.
+  long { isa = "kinds.part" times { value = 2 } }
+}
+
+kits {
+  studio {
+    isa = "kinds.kit"
+    title { value = "Studio" }
+    sounds {
+      kick {
+        isa = "kinds.tone"
+        label { value = "Kick" }
+        track { isa = "kinds.track" steps { value = [1, 5, 9, 13] } }
+        pitch { value = 48 }
+        drop { value = 3.5 }
+        tags { deep { } }
+        partials { a { isa = "kinds.partial" level { value = 0.15 } } }
+      }
+      snare {
+        isa = "kinds.noise"
+        label { value = "Snare" }
+        track { isa = "kinds.track" steps { value = [5, 13] } }
+        color { value = "#e0a030" }
+        decay { value = 0.22 }
+        pan { value = -0.1 }
+        tags { bright { } short { } }
+      }
+      closed {
+        isa = "kinds.noise"
+        label { value = "Closed hat" }
+        track { isa = "kinds.track" steps { value = [1, 3, 5, 7, 9, 11, 13, 15] } }
+        color { value = "#4f7f8c" }
+        gain { value = 0.35 }
+        pan { value = 0.4 }
+        decay { value = 0.06 }
+        bright { value = 1 }
+        bus { value = "buses.metal" }
+        tags { bright { } short { } }
+        # A closed hat stops the open one, as the real ones do. This is written so that it stays within each kit.
+        chokes { a { value = "$(^.^#path).open" } }
+      }
+      open {
+        isa = "kinds.noise"
+        label { value = "Open hat" }
+        track { isa = "kinds.track" steps { value = [15] } }
+        color { value = "#7fb2bd" }
+        gain { value = 0.3 }
+        pan { value = 0.4 }
+        decay { value = 0.6 }
+        bright { value = 1 }
+        bus { value = "buses.metal" }
+        tags { bright { } }
+      }
+      tom {
+        isa = "kinds.tone"
+        label { value = "Tom" }
+        track { isa = "kinds.track" steps { value = [12, 15] } }
+        color { value = "#8a5a83" }
+        pitch { value = 110 }
+        drop { value = 1 }
+        pan { value = -0.5 }
+        gain { value = 0.6 }
+      }
+    }
+  }
+  # All of the studio, with a smaller kick and a dry snare.
+  pocket {
+    isa = "kits.studio"
+    title { value = "Pocket" }
+    sounds {
+      kick { pitch { value = 82 } decay { value = 0.12 } }
+      snare { decay { value = 0.09 } }
+    }
+  }
+}
+
+buses {
+  # It stands first here, and still has to be mixed last.
+  master { isa = "kinds.bus" gain { value = 0.9 } }
+  drums { isa = "kinds.bus" into { value = "buses.master" } drive { value = 1.5 } }
+  metal { isa = "kinds.bus" into { value = "buses.drums" } gain { value = 0.8 } }
+}
+
+patterns {
+  beat {
+    isa = "kinds.pattern"
+    title { value = "The beat" }
+    tracks {
+      kick { isa = "kits.studio.sounds.kick.track" steps { value = [1, 7, 9] } }
+      snare { isa = "kits.studio.sounds.snare.track" steps { value = [5, 13] } }
+      closed { isa = "kits.studio.sounds.closed.track" steps { value = [1, 3, 5, 7, 9, 11, 13] } }
+      open { isa = "kits.studio.sounds.open.track" steps { value = [15] } }
+    }
+  }
+  # The beat, with another snare and toms at the end.
+  fill {
+    isa = "patterns.beat"
+    title { value = "The fill" }
+    tracks {
+      snare { steps { value = [5, 10, 13, 14, 16] } }
+      tom { isa = "kits.studio.sounds.tom.track" steps { value = [11, 12, 15] } }
+    }
+  }
+}
+
+# The parts are played in this order.
+song {
+  parts {
+    longA { isa = "kinds.long" pattern { value = "beat" } }
+    partA { isa = "kinds.part" pattern { value = "fill" } }
+    partB { isa = "kinds.part" pattern { value = "beat" } }
+  }
+  credits {
+    a { value = "Beats: Alva Example" }
+    b { value = "Badge: Noor Example" }
+  }
+}
+
+ui {
+  title { value = "Drum machine" }
+  intro { value = "Turn a knob or tick a step, and look at Preview: the page, the programs and the cover all follow." }
+  columns { value = "yes" }
+  machine {
+    title { value = "Machine" }
+    help { value = "What the whole machine is set to." }
+    at { value = "machine" }
+    fields { value = "name, tempo, swing, volume, kit, rate, loop, motto" }
+  }
+  looks {
+    title { value = "Looks" }
+    at { value = "machine" }
+    fields { value = "paper, ink, badge, about" }
+  }
+  song {
+    title { value = "Song" }
+    help { value = "The parts, in the order they are played." }
+    of { value = "song.parts" }
+    new { value = "kinds.part" }
+    naming { value = "letters" }
+    show { value = "pattern, times" }
+    order { value = "yes" }
+  }
+  patterns {
+    title { value = "Patterns" }
+    of { value = "patterns" }
+    new { value = "kinds.pattern" }
+    name_help { value = "one word" }
+    heading { value = "title" }
+    inside {
+      tracks {
+        title { value = "Tracks" }
+        help { value = "One for each sound that is heard in it." }
+        of { value = "tracks" }
+        new_from { value = "kits.studio.sounds" }
+        new_inside { value = "track" }
+        naming { value = "kind" }
+        show { value = "steps" }
+      }
+    }
+  }
+  kits {
+    title { value = "Kits" }
+    of { value = "kits" }
+    new { value = "kinds.kit" }
+    heading { value = "title" }
+    inside {
+      sounds {
+        title { value = "Sounds" }
+        of { value = "sounds" }
+        new { value = "kinds.sound" }
+        heading { value = "label" }
+        show { value = "color, gain, decay" }
+        skip { value = "track" }
+        inside {
+          tags { title { value = "Tags" } of { value = "tags" } pick { value = "tags" } }
+          chokes {
+            title { value = "Stops" }
+            help { value = "Sounds of the same kit that go quiet when this one is played." }
+            of { value = "chokes" }
+            pick_level { value = "ui.kits.inside.sounds" }
+            pick_within { value = "ui.kits" }
+          }
+          partials {
+            title { value = "Overtones" }
+            for { value = "kinds.tone" }
+            of { value = "partials" }
+            new { value = "kinds.partial" }
+            naming { value = "letter" }
+            show { value = "ratio, level" }
+          }
+        }
+      }
+    }
+  }
+  mixer {
+    title { value = "Mixer" }
+    of { value = "buses" }
+    new { value = "kinds.bus" }
+    show { value = "into, drive, gain" }
+  }
+  credits {
+    title { value = "Credits" }
+    of { value = "song.credits" }
+    new { value = "plain" }
+    naming { value = "letter" }
+  }
+}
