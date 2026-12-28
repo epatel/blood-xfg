@@ -66,6 +66,13 @@ Each command that changes something is one change in the database. `xfg log` lis
 until something else is changed. Undo refuses if the same rows were changed with another SQLite tool since.
 An export has no history.
 
+## Upgrades
+
+A database made by any earlier xfg is upgraded when a newer one first opens it: completely, or not at all.
+An older xfg refuses it from then on; to go back, `export` with the new one and `import` with the old. The
+steps are in `src/migrate.blood`, which says how to add one. New databases go through the same steps, and
+the tests start from every version there has been.
+
 ## Text
 
 `export` writes `model.xfg`, `entry/` and `include/` for Git or bulk edits; `import` reads them into an

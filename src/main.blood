@@ -102,7 +102,10 @@ fn run_in(db: str, c: Xfg, what: str) -> () needs { std.sys.Clock, std.sys.Env, 
     }
     provide { sql.sqlite.Open(db, .{}) } {
         if !(c is .Init) {
-            upgrade()?
+            let had = upgrade()?
+            if had != VERSION {
+                std.sys.Stdio.eprintln("xfg: upgraded '$db' from version $had to $VERSION")
+            }
         }
         if c is .Init {
             create()?

@@ -1,0 +1,94 @@
+namespace xfg
+
+/// A database as an earlier xfg made it, with something in it. Written out rather than taken from
+/// the program, so that it stays what it was.
+fn released(v: i64) -> str {
+    let data = "INSERT INTO node(id, parent, name) VALUES(0, NULL, ''), (1, 0, 'site'), (2, 1, 'web'), (3, 1, 'db'), (4, 0, 'kind'), (5, 4, 'port'); UPDATE node SET isa = 4 WHERE id = 2; INSERT INTO attr(node, name, value) VALUES(5, 'value', '80'), (3, 'note', 'åäö'); INSERT INTO template(name, body, entry) VALUES('t', 'x', 1)"
+    let others = "CREATE TABLE attr(node INTEGER NOT NULL REFERENCES node(id) ON DELETE CASCADE, name TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(node, name)); CREATE TABLE template(name TEXT PRIMARY KEY, body TEXT NOT NULL, entry INTEGER NOT NULL)"
+    match v {
+        0 => "CREATE TABLE node(id INTEGER PRIMARY KEY, parent INTEGER REFERENCES node(id) ON DELETE CASCADE, name TEXT NOT NULL, isa INTEGER REFERENCES node(id), UNIQUE(parent, name)); $others; $data"
+        1 => "CREATE TABLE node(id INTEGER PRIMARY KEY, parent INTEGER REFERENCES node(id) ON DELETE CASCADE, name TEXT NOT NULL, isa INTEGER REFERENCES node(id), pos INTEGER NOT NULL DEFAULT 0, UNIQUE(parent, name)); $others; $data; UPDATE node SET pos = id; PRAGMA user_version = 1"
+        _ => ""
+    }
+}
+
+@derive(sql.Row)
+struct Column { name: str, type: str, notnull: i64, pk: i64 }
+
+fn columns(table: str) -> Vec<str> needs { sql.Db } fails { sql.Error } {
+    let out = ["${c.name} ${c.type} ${c.notnull} ${c.pk}" for c in sql.unsafe_raw("PRAGMA table_info($table)").query_as<Column>()?]
+    out.sort()
+    out
+}
+
+/// Everything in the schema: names of all, and the text of all but tables, whose columns may have
+/// been added in another order.
+fn shape() -> str needs { sql.Db } fails { sql.Error } {
+    let out = ""
+    for d in sql"SELECT type || ' ' || name || ' ' || CASE type WHEN 'table' THEN '' ELSE coalesce(sql, '') END AS line FROM sqlite_schema ORDER BY type, name".query_as<Dump>()? {
+        out.push("${d.line}\n")
+    }
+    for table in ["node", "attr", "template", "change", "edit"] {
+        for c in columns(table)? {
+            out.push("$table $c\n")
+        }
+    }
+    out
+}
+
+test "a database of every earlier version can be upgraded and used" {
+    let fresh = ""
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        assert version()? == VERSION
+        fresh = shape()?
+    }
+    for v in 0..VERSION {
+        let old = released(v)
+        assert !old.is_empty()
+        provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+            sql.exec_script(old)?
+            assert upgrade()? == v
+            assert version()? == VERSION
+            assert upgrade()? == VERSION
+            assert shape()? == fresh
+            let t = load()?
+            assert value_of(t, parse_ref("site.web.port"))? == "80"
+            assert value_of(t, parse_ref("site.db#note"))? == "åäö"
+            // Sorted by name until there was an order.
+            assert show_tree(t, "site")?.find("db")? < show_tree(t, "site")?.find("web")? == (v == 0)
+            assert template("t")?.entry
+            let before = dump()?
+            assert changed("a change", 0)?
+            let _ = undo()?
+            assert dump()? == before
+        }
+    }
+}
+
+fn upgrade_error() -> str needs { sql.Db } {
+    try {
+        "upgraded from ${upgrade()?}"
+    } catch {
+        Error { kind, what, at } => describe(Error { kind, what: what.clone(), at: at.clone() })
+        e => "database: $e"
+    }
+}
+
+test "a failed upgrade changes nothing, and strange files are refused" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        sql.exec_script("${released(0)}; CREATE TABLE edit(id INTEGER)")?
+        assert upgrade_error().starts_with("database: ")
+        assert version()? == 0
+        assert columns("node")?.len() == 4
+    }
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        sql.exec_script("CREATE TABLE song(id INTEGER)")?
+        assert upgrade_error() == "refused: this is not an xfg database"
+    }
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        sql.exec_script("PRAGMA user_version = 99")?
+        assert upgrade_error().starts_with("refused: the database has version 99")
+    }
+}
