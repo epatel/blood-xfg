@@ -30,6 +30,7 @@ check: test
 	pids=; for t in self examples/codegen examples/depends examples/astros examples/servers examples/complete_demo; do \
 		XFG="$$work/xfg" sh $$t/test.sh > "$$work/$${t##*/}.txt" 2>&1 & pids="$$pids $$!"; \
 	done; \
+	XFG="$$work/xfg" python3 docs/check.py > "$$work/docs.txt" 2>&1 & pids="$$pids $$!"; \
 	failed=0; for p in $$pids; do wait $$p || failed=1; done; \
 	cat "$$work"/*.txt; \
 	if [ $$failed = 0 ]; then echo "ok: all checks"; else echo "FAILED"; exit 1; fi
