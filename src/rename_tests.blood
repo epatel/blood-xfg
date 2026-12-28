@@ -86,7 +86,7 @@ test "what can't be decided is left and listed" {
         put_template(Template { name: "d", entry: true, body: "%file:d%\n%block:site%\n%ifdef:port%\n$$(port)\n%endif%\n%endblock%\n%endfile%\n" })?
         let r = rename(load()?, "kinds.web.port", "listen")?
         // Among the sites is one whose port is its own.
-        assert std.text.join(r.look, "|") == "template a:3: %ifdef:port%|template a:4: $$(this#name) port $$(port) $$(url) $$(calc:$$(port)+1) $$(dbs.$$(db).port)|template c:1: $$(port)|template c:2: %ifeq:this#name=port%|template d:3: %ifdef:port%|template d:4: $$(port)"
+        assert std.text.join(r.look, "|") == "template a:3: %ifdef:port%|template a:4: $$(this#name) port $$(port) $$(url) $$(calc:$$(port)+1) $$(dbs.$$(db).port)|template c:1: $$(port)|template c:2: %ifeq:this#name=port%|template d:3: %ifdef:port%|template d:4: $$(port)|more than the name changes in the files, first at out:1. Not renamed, but also called port: dbs.main.port, dbs.spare.port, site.other.port"
         assert template("d")?.body.contains("$$(port)")
     }
 }
@@ -142,5 +142,29 @@ test "a rename is one change" {
         assert std.text.join(back, "; ") == "site.shop.db is \"main\" again; dbs.primary is called main again"
         assert std.text.join(outcome(redo()?)?, "; ") == "site.shop.db: \"main\" -> \"primary\"; dbs.main is now called primary"
         assert to_text(load()?) == now
+    }
+}
+
+test "renaming says when more than the name changes in the files" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["drums { kick { label { value = \"Kick\" } } }\ntracks { kick { steps { value = 4 } } }"])?
+        put_template(Template { name: "t", body: "%file:f%\n%block:drums%\n$$(this#name)\n%ifdef:tracks.$$(this#name)%\n$$(tracks.$$(this#name).steps)\n%endif%\n%endblock%\n%endfile%\n", entry: true })?
+        assert std.text.join(rename(load()?, "drums.kick", "kick2")?.look, "; ").ends_with("more than the name changes in the files, first at f:2. Not renamed, but also called kick: tracks.kick")
+        assert !std.text.join(rename(load()?, "tracks.kick", "kick2")?.look, "; ").contains("Not renamed")
+    }
+}
+
+test "a node can be moved before a path beside it, and be made empty" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        for p in ["a.x", "a.y", "a.z"] {
+            clear_isa(p)?
+        }
+        move_node("a.z", .Some("a.x"))?
+        move_node("a.y", .Some("x"))?
+        assert child_names(load()?, ["a"]) == ["z", "y", "x"]
+        let moved: Option<()> = try move_node("a.z", .Some("b.x"))
+        assert moved.is_none()
     }
 }

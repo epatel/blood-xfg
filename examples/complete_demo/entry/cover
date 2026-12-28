@@ -1,9 +1,10 @@
 %note% The cover is the song itself: a row for each sound, a column for each step, and a sheet for each part.
-%note% Its height follows from how many parts there are.
+%note% Its height follows from how many parts there are, and that of a sheet from how many sounds. A bass has its notes written in.
 %include:listed|FILE=art/cover.svg|WHAT=the cover, drawn from the beat%
 %set:HEIGHT=90%
+%set:SHEET=$(calc:$($(machine.kit).sounds#num)*16+40)%
 %block:song.parts%
-%set:HEIGHT=$(calc:$(HEIGHT)+120)%
+%set:HEIGHT=$(calc:$(HEIGHT)+$(SHEET))%
 %endblock%
 %include:places|LIST=song.parts%
 %file:art/cover.svg%
@@ -27,17 +28,19 @@ bar\
 %block:machine.grid%
 <rect x="$(X)" y="$(Y)" width="18" height="12" fill="\
 %set:FILL=none%
-%ifdef:$(PATTERN).tracks.$($(SOUND)#name).steps#value%
-%ifin:this=$(PATTERN).tracks.$($(SOUND)#name).steps%
+%include:cell|STEP=$(this)%
+%ifeq:CELL=x%
 %set:FILL=$($(SOUND).color)%
 %endif%
-%endif%
 $(FILL)" stroke="$(machine.ink)" stroke-opacity="0.2"/>
+%ifneq:NOTE=%
+<text x="$(calc:$(X)+9)" y="$(calc:$(Y)+9)" font-size="8" text-anchor="middle" fill="$(machine.paper)">$(xml:NOTE)</text>
+%endif%
 %set:X=$(calc:$(X)+22)%
 %endblock%
 %set:Y=$(calc:$(Y)+16)%
 %endblock%
-%set:TOP=$(calc:$(TOP)+120)%
+%set:TOP=$(calc:$(TOP)+$(SHEET))%
 %endblock%
 </svg>
 %endfile%

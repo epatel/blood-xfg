@@ -50,7 +50,7 @@ enums {
       }
       Unset { help = "Remove a stored value, so the inherited one shows" args { path { isa = "kinds.arg" } } }
       Isa {
-        help = "Make PATH a kind of BASE; without BASE, of nothing"
+        help = "Make PATH a kind of BASE; without BASE, of nothing, and a new PATH is then an empty node"
         args { path { isa = "kinds.arg" } base { isa = "kinds.optional" } }
       }
       Card { help = "Print what an agent, or anyone new, needs to know of xfg; it needs no database" }

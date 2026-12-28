@@ -42,7 +42,7 @@ kinds {
     title { form-required = "yes" }
     sounds { }
   }
-  # Use kinds.tone or kinds.noise. In `track` a sound can say what a pattern gets when it is added there.
+  # Use kinds.tone, kinds.noise or kinds.bass. In `track` a sound says what a pattern gets when it is added there.
   sound {
     label { form-required = "yes" }
     color { value = "#c8553d" form-type = "color" }
@@ -54,12 +54,22 @@ kinds {
     tags { }
     chokes { }
   }
-  # A falling sine wave, with other waves on top.
-  tone {
+  # A sine wave with others on top. Use kinds.tone or kinds.bass.
+  wave {
     isa = "kinds.sound"
-    pitch { value = 60 form-type = "number" form-min = 20 form-max = 2000 form-help = "In Hz, where it ends." }
     drop { value = 2 form-type = "number" form-min = 0 form-max = 8 form-step = 0.5 form-look = "knob" form-help = "How much higher it starts." }
     partials { }
+  }
+  # It has the same pitch each time.
+  tone {
+    isa = "kinds.wave"
+    pitch { value = 60 form-type = "number" form-min = 20 form-max = 2000 form-help = "In Hz, where it ends." }
+  }
+  # It plays notes, which are in the patterns: give it a track of kinds.line.
+  bass {
+    isa = "kinds.wave"
+    drop { value = 0 }
+    transpose { value = 0 form-type = "int" form-min = -12 form-max = 12 form-look = "knob" form-help = "Semitones that all its notes are moved up, or down. The files show the notes that are heard." }
   }
   noise {
     isa = "kinds.sound"
@@ -69,9 +79,37 @@ kinds {
     ratio { value = 2 form-type = "number" form-min = 0.5 form-max = 12 form-step = 0.5 form-look = "knob" }
     level { value = 0.3 form-type = "number" form-min = 0 form-max = 1 form-step = 0.05 form-look = "knob" }
   }
+  # What a sound does in a pattern. It says which sound it is of, so either can get another name.
+  part_of { sound { form-kind = "kinds.sound" form-required = "yes" form-readonly = "yes" } }
   track {
+    isa = "kinds.part_of"
     steps { value = [] form-type = "int" form-choices = "$(machine.grid)" form-help = "1, 5, 9 and 13 are the beats." }
   }
+  # A track for what plays notes: one for each step.
+  line {
+    isa = "kinds.part_of"
+    notes {
+      1 { isa = "kinds.note" }
+      2 { isa = "kinds.note" }
+      3 { isa = "kinds.note" }
+      4 { isa = "kinds.note" }
+      5 { isa = "kinds.note" }
+      6 { isa = "kinds.note" }
+      7 { isa = "kinds.note" }
+      8 { isa = "kinds.note" }
+      9 { isa = "kinds.note" }
+      10 { isa = "kinds.note" }
+      11 { isa = "kinds.note" }
+      12 { isa = "kinds.note" }
+      13 { isa = "kinds.note" }
+      14 { isa = "kinds.note" }
+      15 { isa = "kinds.note" }
+      16 { isa = "kinds.note" }
+    }
+    # So that a note at a step that isn't there is found.
+    count { value = "$(this.notes#num)" form-type = "int" form-min = 16 form-max = 16 form-readonly = "yes" form-label = "Steps" }
+  }
+  note { value = "-" form-choices = "$(notes.names)" form-help = "Such as E1 or G#1; - is silence." }
   pattern {
     title { form-required = "yes" }
     tracks { }
@@ -98,7 +136,7 @@ kits {
       kick {
         isa = "kinds.tone"
         label { value = "Kick" }
-        track { isa = "kinds.track" steps { value = [1, 5, 9, 13] } }
+        track { isa = "kinds.track" sound { value = "kits.studio.sounds.kick" } steps { value = [1, 5, 9, 13] } }
         pitch { value = 48 }
         drop { value = 3.5 }
         tags { deep { } }
@@ -107,7 +145,7 @@ kits {
       snare {
         isa = "kinds.noise"
         label { value = "Snare" }
-        track { isa = "kinds.track" steps { value = [5, 13] } }
+        track { isa = "kinds.track" sound { value = "kits.studio.sounds.snare" } steps { value = [5, 13] } }
         color { value = "#e0a030" }
         decay { value = 0.22 }
         pan { value = -0.1 }
@@ -116,7 +154,7 @@ kits {
       closed {
         isa = "kinds.noise"
         label { value = "Closed hat" }
-        track { isa = "kinds.track" steps { value = [1, 3, 5, 7, 9, 11, 13, 15] } }
+        track { isa = "kinds.track" sound { value = "kits.studio.sounds.closed" } steps { value = [1, 3, 5, 7, 9, 11, 13, 15] } }
         color { value = "#4f7f8c" }
         gain { value = 0.35 }
         pan { value = 0.4 }
@@ -130,7 +168,7 @@ kits {
       open {
         isa = "kinds.noise"
         label { value = "Open hat" }
-        track { isa = "kinds.track" steps { value = [15] } }
+        track { isa = "kinds.track" sound { value = "kits.studio.sounds.open" } steps { value = [15] } }
         color { value = "#7fb2bd" }
         gain { value = 0.3 }
         pan { value = 0.4 }
@@ -142,12 +180,23 @@ kits {
       tom {
         isa = "kinds.tone"
         label { value = "Tom" }
-        track { isa = "kinds.track" steps { value = [12, 15] } }
+        track { isa = "kinds.track" sound { value = "kits.studio.sounds.tom" } steps { value = [12, 15] } }
         color { value = "#8a5a83" }
         pitch { value = 110 }
         drop { value = 1 }
         pan { value = -0.5 }
         gain { value = 0.6 }
+      }
+      bass {
+        isa = "kinds.bass"
+        label { value = "Bass" }
+        track { isa = "kinds.line" sound { value = "kits.studio.sounds.bass" } }
+        color { value = "#3f6b4f" }
+        gain { value = 0.7 }
+        decay { value = 0.6 }
+        bus { value = "buses.bass" }
+        tags { deep { } }
+        partials { a { isa = "kinds.partial" level { value = 0.35 } } b { isa = "kinds.partial" ratio { value = 3 } level { value = 0.15 } } }
       }
     }
   }
@@ -167,6 +216,18 @@ buses {
   master { isa = "kinds.bus" gain { value = 0.9 } }
   drums { isa = "kinds.bus" into { value = "buses.master" } drive { value = 1.5 } }
   metal { isa = "kinds.bus" into { value = "buses.drums" } gain { value = 0.8 } }
+  # Beside the drums and not through them, so they sound the same with and without it.
+  bass { isa = "kinds.bus" into { value = "buses.master" } drive { value = 1.5 } gain { value = 0.7 } }
+}
+
+# How notes are written: a letter, # or b, and the octave. E1 is the lowest string of a bass.
+notes {
+  # All that can be written. For a wider range, add names here.
+  names {
+    value = ["-", "B0", "C1", "C#1", "Db1", "D1", "D#1", "Eb1", "E1", "F1", "F#1", "Gb1", "G1", "G#1", "Ab1", "A1", "A#1", "Bb1", "B1", "C2", "C#2", "Db2", "D2", "D#2", "Eb2", "E2", "F2", "F#2", "Gb2", "G2", "G#2", "Ab2", "A2", "A#2", "Bb2", "B2", "C3", "C#3", "Db3", "D3", "D#3", "Eb3", "E3", "F3", "F#3", "Gb3", "G3", "G#3", "Ab3", "A3", "A#3", "Bb3", "B3", "C4"]
+  }
+  # From C, which is how include/note counts.
+  scale { value = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"] form-readonly = "yes" }
 }
 
 patterns {
@@ -178,15 +239,21 @@ patterns {
       snare { isa = "kits.studio.sounds.snare.track" steps { value = [5, 13] } }
       closed { isa = "kits.studio.sounds.closed.track" steps { value = [1, 3, 5, 7, 9, 11, 13] } }
       open { isa = "kits.studio.sounds.open.track" steps { value = [15] } }
+      # In E minor, with the kick on 1, 7 and 9.
+      bass {
+        isa = "kits.studio.sounds.bass.track"
+        notes { 1 { value = "E1" } 4 { value = "E1" } 7 { value = "G1" } 9 { value = "E1" } 11 { value = "D2" } 12 { value = "B1" } 15 { value = "A1" } }
+      }
     }
   }
-  # The beat, with another snare and toms at the end.
+  # The beat, with another snare, toms at the end, and a bass that climbs.
   fill {
     isa = "patterns.beat"
     title { value = "The fill" }
     tracks {
       snare { steps { value = [5, 10, 13, 14, 16] } }
       tom { isa = "kits.studio.sounds.tom.track" steps { value = [11, 12, 15] } }
+      bass { notes { 4 { value = "-" } 9 { value = "A1" } 11 { value = "B1" } 12 { value = "-" } 13 { value = "D2" } 15 { value = "F#1" } } }
     }
   }
 }
@@ -243,6 +310,9 @@ ui {
         new_inside { value = "track" }
         naming { value = "kind" }
         show { value = "steps" }
+        inside {
+          notes { title { value = "Notes" } help { value = "One for each step; - is silence." } for { value = "kinds.line" } at { value = "notes" } }
+        }
       }
     }
   }
@@ -270,7 +340,7 @@ ui {
           }
           partials {
             title { value = "Overtones" }
-            for { value = "kinds.tone" }
+            for { value = "kinds.wave" }
             of { value = "partials" }
             new { value = "kinds.partial" }
             naming { value = "letter" }

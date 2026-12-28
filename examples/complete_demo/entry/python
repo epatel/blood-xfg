@@ -19,13 +19,14 @@ def at(step):
     return math.floor((step + (step % 2) * SONG["swing"]) * 15.0 / SONG["tempo"] * RATE)
 
 
-def play(sound, left, right, start, end):
+def play(sound, note, left, right, start, end):
     seed, low = 1, 0.0
     to_left, to_right = 1 - max(sound["pan"], 0), 1 + min(sound["pan"], 0)
+    pitch = 440 * 2 ** ((note["midi"] - 69) / 12) if note else sound.get("pitch")
     for i in range(start, end):
         x = (i - start) / RATE
-        if "pitch" in sound:
-            turn = 2 * math.pi * sound["pitch"] * (x + sound["drop"] * (1 - math.exp(-30 * x)) / 30)
+        if "partials" in sound:
+            turn = 2 * math.pi * pitch * (x + sound["drop"] * (1 - math.exp(-30 * x)) / 30)
             v = math.sin(turn) + sum(level * math.sin(turn * ratio) for ratio, level in sound["partials"])
         else:
             seed = (seed * 1664525 + 1013904223) & 0xFFFFFFFF
@@ -39,8 +40,8 @@ def play(sound, left, right, start, end):
 
 def render():
     sounds = SONG["sounds"]
-    bars = [SONG["patterns"][name]["rows"] for name, times in SONG["parts"] for _ in range(times)]
-    rows = ["".join(bar[s] for bar in bars) for s in range(len(sounds))]
+    bars = [SONG["patterns"][name] for name, times in SONG["parts"] for _ in range(times)]
+    rows = ["".join(bar["rows"][s] for bar in bars) for s in range(len(sounds))]
     steps = len(bars) * 16
     length = at(steps) + RATE
     tracks = [([0.0] * length, [0.0] * length) for _ in SONG["buses"]]
@@ -50,7 +51,8 @@ def render():
             if rows[s][step] == "x":
                 later = [at(n) for n in range(step + 1, steps) if any(row[n] == "x" for row in enders)]
                 end = min([at(step) + math.floor(sound["decay"] * 2 * RATE), length] + later)
-                play(sound, *tracks[sound["bus"]], at(step), end)
+                notes = bars[step // 16]["notes"].get(sound["name"])
+                play(sound, notes and notes[step % 16], *tracks[sound["bus"]], at(step), end)
     out = array.array("h")
     for n in SONG["order"]:
         bus = SONG["buses"][n]

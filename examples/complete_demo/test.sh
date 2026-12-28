@@ -1,5 +1,5 @@
 #!/bin/sh
-# Makes the files of the demo and two changes of it, and has them checked by what they are for: the programs have to make
+# Makes the files of the demo and three changes of it, and has them checked by what they are for: the programs have to make
 # the same sound, and say the same name. Then the tour, and whether all of xfg is in the demo. What isn't installed of node,
 # xmllint, sqlite3 and dart is skipped, and it says so. Set XFG to an xfg that is already built.
 set -e
@@ -28,11 +28,12 @@ make() { # NAME [CHANGE]
 make start
 make half_time half_time
 make cowbell cowbell
+make higher higher
 if there node; then
-    for v in start half_time cowbell; do node "$here/check_sound.js" $v/web/machine.js $v/beat.wav $v/python.wav | diff - $v.name; done
+    for v in start half_time cowbell higher; do node "$here/check_sound.js" $v/web/machine.js $v/beat.wav $v/python.wav | diff - $v.name; done
     echo "ok: the C program, the Python program and the page make the same sound, before and after changes"
 fi
-if cmp -s start/beat.wav cowbell/beat.wav || cmp -s start/beat.wav half_time/beat.wav; then echo "FAILED: a change isn't heard"; exit 1; fi
+if cmp -s start/beat.wav cowbell/beat.wav || cmp -s start/beat.wav half_time/beat.wav || cmp -s start/beat.wav higher/beat.wav; then echo "FAILED: a change isn't heard"; exit 1; fi
 
 if there dart; then dart run start/dart/song.dart | diff - start.name; fi
 (cd start/blood && blood run song.main) | diff - start.name
@@ -52,9 +53,36 @@ if there sqlite3; then
     echo "ok: the database knows how often each sound is played"
 fi
 # The mixer: what goes into a bus is ready before it is.
-grep -q 'order\[\] = { 2, 1, 0 };' start/c/song.h
+grep -q 'order\[\] = { 2, 1, 3, 0 };' start/c/song.h
+
+# The page, the cover and the data have the notes that are heard: E1 three semitones up, and the B1 that was an A1.
+for f in web/index.html art/cover.svg data/song.json data/song.sql; do
+    grep -q 'E1' start/$f && grep -q 'G1' higher/$f && grep -q 'D2' higher/$f && ! grep -q 'E1' higher/$f || { echo "FAILED: the notes in $f"; exit 1; }
+done
+# Without the bass the drums are as they are when it is only muted, and another name changes nothing that is heard.
+variant() { # NAME: commands on stdin
+    export XFG_DB="$work/$1.db"
+    cp start.db "$1.db"
+    "$XFG" do > "$1.said"
+    sh "$here/generate.sh" "$1" > /dev/null
+    sh "$1/build.sh" > /dev/null
+}
+printf '%s\n' 'set kits.studio.sounds.bass.mute true' | variant muted
+printf '%s\n' 'rm patterns.fill.tracks.bass' 'rm patterns.beat.tracks.bass' 'rm kits.studio.sounds.bass' | variant drums
+printf '%s\n' 'rename kits.studio.sounds.kick boom' 'rename kits.studio.sounds.bass low' | variant renamed
+cmp muted/beat.wav drums/beat.wav
+cmp start/beat.wav renamed/beat.wav
+echo "ok: the bass plays its notes, leaves the drums alone, and sounds can get other names"
 # A closed hat of the small kit stops the open hat of that kit.
 grep -q '"closed", 0, .*, 1, { 3 } },' half_time/c/song.h
+
+# A note that isn't one is found, also where another pattern has its own, and so is one at a step that isn't there.
+for wrong in '1 H1' '4 e1' '17 E1'; do
+    cp start.db wrong.db
+    XFG_DB=wrong.db "$XFG" set patterns.beat.tracks.bass.notes.${wrong% *} ${wrong#* } 2> /dev/null
+    if XFG_DB=wrong.db "$XFG" check > wrong.txt 2>&1 || ! grep -q '^patterns.beat.tracks.bass.' wrong.txt; then echo "FAILED: $wrong"; cat wrong.txt; exit 1; fi
+done
+echo "ok: notes and steps that don't exist are found"
 
 # A model that breaks its rules writes nothing.
 XFG_DB=$work/start.db "$XFG" set machine.tempo 900 2> /dev/null

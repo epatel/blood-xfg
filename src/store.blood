@@ -36,11 +36,12 @@ pub fn move_node(path: str, before: Option<str>) -> () needs { sql.Db } fails { 
     if node == 0 {
         fail error(.Refused, "the root can't be moved")
     }
+    let name = if before is .Some(b) { sibling_name(path, b) } else { "" }
     let rows = sql"SELECT id, parent, name FROM node WHERE parent = (SELECT parent FROM node WHERE id = $node) ORDER BY pos, id".query_as<Sibling>()?
     let order: Vec<i64> = []
     let placed = false
     for row in rows {
-        if before is .Some(name) {
+        if before.is_some() {
             if row.name == name {
                 order.push(node)
                 placed = true
@@ -50,9 +51,9 @@ pub fn move_node(path: str, before: Option<str>) -> () needs { sql.Db } fails { 
             order.push(row.id)
         }
     }
-    if before is .Some(name) {
+    if before.is_some() {
         if !placed {
-            fail error(.NotFound, "'$path' has no stored sibling '$name'")
+            fail error(.NotFound, "there is no '$name' stored beside '$path'")
         }
     } else {
         order.push(node)
@@ -62,6 +63,15 @@ pub fn move_node(path: str, before: Option<str>) -> () needs { sql.Db } fails { 
         let pos = i.to_i64() + 1
         let _ = sql"UPDATE node SET pos = $pos WHERE id = $id".exec()?
     }
+}
+
+/// The name of what is beside `path`, given that or its whole path.
+fn sibling_name(path: str, given: str) -> str {
+    let up = path.split(".")
+    let _ = up.pop() ?? ""
+    let parts = given.split(".")
+    let name = parts.pop() ?? ""
+    if parts == up { name } else { given.clone() }
 }
 
 /// Reads the whole model and checks that no `isa` goes in a circle.
@@ -187,8 +197,9 @@ pub fn set_isa(path: str, base: str) -> () needs { sql.Db } fails { sql.Error, E
     let _ = load()?
 }
 
+/// Makes a node of no kind, and adds it if it isn't there: an empty one.
 pub fn clear_isa(path: str) -> () needs { sql.Db } fails { sql.Error, Error } {
-    let node = stored_id(path)?
+    let node = ensure_path(path)?
     let _ = sql"UPDATE node SET isa = NULL WHERE id = $node".exec()?
 }
 

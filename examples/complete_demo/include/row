@@ -1,11 +1,17 @@
-%note% Answers in ROW with the sixteen steps of the sound NAME in the pattern PATTERN, as x and -.
+%note% Answers in ROW with the sixteen steps of the sound at SOUND in the pattern at PATTERN, as x and -.
+%note% Also in NUMBERS with the note of each step for C, 0 where there is none, and in NOTES with the same as JSON.
 %set:ROW=%
+%set:NUMBERS=%
+%set:NOTES=%
+%set:SEP=%
 %block:machine.grid%
-%set:CELL=-%
-%ifdef:$(PATTERN).tracks.$(NAME).steps#value%
-%ifin:this=$(PATTERN).tracks.$(NAME).steps%
-%set:CELL=x%
-%endif%
-%endif%
+%include:cell|STEP=$(this)%
 %set:ROW=$(ROW)$(CELL)%
+%set:NUMBERS=$(NUMBERS)$(SEP)$(MIDI)%
+%ifeq:MIDI=0%
+%set:NOTES=$(NOTES)$(SEP)null%
+%else%
+%set:NOTES=$(NOTES)$(SEP){"note": $(json:NOTE), "midi": $(MIDI)}%
+%endif%
+%set:SEP=, %
 %endblock%

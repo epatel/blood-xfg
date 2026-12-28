@@ -109,7 +109,8 @@ const CARD_END: str = """
 | `#form-required` `#form-readonly` | `yes` |
 | `#form-look` | `slider` or `knob`, in the browser |
 
-`xfg set` saves what breaks a rule too, and says so. `xfg check` lists all that does.
+`xfg set` saves what breaks a rule too, and says so. `xfg check` lists all that does, where it is written. What a kind only lacks
+is not listed, since that is for those of the kind to say.
 
 ## References
 
@@ -119,7 +120,11 @@ const CARD_END: str = """
 | `this` `^` | the current node, and the one it is in: `$$(this#name)`, `$$(^.host)` |
 | `#name` `#path` `#isa` `#num` `#subitems` | worked out for every node |
 | `$$(dart:path)` | quoted for that language; also `c`, `json`, `blood`, `sh`, `sql` and `xml` |
-| `$$(calc:$$(n)+1)` `$$(format:04d,$$(n))` `$$(substr:0,2,$$(s))` | work on text |
+| `$$(calc:$$(n)+1)` `$$(format:04d,$$(n))` `$$(substr:0,2,$$(s))` | work on text, see below |
+
+`calc` has whole numbers only: `+ - *`, `/` which drops the rest, and `!` for that rest, so 7!4 is 3. It has no parentheses; use `%set%` for
+the steps. `$$(substr:FIRST,LAST,TEXT)` has the characters from FIRST to LAST, both included and counted from 0: `$$(substr:0,1,E#2)` is `E#`.
+`$$(format:04d,7)` is `0007`; also `x` for hexadecimal, and `s`.
 
 `\\$$(` is a plain `$$(`, as a shell script needs: `cd "\\$$(dirname "$$0")"`. A `$$` without `(` is only that.
 
@@ -139,6 +144,7 @@ A tag has a line to itself. `gen` runs the templates that are stored with `--ent
 | `%local:PATH%` … `%endlocal%` | makes another node `this` |
 | `%set:NAME=VALUE%` | a variable, read as `$$(NAME)`. It holds from there on, also after the loop or the included template that it is set in |
 | `%ifdef:PATH%` `%ifndef:PATH%` `%ifeq:PATH=VALUE%` `%ifneq:PATH=VALUE%` `%iflast%` `%ifnlast%` | chooses, with `%else%` and `%endif%` |
+| `%ifreal:PATH%` `%ifnreal:PATH%` | if PATH is stored right there, and not only inherited |
 | `%ifin:PATH=LIST%` `%ifnin:PATH=LIST%` | if the value at PATH is one of those in the list at LIST |
 | `%ifisa:NODE=KIND%` `%ifnisa:NODE=KIND%` | if NODE is KIND, or a kind of it at any distance. KIND can be the path of a list of nodes: then if it is of one of them |
 

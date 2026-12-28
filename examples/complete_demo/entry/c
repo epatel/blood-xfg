@@ -15,7 +15,8 @@
 typedef struct { double ratio, level; } Partial;
 typedef struct { const char *name; int tone; double gain, pan, decay, pitch, drop, bright; int bus, partials; Partial partial[27]; int stops, stop[64]; } Sound;
 typedef struct { const char *name; double drive, gain; int into; } Bus;
-typedef struct { const char *rows[64]; } Pattern;
+/* The notes are numbers as in MIDI, where 69 is A4 of 440 Hz, and 0 for a sound that has a pitch of its own or none. */
+typedef struct { const char *rows[64]; int notes[64][16]; } Pattern;
 typedef struct { int pattern, times; } Part;
 
 static const Sound sounds[] = {
@@ -27,14 +28,18 @@ static const Sound sounds[] = {
 %endif%
 %set:COUNT=0%
 %set:PARTIALS=%
-%ifisa:this=kinds.tone%
+%ifisa:this=kinds.wave%
 %set:COUNT=$(this.partials#num)%
 %block:this.partials%
 %set:PARTIALS=$(PARTIALS){$(this.ratio), $(this.level)}, %
 %endblock%
 %endif%
+%set:PITCH=0%
 %ifisa:this=kinds.tone%
-    { $(c:this#name), 1, $(GAIN), $(this.pan), $(this.decay), $(this.pitch), $(this.drop), 0, \
+%set:PITCH=$(this.pitch)%
+%endif%
+%ifisa:this=kinds.wave%
+    { $(c:this#name), 1, $(GAIN), $(this.pan), $(this.decay), $(PITCH), $(this.drop), 0, \
 %else%
     { $(c:this#name), 0, $(GAIN), $(this.pan), $(this.decay), 0, 0, $(this.bright), \
 %endif%
@@ -61,12 +66,14 @@ static const int order[] = { $(ORDER) };
 static const Pattern patterns[] = {
 %block:patterns%
 %set:PATTERN=$(this#path)%
+%set:LINES=%
     { { \
 %block:$(machine.kit).sounds%
-%include:row|NAME=$(this#name)%
+%include:row|SOUND=$(this#path)%
+%set:LINES=$(LINES){ $(NUMBERS) }, %
 "$(ROW)", \
 %endblock%
-} },
+}, { $(LINES)} },
 %endblock%
 };
 static const Part parts[] = {
@@ -88,8 +95,9 @@ static const double PI = 3.141592653589793;
 
 typedef struct { double *left, *right; } Track;
 
-static int starts(int sound, const char *const *bars, int step) {
-    return bars[step / 16 * COUNT(sounds) + sound][step % 16] == 'x';
+/* bars has the pattern of each bar. */
+static int starts(int sound, const int *bars, int step) {
+    return patterns[bars[step / 16]].rows[sound][step % 16] == 'x';
 }
 
 static int at(int step) {
@@ -97,13 +105,13 @@ static int at(int step) {
 }
 
 /* From one hit until it has died out, or is stopped. */
-static void play(const Sound *s, Track out, int from, int to) {
+static void play(const Sound *s, double pitch, Track out, int from, int to) {
     uint32_t seed = 1;
     double low = 0;
     for (int i = from; i < to; i++) {
         double x = (double)(i - from) / RATE, v = 0;
         if (s->tone) {
-            double turn = 2 * PI * s->pitch * (x + s->drop * (1 - exp(-30 * x)) / 30);
+            double turn = 2 * PI * pitch * (x + s->drop * (1 - exp(-30 * x)) / 30);
             v = sin(turn);
             for (int p = 0; p < s->partials; p++) v += s->partial[p].level * sin(turn * s->partial[p].ratio);
         } else {
@@ -125,10 +133,9 @@ static void put(FILE *f, uint32_t v, int bytes) {
 int main(int argc, char **argv) {
     int count = 0;
     for (int p = 0; p < COUNT(parts); p++) count += parts[p].times;
-    const char **bars = malloc((size_t)count * COUNT(sounds) * sizeof *bars);
+    int *bars = malloc((size_t)count * sizeof *bars);
     for (int p = 0, b = 0; p < COUNT(parts); p++)
-        for (int t = 0; t < parts[p].times; t++, b++)
-            for (int s = 0; s < COUNT(sounds); s++) bars[b * COUNT(sounds) + s] = patterns[parts[p].pattern].rows[s];
+        for (int t = 0; t < parts[p].times; t++) bars[b++] = parts[p].pattern;
     int steps = count * 16, length = at(steps) + RATE;
     Track track[COUNT(buses)];
     for (int b = 0; b < COUNT(buses); b++) {
@@ -146,7 +153,8 @@ int main(int argc, char **argv) {
                     for (int k = 0; k < sounds[o].stops; k++) stops |= sounds[o].stop[k] == s;
                     if (stops && at(later) < end) end = at(later);
                 }
-            play(&sounds[s], track[sounds[s].bus], at(step), end < length ? end : length);
+            int note = patterns[bars[step / 16]].notes[s][step % 16];
+            play(&sounds[s], note ? 440 * pow(2, (note - 69) / 12.0) : sounds[s].pitch, track[sounds[s].bus], at(step), end < length ? end : length);
         }
     FILE *f = argc > 1 ? fopen(argv[1], "wb") : NULL;
     if (!f) { fprintf(stderr, "usage: render FILE.wav\n"); return 1; }

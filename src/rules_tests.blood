@@ -113,3 +113,32 @@ test "a value can have to be a colour" {
         assert problems(load()?)?.is_empty()
     }
 }
+
+test "what a node that others are of says itself is checked, and named where it is written" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["kinds { p { size { form-type = \"int\" } name { form-required = \"yes\" } } }\nps { a { isa = \"kinds.p\" size { value = 1 } name { value = \"a\" } } b { isa = \"ps.a\" size { value = 2 } } c { isa = \"ps.a\" } }"])?
+        assert listed()? == ""
+        // A kind that nothing is of any more has nothing to fix, and one more has.
+        set(parse_ref("kinds.q.name#form-required"), "yes")?
+        assert listed()? == ""
+        set_isa("ps.q", "kinds.q")?
+        assert listed()? == "ps.q.name: it has to be set"
+        remove("ps.q")?
+        // b has its own, and c shows it only since it is of a.
+        set(parse_ref("ps.a.size"), "x")?
+        assert listed()? == "ps.a.size: 'x' is not a whole number"
+        set(parse_ref("n"), "y")?
+        set(parse_ref("ps.a.size"), "$$(n)")?
+        assert listed()? == "ps.a.size: 'y' is not a whole number"
+        set(parse_ref("ps.a.size"), "1")?
+        set(parse_ref("kinds.p.size"), "z")?
+        assert listed()? == "kinds.p.size: 'z' is not a whole number"
+        // It is wrong only for the one that lacks what it is made of.
+        set(parse_ref("kinds.p.size"), "$$(this.wide)")?
+        set(parse_ref("ps.d.wide"), "w")?
+        set_isa("ps.d", "kinds.p")?
+        set(parse_ref("ps.d.name"), "d")?
+        assert listed()? == "ps.d.size: 'w' is not a whole number"
+    }
+}

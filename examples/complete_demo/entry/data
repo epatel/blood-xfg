@@ -11,7 +11,7 @@
 BEGIN;
 CREATE TABLE sound (name TEXT PRIMARY KEY, label TEXT NOT NULL, gain REAL NOT NULL, muted INTEGER NOT NULL);
 CREATE TABLE tag (sound TEXT NOT NULL REFERENCES sound, tag TEXT NOT NULL);
-CREATE TABLE hit (pattern TEXT NOT NULL, sound TEXT NOT NULL REFERENCES sound, step INTEGER NOT NULL);
+CREATE TABLE hit (pattern TEXT NOT NULL, sound TEXT NOT NULL REFERENCES sound, step INTEGER NOT NULL, note TEXT, midi INTEGER);
 CREATE TABLE part (place INTEGER PRIMARY KEY, pattern TEXT NOT NULL, times INTEGER NOT NULL);
 CREATE TABLE about (name TEXT NOT NULL);
 INSERT INTO about VALUES ($(sql:machine.name));
@@ -25,11 +25,19 @@ INSERT INTO tag VALUES ($(sql:$(SOUND)#name), $(sql:this#name));
 %endblock%
 %endblock%
 %block:patterns%
-%set:PATTERN=$(this#name)%
-%block:this.tracks%
-%set:NAME=$(this#name)%
-%block:this.steps%
-INSERT INTO hit VALUES ($(sql:PATTERN), $(sql:NAME), $(this));
+%set:PATTERN=$(this#path)%
+%block:$(machine.kit).sounds%
+%set:SOUND=$(this#path)%
+%block:machine.grid%
+%include:cell|STEP=$(this)%
+%ifeq:CELL=x%
+INSERT INTO hit VALUES ($(sql:$(PATTERN)#name), $(sql:$(SOUND)#name), $(this), \
+%ifneq:NOTE=%
+$(sql:NOTE), $(MIDI));
+%else%
+NULL, NULL);
+%endif%
+%endif%
 %endblock%
 %endblock%
 %endblock%

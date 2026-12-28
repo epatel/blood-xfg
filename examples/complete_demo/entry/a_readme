@@ -38,7 +38,11 @@ It is a kind of `$(this#isa)`, and what isn't said here is as it is there.
 - **$(this.label)**: \
 %ifisa:this=kinds.tone%
 a tone of $(this.pitch) Hz\
-%else%
+%endif%
+%ifisa:this=kinds.bass%
+a bass that plays notes\
+%endif%
+%ifisa:this=kinds.noise%
 noise\
 %endif%
 %ifneq:this.chokes#num=0%

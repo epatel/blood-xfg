@@ -1,0 +1,28 @@
+%note% Answers for the sound at SOUND in the pattern at PATTERN, at the step STEP: in CELL with x if it plays there and - if not.
+%note% For a bass also in NOTE and MIDI with the note, as it is after transposing; for others they are empty and 0.
+%note% All that shows or plays a step asks here, so that a new sort of sound is told of in one place.
+%note% A track says which sound it is of, and a kit that is a kind of another has sounds that are of the sounds there.
+%set:CELL=-%
+%set:NOTE=%
+%set:MIDI=0%
+%set:TRACK=none%
+%block:$(PATTERN).tracks%
+%ifisa:$(SOUND)=$(this.sound)%
+%set:TRACK=$(this#path)%
+%endif%
+%endblock%
+%ifnisa:$(SOUND)=kinds.bass%
+%ifdef:$(TRACK).steps#value%
+%ifin:STEP=$(TRACK).steps%
+%set:CELL=x%
+%endif%
+%endif%
+%else%
+%ifdef:$(TRACK).notes.$(STEP)#value%
+%ifneq:$(TRACK).notes.$(STEP)=-%
+%set:CELL=x%
+%set:NOTE=$($(TRACK).notes.$(STEP))%
+%include:note|TRANSPOSE=$($(SOUND).transpose)%
+%endif%
+%endif%
+%endif%

@@ -53,7 +53,7 @@ pub enum Xfg {
         @cli.Command(positional: true)
         path: str
     }
-    @cli.Command(help: "Make PATH a kind of BASE; without BASE, of nothing")
+    @cli.Command(help: "Make PATH a kind of BASE; without BASE, of nothing, and a new PATH is then an empty node")
     Isa {
         @cli.Command(positional: true)
         path: str
@@ -164,7 +164,7 @@ fn card_commands() -> Vec<(str, str, str, str)> {
         ("", "Init", "", "Make a new database"),
         ("", "Set", " <path> <value> [--type …]", "Set PATH or PATH#ATTR"),
         ("", "Unset", " <path>", "Remove a stored value, so the inherited one shows"),
-        ("", "Isa", " <path> [base]", "Make PATH a kind of BASE; without BASE, of nothing"),
+        ("", "Isa", " <path> [base]", "Make PATH a kind of BASE; without BASE, of nothing, and a new PATH is then an empty node"),
         ("", "Card", "", "Print what an agent, or anyone new, needs to know of xfg; it needs no database"),
         ("", "Show", " [path]", "Tell what the model is and makes; with PATH, what is known of one node"),
         ("", "Uses", " <path>", "Tell which lines of the files PATH ends up in"),

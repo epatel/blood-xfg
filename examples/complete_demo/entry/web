@@ -37,12 +37,11 @@ $(machine.badge#content)
 %ifeq:calc:$(this)!4=1%
 beat \
 %endif%
-%ifdef:$(PATTERN).tracks.$($(SOUND)#name).steps#value%
-%ifin:this=$(PATTERN).tracks.$($(SOUND)#name).steps%
+%include:cell|STEP=$(this)%
+%ifeq:CELL=x%
 on\
 %endif%
-%endif%
-"></td>\
+">$(xml:NOTE)</td>\
 %endblock%
 </tr>
 %endblock%
@@ -80,7 +79,7 @@ button { font: inherit; color: var(--paper); background: var(--ink); border: 0; 
 button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 table { width: 100%; border-spacing: 3px; table-layout: fixed; }
 th { width: 5.5rem; text-align: left; font-weight: normal; font-size: .85rem; }
-td { height: 1.35rem; border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent); }
+td { height: 1.35rem; padding: 0; font-size: .6rem; line-height: 1; text-align: center; color: var(--paper); border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent); }
 td.beat { border-left: 2px solid var(--ink); }
 td.now { box-shadow: 0 0 0 2px var(--ink); }
 %block:$(machine.kit).sounds%
@@ -96,14 +95,15 @@ const SONG = \
 
 const at = (step) => Math.floor((step + (step % 2) * SONG.swing) * 15 / SONG.tempo * SONG.rate);
 
-function play(sound, [left, right], from, to) {
+function play(sound, note, [left, right], from, to) {
     let seed = 1, low = 0;
     const dark = 1 - sound.bright;
+    const pitch = note ? 440 * 2 ** ((note.midi - 69) / 12) : sound.pitch;
     for (let i = from; i < to; i++) {
         const x = (i - from) / SONG.rate;
         let v;
-        if (sound.pitch !== undefined) {
-            const turn = 2 * Math.PI * sound.pitch * (x + sound.drop * (1 - Math.exp(-30 * x)) / 30);
+        if (sound.partials) {
+            const turn = 2 * Math.PI * pitch * (x + sound.drop * (1 - Math.exp(-30 * x)) / 30);
             v = Math.sin(turn);
             for (const [ratio, level] of sound.partials) v += level * Math.sin(turn * ratio);
         } else {
@@ -120,9 +120,9 @@ function play(sound, [left, right], from, to) {
 
 /** The left and right side of the whole song, from -1 to 1. */
 function render() {
-    const bars = SONG.parts.flatMap(([name, times]) => Array(times).fill(SONG.patterns[name].rows));
+    const bars = SONG.parts.flatMap(([name, times]) => Array(times).fill(SONG.patterns[name]));
     const steps = bars.length * 16, length = at(steps) + SONG.rate;
-    const starts = (sound, step) => bars[Math.floor(step / 16)][sound][step % 16] === "x";
+    const starts = (sound, step) => bars[Math.floor(step / 16)].rows[sound][step % 16] === "x";
     const tracks = SONG.buses.map(() => [new Float64Array(length), new Float64Array(length)]);
     SONG.sounds.forEach((sound, s) => {
         for (let step = 0; step < steps; step++) {
@@ -130,7 +130,8 @@ function render() {
             let end = Math.min(length, at(step) + Math.floor(sound.decay * 2 * SONG.rate));
             for (let later = step + 1; later < steps; later++)
                 if (SONG.sounds.some((other, o) => (o === s || other.stops.includes(s)) && starts(o, later))) end = Math.min(end, at(later));
-            play(sound, tracks[sound.bus], at(step), end);
+            const notes = bars[Math.floor(step / 16)].notes[sound.name];
+            play(sound, notes && notes[step % 16], tracks[sound.bus], at(step), end);
         }
     });
     let out;

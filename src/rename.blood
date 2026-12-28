@@ -568,12 +568,47 @@ pub fn plan_rename(t: Tree, lib: Vec<Template>, path: str, new: str) -> Renaming
     let before: Option<Vec<OutFile>> = try generate(t, lib)
     if before.is_some() {
         try {
-            let _ = generate(next, [with_lines(x, out.lines) for x in lib])?
+            let after = generate(next, [with_lines(x, out.lines) for x in lib])?
+            if more_than_name(before ?? [], after, names) is .Some(place) {
+                let same: Vec<str> = [path_of(t, i) for i in 0..t.nodes.len() if t.nodes[i].name == old && !nodes.contains(i)]
+                let others = if same.is_empty() { "" } else { ". Not renamed, but also called $old: ${std.text.join(same, ", ")}" }
+                out.look.push("more than the name changes in the files, first at $place$others")
+            }
         } catch {
             Error { kind, what, at } => out.look.push("the files can't be made with the new name: ${describe(Error { kind, what: what.clone(), at: at.clone() })}")
         }
     }
     out
+}
+
+/// The first line that a new name changes in another way than by being in it, or that comes or goes.
+fn more_than_name(before: Vec<OutFile>, after: Vec<OutFile>, names: (str, str)) -> Option<str> {
+    let had = Map.new<str, str>()
+    for f in before {
+        had.insert(same_named(f.path, names), f.text.clone())
+    }
+    for f in after {
+        let was = had.remove(same_named(f.path, names))
+        let .Some(text) = was else {
+            return .Some(f.path.clone())
+        }
+        let old = text.lines()
+        let new = f.text.lines()
+        for i in 0..std.num.max(old.len(), new.len()) {
+            if i >= old.len() || i >= new.len() || same_named(old[i], names) != same_named(new[i], names) {
+                return .Some("${f.path}:${i + 1}")
+            }
+        }
+    }
+    let gone = had.keys_view()
+    if gone.len() > 0 { .Some(gone[0].clone()) } else { .None }
+}
+
+/// `text` with one mark for both names. The longer goes first, since the other can be in it.
+fn same_named(text: str, names: (str, str)) -> str {
+    let long = if names.0.len() > names.1.len() { names.0.clone() } else { names.1.clone() }
+    let short = if names.0.len() > names.1.len() { names.1.clone() } else { names.0.clone() }
+    text.replace(long, "\n").replace(short, "\n")
 }
 
 /// A text without references that is a path through a renamed node, or its name where that is a choice.

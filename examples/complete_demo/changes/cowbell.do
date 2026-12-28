@@ -9,5 +9,6 @@ isa kits.studio.sounds.bell.partials.a kinds.partial
 set kits.studio.sounds.bell.partials.a.ratio 1.5
 set kits.studio.sounds.bell.partials.a.level 0.7
 isa kits.studio.sounds.bell.track kinds.track
+set kits.studio.sounds.bell.track.sound kits.studio.sounds.bell
 set kits.studio.sounds.bell.track.steps '[1, 4, 7]' --type list
 isa patterns.fill.tracks.bell kits.studio.sounds.bell.track

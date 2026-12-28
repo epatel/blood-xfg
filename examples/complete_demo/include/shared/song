@@ -22,7 +22,10 @@
 %endif%
 "bus": $($(this.bus)#place), "stops": [$(STOPS)], \
 %ifisa:this=kinds.tone%
-"pitch": $(this.pitch), "drop": $(this.drop), "partials": [\
+"pitch": $(this.pitch), \
+%endif%
+%ifisa:this=kinds.wave%
+"drop": $(this.drop), "partials": [\
 %block:this.partials%
 [$(this.ratio), $(this.level)]\
 %ifnlast%
@@ -31,7 +34,7 @@
 %endblock%
 ], \
 %endif%
-%ifnisa:this=kinds.tone%
+%ifisa:this=kinds.noise%
 "bright": $(this.bright), \
 %endif%
 "tags": [\
@@ -75,15 +78,21 @@ $($(this.into)#place)}\
   "patterns": {
 %block:patterns%
 %set:PATTERN=$(this#path)%
+%set:LINES=%
+%set:COMMA=%
     $(json:this#name): {"title": $(json:this.title), "rows": [\
 %block:$(machine.kit).sounds%
-%include:row|NAME=$(this#name)%
+%include:row|SOUND=$(this#path)%
+%ifisa:this=kinds.bass%
+%set:LINES=$(LINES)$(COMMA)$(json:this#name): [$(NOTES)]%
+%set:COMMA=, %
+%endif%
 "$(ROW)"\
 %ifnlast%
 , \
 %endif%
 %endblock%
-]}\
+], "notes": {$(LINES)}}\
 %ifnlast%
 ,
 %else%

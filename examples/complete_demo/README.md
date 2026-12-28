@@ -23,6 +23,7 @@ makes the sound file, `out/drums/out/beat.wav`. The tour changes a few things on
 |---|---|
 | The tempo | The page, both programs, the build script, the data and the README. The length of a step is worked out from it |
 | [`changes/half_time.do`](changes/half_time.do): slower, fewer hats, the small kit | The sounds, the grids on the page and the cover, the database |
+| [`changes/higher.do`](changes/higher.do): the bass three semitones up, and one other note | The sound in all three programs, and the notes on the page, the cover and in the data |
 | [`changes/cowbell.do`](changes/cowbell.do): one more sound | It is in both kits, since one is a kind of the other, and in every table, with its colour on the page and the cover |
 
 Try one before it is done: `xfg try do examples/complete_demo/changes/cowbell.do`.
@@ -37,7 +38,9 @@ Try one before it is done: `xfg try do examples/complete_demo/changes/cowbell.do
 | Rules, sliders and knobs | `kinds.sound` and `machine` |
 | Pages for people: lists in lists, boxes to tick, names made up by themselves | `ui` |
 | Is it of this kind? Is it in this list? | [`include/stops`](include/stops) and [`include/row`](include/row) |
-| A template that is given values and answers | [`include/row`](include/row), used by the C program and the data |
+| A template that is given values and answers | [`include/cell`](include/cell): what a sound does at a step. All that plays or shows a step asks it |
+| Another sort of thing: a sound with notes, not only steps | `kinds.bass`, `kinds.line` and `notes`, and [`include/note`](include/note) |
+| References that follow when something gets another name | `sound` in each `track` |
 | A template that includes itself, for an order that depends on what needs what | [`include/buses`](include/buses) |
 | Marks that are only there while a template runs | [`include/places`](include/places) |
 | A file that all templates add to | [`include/listed`](include/listed) |
@@ -54,5 +57,5 @@ the page of a sound, "Preview" after turning a knob, and "Generate".
 [`covered.sh`](covered.sh) asks xfg, and its source, for all commands, options, tags, functions, rules and page settings, and looks for each of them
 here. `LIST=yes sh examples/complete_demo/covered.sh` prints them. It can't tell what the browser can do besides those settings.
 
-[`test.sh`](test.sh) makes the files as they are and after both changes. The C program, the Python program and the script of the page have to make
+[`test.sh`](test.sh) makes the files as they are and after each change. The C program, the Python program and the script of the page have to make
 the same sound, sample for sample apart from the rounding of the last bit, and every language has to print the same name.

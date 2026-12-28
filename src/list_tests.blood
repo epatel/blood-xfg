@@ -76,6 +76,14 @@ test "a block goes through the items of a list" {
     }
 }
 
+test "a long list of choices is told in short" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let many = std.text.join(["\"n$i\"" for i in 0..30], ", ")
+        model("a { value = \"x\" form-choices = [$many] }")?
+        assert problems(load()?)?[0].what.ends_with("n10, n11 and 18 more")
+    }
+}
+
 test "rules are about each item, and a list stays one" {
     provide { std.sys.Clock.Live, sql.sqlite.Memory } {
         model("k { ports { value = [80] form-type = \"int\" form-max = 100 } on { value = [] form-choices = [\"a,b\", \"c\"] form-required = true } } s { isa = \"k\" } one { value = \"a\" form-choices = [\"a\", \"b, c\"] }")?
