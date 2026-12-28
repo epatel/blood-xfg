@@ -2,6 +2,8 @@
 
 Describes a system once, as a tree, and generates its configuration files. A node has a *place*
 (topology: what it is inside) and may have a *kind* (taxonomy: its `isa`). Values come from both.
+
+[`docs/index.html`](docs/index.html) is a guide with pictures; open it in a browser.
 Model and templates live in one SQLite file.
 
 ```sh
