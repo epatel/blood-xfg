@@ -248,21 +248,17 @@ fn check_seen(t: xfg.Tree, form: Vec<(str, str)>, r: xfg.Ref) -> () fails { xfg.
     fail xfg.error(.Refused, "${r.path} was removed by someone else meanwhile")
 }
 
-fn rule_at(t: xfg.Tree, r: xfg.Ref) -> xfg.Rule fails { xfg.Error } {
-    if r.attr == "value" { xfg.rule_of(t, r.path)? } else { xfg.attribute_rule(r.attr) }
-}
-
 fn check_writable(t: xfg.Tree, r: xfg.Ref) -> () fails { xfg.Error } {
-    if rule_at(t, r)?.readonly {
+    if xfg.rule_at(t, r)?.readonly {
         fail xfg.error(.Refused, "${r.path} is read-only; change its form-readonly rule first")
     }
 }
 
 /// Sets a value and refuses it if it breaks its rule. The transaction then takes it back.
 fn set_checked(r: xfg.Ref, value: str) -> () needs { sql.Db } fails { sql.Error, xfg.Error } {
-    xfg.set(r, value)?
+    xfg.assign(r, xfg.draft_for(xfg.load()?, r, value)?)?
     let t = xfg.load()?
-    let wrong = xfg.complaint(t, r, rule_at(t, r)?)?
+    let wrong = xfg.complaint(t, r, xfg.rule_at(t, r)?)?
     if wrong is .Some(what) {
         fail xfg.error(.Refused, "${r.path}: $what")
     }
@@ -311,7 +307,7 @@ fn put_typed(t: xfg.Tree, list: Vec<Typed>) -> () needs { sql.Db } fails { sql.E
         check_seen(t, x.was, r)?
         check_writable(t, r)?
         let old = xfg.lookup(t, xfg.split_path(r.path)?, r.attr)
-        xfg.set(r, if old is .Some(f) { with_ends(x.value, f.value) } else { x.value })?
+        xfg.assign(r, xfg.draft_for(t, r, if old is .Some(f) { with_ends(x.value, f.value) } else { x.value })?)?
     }
 }
 
@@ -374,7 +370,7 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock } 
                 let after = xfg.load()?
                 for x in list {
                     let one = xfg.parse_ref(x.place)
-                    let wrong = xfg.complaint(after, one, rule_at(after, one)?)?
+                    let wrong = xfg.complaint(after, one, xfg.rule_at(after, one)?)?
                     if wrong is .Some(what) {
                         fail xfg.error(.Refused, "${one.path}: $what")
                     }
@@ -405,7 +401,8 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock } 
             if value.is_empty() {
                 let _ = xfg.ensure_path(path)?
             } else {
-                xfg.set(xfg.Ref { path, attr: "value" }, value)?
+                let kind = text_in(form, "type")
+                xfg.assign(xfg.Ref { path, attr: "value" }, xfg.value_as(value, if kind.is_empty() { .Text } else { xfg.named_kind(kind)? })?)?
             }
             let _ = xfg.close_change()?
         }

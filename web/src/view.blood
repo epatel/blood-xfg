@@ -41,8 +41,8 @@ fn row(t: xfg.Tree, label: str, path: str, attr: str) -> Option<Row> fails { xfg
             has.push(id)
         }
     }
-    let rule = if attr == "value" { xfg.rule_of(t, path)? } else { xfg.attribute_rule(attr) }
     let r = xfg.Ref { path: path.clone(), attr: attr.clone() }
+    let rule = xfg.rule_at(t, r)?
     let complaint = if has.is_empty() && xfg.in_kind(t, path)? { "" } else { xfg.complaint(t, r, rule)? ?? "" }
     let place = if attr == "value" { path.clone() } else { "$path#$attr" }
     if has.is_empty() {
@@ -51,7 +51,7 @@ fn row(t: xfg.Tree, label: str, path: str, attr: str) -> Option<Row> fails { xfg
     let from = xfg.path_of(t, has[0])
     let own = from == path
     let hides: Option<str> = if own && has.len() > 1 { .Some(xfg.path_of(t, has[1])) } else { .None }
-    let raw = t.nodes[has[0]].attrs.get_cloned(attr) ?? ""
+    let raw = xfg.text_at(t, has[0], attr) ?? ""
     let broken = false
     let result = try {
         xfg.value_of(t, r)?
@@ -227,7 +227,7 @@ fn search(t: xfg.Tree, text: str) -> Vec<Hit> {
     let values: Vec<Hit> = []
     for i in 1..t.nodes.len() {
         let path = xfg.path_of(t, i)
-        let value = t.nodes[i].attrs.get_cloned("value") ?? ""
+        let value = xfg.text_at(t, i, "value") ?? ""
         let hit = Hit { path: path.clone(), value: value.clone() }
         if std.text.ascii_lower_str(t.nodes[i].name).starts_with(want) {
             first.push(hit)

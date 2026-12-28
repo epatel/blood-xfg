@@ -10,7 +10,8 @@ pub fn explain(t: Tree, text: str) -> str fails { Error } {
         let raw = t.nodes[id].attrs.get_view(r.attr)
         if raw is .Some(v) {
             let label = if first { "from" } else { "hides" }
-            out.push("  $label ${path_of(t, id)} = $v\n")
+            let kind = if v.kind == .Text { "" } else { "  (${kind_name(v.kind)})" }
+            out.push("  $label ${path_of(t, id)} = ${v.text}$kind\n")
             first = false
         }
     }
@@ -21,7 +22,7 @@ fn tree_lines(t: Tree, id: u64, indent: str, mut out: str) -> () {
     for c in t.nodes[id].children {
         out.push("$indent${t.nodes[c].name}")
         if t.nodes[c].attrs.get_view("value") is .Some(v) {
-            out.push(" = $v")
+            out.push(" = ${v.text}")
         }
         if t.nodes[c].isa is .Some(base) {
             out.push("  (isa ${path_of(t, base)})")

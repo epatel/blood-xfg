@@ -1,0 +1,112 @@
+namespace xfg
+
+/// What a value is. A number is kept as it was written, so that `1.50` stays that.
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    Text
+    Number
+    Bool
+}
+
+pub struct Value {
+    pub text: str
+    pub kind: Kind
+}
+
+pub fn text_value(text: str) -> Value {
+    Value { text: text.clone(), kind: .Text }
+}
+
+/// The name of a kind, as the database and `--type` have it.
+pub fn kind_name(kind: Kind) -> str {
+    match kind {
+        .Text => "text"
+        .Number => "number"
+        .Bool => "bool"
+    }
+}
+
+pub fn named_kind(name: str) -> Kind fails { Error } {
+    if name == "text" {
+        return .Text
+    }
+    if name == "number" {
+        return .Number
+    }
+    if name == "bool" {
+        return .Bool
+    }
+    fail error(.Refused, "'$name' is not a type; use text, number or bool")
+}
+
+fn digits(text: str, from: u64) -> u64 {
+    let i = from
+    while i < text.len() && text.byte(i) >= '0' && text.byte(i) <= '9' {
+        i += 1
+    }
+    i
+}
+
+/// Whether `text` is a number as nearly every language writes it: `-12`, `0.5`. Not `007`, which is
+/// octal in some and an error in others.
+fn is_number(text: str) -> bool {
+    let start: u64 = if text.starts_with("-") { 1 } else { 0 }
+    let end = digits(text, start)
+    if end == start || (text.byte(start) == '0' && end > start + 1) {
+        return false
+    }
+    if end < text.len() && text.byte(end) == '.' {
+        let last = digits(text, end + 1)
+        return last > end + 1 && last == text.len()
+    }
+    end == text.len()
+}
+
+/// `text` as a value of a kind, if it is one.
+pub fn value_as(text: str, kind: Kind) -> Value fails { Error } {
+    if kind == .Number && !is_number(text) {
+        fail error(.Refused, "'$text' is not a number")
+    }
+    if kind == .Bool && text != "true" && text != "false" {
+        fail error(.Refused, "'$text' is not true or false")
+    }
+    Value { text: text.clone(), kind }
+}
+
+/// Whether a setting is on: `yes`, or the value `true`.
+pub fn is_yes(text: str) -> bool {
+    text.trim() == "yes" || text.trim() == "true"
+}
+
+/// What a place is meant to hold, from what it holds or inherits. Nothing, or a text that refers to
+/// other values, says nothing about that, so what it hides is looked at.
+fn meant(t: Tree, r: Ref) -> Kind fails { Error } {
+    for id in sources(t, split_path(r.path)?) {
+        if t.nodes[id].attrs.get_view(r.attr) is .Some(v) {
+            if v.kind != .Text || !(v.text.is_empty() || v.text.contains("$(")) {
+                return v.kind
+            }
+        }
+    }
+    .Text
+}
+
+/// `text` as a value of the kind that `r` is meant to hold, even if it isn't one. Only for a form,
+/// which then refuses what [[xfg.complaint]] says of it.
+pub fn draft_for(t: Tree, r: Ref, text: str) -> Value fails { Error } {
+    if text.is_empty() || text.contains("$(") {
+        return text_value(text)
+    }
+    let rule = rule_at(t, r)?
+    let kind: Kind = if rule.kind == "int" { .Number } else { meant(t, r)? }
+    let fits: Option<Value> = try value_as(text, kind)
+    // A rule of its own can allow more than the kind does, and rules don't stop the command.
+    let by_kind = rule.kind == "number" || (kind == .Bool && rule.choices == ["true", "false"])
+    Value { text: text.clone(), kind: if fits.is_some() || by_kind { kind } else { .Text } }
+}
+
+/// `text` as the value to set at `r`, when nobody says what kind it is: a number if its rule asks for
+/// one, or else what is there already.
+pub fn value_for(t: Tree, r: Ref, text: str) -> Value fails { Error } {
+    value_as(text, draft_for(t, r, text)?.kind)?
+}

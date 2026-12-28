@@ -13,6 +13,7 @@ struct AttrRow {
     node: i64
     name: str
     value: str
+    type: str
 }
 
 @derive(sql.Row)
@@ -77,14 +78,14 @@ pub fn load() -> Tree needs { sql.Db } fails { sql.Error, Error } {
             isa = index.get_cloned(base)
         }
         let parent = index.get(row.parent ?? 0) ?? 0
-        nodes.push(Node { name: row.name.clone(), parent, isa, children: [], attrs: Map.new<str, str>() })
+        nodes.push(Node { name: row.name.clone(), parent, isa, children: [], attrs: Map.new<str, Value>() })
     }
     for i in 1..nodes.len() {
         nodes[nodes[i].parent].children.push(i)
     }
-    for a in sql"SELECT node, name, value FROM attr ORDER BY node, name".query_as<AttrRow>()? {
+    for a in sql"SELECT node, name, value, type FROM attr ORDER BY node, name".query_as<AttrRow>()? {
         let at = index.get(a.node) ?? 0
-        nodes[at].attrs.insert(a.name.clone(), a.value.clone())
+        nodes[at].attrs.insert(a.name.clone(), Value { text: a.value.clone(), kind: named_kind(a.type)? })
     }
     let t = Tree { nodes }
     check_isa(t)?
@@ -129,17 +130,29 @@ pub fn stored_id(path: str) -> i64 needs { sql.Db } fails { sql.Error, Error } {
     at
 }
 
+/// Gives a stored node an attribute that is text.
 pub fn set_attr(node: i64, name: str, value: str) -> () needs { sql.Db } fails { sql.Error, Error } {
+    set_value(node, name, text_value(value))?
+}
+
+pub fn set_value(node: i64, name: str, value: Value) -> () needs { sql.Db } fails { sql.Error, Error } {
     check_name(name)?
     if is_builtin(name) {
         fail error(.Refused, "#$name is worked out, not set")
     }
-    let _ = sql"INSERT INTO attr(node, name, value) VALUES($node, $name, $value) ON CONFLICT(node, name) DO UPDATE SET value = excluded.value".exec()?
+    let text = value.text.clone()
+    let type = kind_name(value.kind)
+    let _ = sql"INSERT INTO attr(node, name, value, type) VALUES($node, $name, $text, $type) ON CONFLICT(node, name) DO UPDATE SET value = excluded.value, type = excluded.type".exec()?
+}
+
+/// Sets `path#attr` to a text, adding the nodes it needs.
+pub fn set(r: Ref, value: str) -> () needs { sql.Db } fails { sql.Error, Error } {
+    set_attr(ensure_path(r.path)?, r.attr, value)?
 }
 
 /// Sets `path#attr`, adding the nodes it needs.
-pub fn set(r: Ref, value: str) -> () needs { sql.Db } fails { sql.Error, Error } {
-    set_attr(ensure_path(r.path)?, r.attr, value)?
+pub fn assign(r: Ref, value: Value) -> () needs { sql.Db } fails { sql.Error, Error } {
+    set_value(ensure_path(r.path)?, r.attr, value)?
 }
 
 /// Removes a stored attribute, so that the inherited one shows again.

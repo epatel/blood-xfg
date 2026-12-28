@@ -7,6 +7,7 @@ kinds {
   optional { isa = "kinds.arg" type = "Option<str>" }
   default { isa = "kinds.arg" options = "positional: true, default: $(blood:this)" }
   flag { type = "bool" options = "help: $(blood:this#help)" }
+  option { type = "Option<str>" options = "help: $(blood:this#help)" }
   subcommand { }
 }
 
@@ -34,7 +35,11 @@ enums {
       Init { help = "Make a new database" }
       Set {
         help = "Set PATH or PATH#ATTR"
-        args { path { isa = "kinds.arg" } value { isa = "kinds.raw" } }
+        args {
+          path { isa = "kinds.arg" }
+          value { isa = "kinds.raw" }
+          type { isa = "kinds.option" help = "text, number or bool; without it, what the rule or the present value says" }
+        }
       }
       Unset { help = "Remove a stored value, so the inherited one shows" args { path { isa = "kinds.arg" } } }
       Isa {

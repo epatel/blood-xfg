@@ -23,7 +23,7 @@ struct Tag {
 
 /// What a run of templates has built so far.
 struct Render {
-    vars: Map<str, str>
+    vars: Map<str, Value>
     files: Vec<OutFile>
     open: Vec<u64>
     depth: u64
@@ -252,7 +252,7 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
         if eq == tag.arg.len() {
             fail error(.Syntax, "expected %set:name=value%")
         }
-        let value = expand(t, r.vars, p.scope, tag.arg[eq + 1..tag.arg.len()].clone())?
+        let value = expand_value(t, r.vars, p.scope, tag.arg[eq + 1..tag.arg.len()].clone())?
         let name = expand(t, r.vars, p.scope, tag.arg[0..eq].clone())?
         if name.contains("#") {
             // `x#value` and `x` read the same, so the last one set has to win.
@@ -330,14 +330,14 @@ fn run(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, fr
 
 /// Runs every entry template and returns the files. Nothing is written, so a failure costs nothing.
 pub fn generate(t: Tree, lib: Vec<Template>) -> Vec<OutFile> fails { Error } {
-    let r = Render { vars: Map.new<str, str>(), files: [], open: [], depth: 0, watch: no_watch() }
+    let r = Render { vars: Map.new<str, Value>(), files: [], open: [], depth: 0, watch: no_watch() }
     run_entries(t, lib, mut r)?
     move r.files
 }
 
 /// Runs the templates only to see how they use a name. It gets as far as they do.
 fn watch_generate(t: Tree, lib: Vec<Template>, move w: Watch) -> Watch {
-    let r = Render { vars: Map.new<str, str>(), files: [], open: [], depth: 0, watch: move w }
+    let r = Render { vars: Map.new<str, Value>(), files: [], open: [], depth: 0, watch: move w }
     try { run_entries(t, lib, mut r)? } catch {
         Error { kind, what, at } => {
             let why = describe(Error { kind, what: what.clone(), at: at.clone() })
@@ -350,7 +350,7 @@ fn watch_generate(t: Tree, lib: Vec<Template>, move w: Watch) -> Watch {
 fn run_entries(t: Tree, lib: Vec<Template>, mut r: Render) -> () fails { Error } {
     for i in 0..lib.len() {
         if lib[i].entry {
-            r.vars = Map.new<str, str>()
+            r.vars = Map.new<str, Value>()
             let lines = body_lines(lib[i].body)
             run(t, lib, mut r, Place { name: lib[i].name.clone(), scope: [], last: false }, lines, 0, lines.len())?
         }

@@ -594,3 +594,20 @@ test "columns lead from one node to another" {
         assert get("/ui?view=ui.towns&item=towns.y").contains(">cid</a>")
     }
 }
+
+test "a number stays one in the browser, and true or false can be chosen" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+        sample()?
+        assert send("/add", [("at", "site"), ("name", "size"), ("value", "12"), ("type", "number")]).starts_with("303 ")
+        assert send("/add", [("at", "site"), ("name", "on"), ("value", "true"), ("type", "bool")]).starts_with("303 ")
+        assert send("/add", [("at", "site"), ("name", "off"), ("value", "no"), ("type", "bool")]).contains("&#39;no&#39; is not true or false")
+        assert get("/node?path=site").contains("<option value=\"true\" selected=\"\">true</option><option value=\"false\">false</option>")
+        assert get("/node?path=site").contains("placeholder=\"a number\"")
+        assert send("/set", [("place", "site.size"), ("was", "12"), ("from", "site.size"), ("at", "site"), ("value", "13")]).starts_with("303 ")
+        assert send("/set", [("place", "site.size"), ("was", "13"), ("from", "site.size"), ("at", "site"), ("value", "many")]).contains("&#39;many&#39; is not a number")
+        assert send("/set", [("place", "site.on"), ("was", "true"), ("from", "site.on"), ("at", "site"), ("value", "false")]).starts_with("303 ")
+        let text = xfg.to_text(xfg.load()?)
+        assert text.contains("value = 13\n")
+        assert text.contains("value = false\n")
+    }
+}

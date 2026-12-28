@@ -7,7 +7,7 @@ namespace xfg
 // migrate_tests.blood. Never change a step that has been in use, since databases have been through it.
 
 /// The version this program reads and writes.
-pub const VERSION: i64 = 2
+pub const VERSION: i64 = 3
 
 /// The first version.
 fn first() -> Vec<str> {
@@ -29,10 +29,27 @@ fn upgrade_from(from: i64) -> () needs { sql.Db } fails { sql.Error, Error } {
     match from {
         0 => add_order()?
         1 => run_all(history_schema())?
+        2 => run_all(value_types())?
         _ => fail error(.Refused, "no way to upgrade a database of version $from")
     }
     let to = from + 1
     let _ = sql.unsafe_raw("PRAGMA user_version = $to").exec()?
+}
+
+/// Values get a type, and the log notes it. All that there was is text.
+fn value_types() -> Vec<str> {
+    let out: Vec<str> = [
+        "ALTER TABLE attr ADD COLUMN type TEXT NOT NULL DEFAULT 'text'",
+        "UPDATE edit SET old = json_object('value', old, 'type', 'text') WHERE tab = 'attr' AND old IS NOT NULL",
+        "UPDATE edit SET new = json_object('value', new, 'type', 'text') WHERE tab = 'attr' AND new IS NOT NULL",
+        "DROP TRIGGER attr_INSERT",
+        "DROP TRIGGER attr_UPDATE",
+        "DROP TRIGGER attr_DELETE",
+    ]
+    for s in typed_triggers() {
+        out.push(s.clone())
+    }
+    out
 }
 
 @derive(sql.Row, Copy)

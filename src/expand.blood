@@ -6,6 +6,7 @@ const MAX_DEPTH: u64 = 100
 /// A value, and the place its own `$(..)` are seen from. `done` means that none are left in it.
 pub struct Scoped {
     pub text: str
+    pub kind: Kind
     pub scope: Vec<str>
     pub done: bool
 }
@@ -52,7 +53,7 @@ fn builtin(t: Tree, path: Vec<str>, attr: str) -> Option<str> {
 /// A parameter's value is seen from the thing that has the parameter, so `$(port)` in
 /// `shop.url` is `shop.port`, wherever the text itself was inherited from. What a template has set
 /// for a place comes before what the model says there.
-pub fn fetch(t: Tree, vars: Map<str, str>, scope: Vec<str>, r: Ref) -> Option<Scoped> fails { Error } {
+pub fn fetch(t: Tree, vars: Map<str, Value>, scope: Vec<str>, r: Ref) -> Option<Scoped> fails { Error } {
     let near = relative_path(scope, r.path)?
     let tries: Vec<Vec<str>> = [near.clone()]
     if !(r.path.starts_with("this") || r.path.starts_with("^")) {
@@ -63,11 +64,11 @@ pub fn fetch(t: Tree, vars: Map<str, str>, scope: Vec<str>, r: Ref) -> Option<Sc
             continue
         }
         if vars.get_view(set_key(path, r.attr)) is .Some(text) {
-            return .Some(Scoped { text: text.to_owned(), scope: path.clone(), done: true })
+            return .Some(Scoped { text: text.text.clone(), kind: text.kind, scope: path.clone(), done: true })
         }
         let made = builtin(t, path, r.attr)
         if made is .Some(text) {
-            return .Some(Scoped { text: text.clone(), scope: path.clone(), done: true })
+            return .Some(Scoped { text: text.clone(), kind: .Text, scope: path.clone(), done: true })
         }
         let hit = lookup(t, path, r.attr)
         if hit is .Some(found) {
@@ -75,7 +76,7 @@ pub fn fetch(t: Tree, vars: Map<str, str>, scope: Vec<str>, r: Ref) -> Option<Sc
             if r.attr == "value" && !owner.is_empty() {
                 let _ = owner.pop() ?? ""
             }
-            return .Some(Scoped { text: found.value.clone(), scope: owner, done: false })
+            return .Some(Scoped { text: found.value.clone(), kind: found.kind, scope: owner, done: false })
         }
     }
     .None
@@ -101,10 +102,10 @@ fn closing(text: str, open: u64) -> u64 fails { Error } {
 }
 
 /// The expanded value of one variable or `path#attr`.
-fn refer(t: Tree, vars: Map<str, str>, scope: Vec<str>, name: str, depth: u64) -> str fails { Error } {
+fn refer(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, depth: u64) -> Value fails { Error } {
     if !name.contains("#") {
         if vars.get_view(name) is .Some(v) {
-            return v.to_owned()
+            return Value { text: v.text.clone(), kind: v.kind }
         }
     }
     let r = parse_ref(name)
@@ -112,10 +113,15 @@ fn refer(t: Tree, vars: Map<str, str>, scope: Vec<str>, name: str, depth: u64) -
     let .Some(s) = hit else {
         fail missing(r)
     }
-    if s.done { s.text.clone() } else { expand_at(t, vars, s.scope, s.text, depth + 1)? }
+    if s.done || s.kind != .Text {
+        return Value { text: s.text.clone(), kind: s.kind }
+    }
+    expand_at(t, vars, s.scope, s.text, depth + 1)?
 }
 
-fn expand_at(t: Tree, vars: Map<str, str>, scope: Vec<str>, text: str, depth: u64) -> str fails { Error } {
+/// A text that is one reference and nothing else is what it refers to, so `$(port)` is a number if
+/// `port` is. Anything around it makes it text.
+fn expand_at(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str, depth: u64) -> Value fails { Error } {
     if depth > MAX_DEPTH {
         fail error(.Cycle, text)
     }
@@ -125,7 +131,7 @@ fn expand_at(t: Tree, vars: Map<str, str>, scope: Vec<str>, text: str, depth: u6
         let open = text.find_from("$(", from) ?? text.len()
         if open == text.len() {
             out.push(text[from..text.len()])
-            return out
+            return text_value(out)
         }
         if open > from && text.byte(open - 1) == '\\' {
             out.push(text[from..open - 1])
@@ -135,10 +141,14 @@ fn expand_at(t: Tree, vars: Map<str, str>, scope: Vec<str>, text: str, depth: u6
         }
         out.push(text[from..open])
         let close = closing(text, open)?
-        let inner = expand_at(t, vars, scope, text[open + 2..close].clone(), depth + 1)?
+        let inner = expand_at(t, vars, scope, text[open + 2..close].clone(), depth + 1)?.text
         let colon = inner.find(":") ?? inner.len()
         if colon == inner.len() {
-            out.push(refer(t, vars, scope, inner, depth)?)
+            let v = refer(t, vars, scope, inner, depth)?
+            if open == 0 && close + 1 == text.len() {
+                return v
+            }
+            out.push(v.text)
         } else {
             let name = inner[0..colon].clone()
             let arg = inner[colon + 1..inner.len()].clone()
@@ -146,7 +156,7 @@ fn expand_at(t: Tree, vars: Map<str, str>, scope: Vec<str>, text: str, depth: u6
             if made is .Some(result) {
                 out.push(result)
             } else {
-                out.push(quote_for(name, refer(t, vars, scope, arg, depth)?)?)
+                out.push(quote_value(name, refer(t, vars, scope, arg, depth)?)?)
             }
         }
         from = close + 1
@@ -154,14 +164,19 @@ fn expand_at(t: Tree, vars: Map<str, str>, scope: Vec<str>, text: str, depth: u6
 }
 
 /// `text` with every `$(path#attr)` replaced, as seen from `scope`. `\$(` stays a plain `$(`.
-/// `$(c:path#attr)` quotes the value for a language; see [[xfg.quote_for]].
+/// `$(c:path#attr)` writes the value for a language; see [[xfg.quote_value]].
 /// `$(calc:1+2)` and the like work on text; see [[xfg.call_text]]. `vars` are looked at
 /// first.
-pub fn expand(t: Tree, vars: Map<str, str>, scope: Vec<str>, text: str) -> str fails { Error } {
+pub fn expand(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str) -> str fails { Error } {
+    expand_at(t, vars, scope, text, 0)?.text
+}
+
+/// As [[xfg.expand]], but keeps what kind of value it is.
+fn expand_value(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str) -> Value fails { Error } {
     expand_at(t, vars, scope, text, 0)?
 }
 
 /// The expanded value of an absolute `path#attr`.
 pub fn value_of(t: Tree, r: Ref) -> str fails { Error } {
-    refer(t, Map.new<str, str>(), [], "${r.path}#${r.attr}", 0)?
+    refer(t, Map.new<str, Value>(), [], "${r.path}#${r.attr}", 0)?.text
 }

@@ -4,7 +4,7 @@ namespace xfg
 enum Event {
     Open { name: str }
     Close
-    Attr { name: str, value: str }
+    Attr { name: str, value: Value }
 }
 
 fn quote(value: str) -> str {
@@ -20,8 +20,9 @@ fn write_node(t: Tree, id: u64, indent: str, mut out: str) -> () {
     let names = [k.clone() for k in t.nodes[id].attrs.keys_view()]
     names.sort()
     for name in names {
-        let value = t.nodes[id].attrs.get(name) ?? ""
-        out.push("$indent$name = ${quote(value)}\n")
+        if t.nodes[id].attrs.get_view(name) is .Some(v) {
+            out.push("$indent$name = ${if v.kind == .Text { quote(v.text) } else { v.text.clone() }}\n")
+        }
     }
     for c in t.nodes[id].children {
         out.push("$indent${t.nodes[c].name} {\n")
@@ -31,7 +32,7 @@ fn write_node(t: Tree, id: u64, indent: str, mut out: str) -> () {
 }
 
 /// The stored model in the text form that the original xfg used. Nodes keep their
-/// order and attributes are sorted, so that it diffs well.
+/// order and attributes are sorted, so that it diffs well. Only text is in quotes.
 pub fn to_text(t: Tree) -> str {
     let out = ""
     write_node(t, 0, "", mut out)
@@ -105,7 +106,17 @@ fn parse_text(text: str) -> Vec<Event> fails { Error } {
         }
         i = skip(text, i + 1)
         if i == text.len() || text.byte(i) != '"' {
-            fail bad(text, i, "expected a quoted value for '$name'")
+            let from = i
+            while i < text.len() && is_word(text.byte(i)) {
+                i += 1
+            }
+            let bare = text[from..i].clone()
+            if !is_number(bare) && bare != "true" && bare != "false" {
+                fail bad(text, from, "expected a value in quotes, a number, true or false for '$name'")
+            }
+            out.push(Event.Attr { name, value: Value { text: bare.clone(), kind: if is_number(bare) { .Number } else { .Bool } } })
+            i = skip(text, i)
+            continue
         }
         i += 1
         let value = ""
@@ -125,7 +136,7 @@ fn parse_text(text: str) -> Vec<Event> fails { Error } {
             fail bad(text, start, "the value of '$name' never ends")
         }
         value.push(text[from..i])
-        out.push(Event.Attr { name, value })
+        out.push(Event.Attr { name, value: text_value(value) })
         i = skip(text, i + 1)
     }
     if depth > 0 {
@@ -154,15 +165,15 @@ pub fn read_texts(texts: Vec<str>) -> () needs { sql.Db } fails { sql.Error, Err
                 }
                 .Attr { name, value } => {
                     if name == "isa" {
-                        let base = value.clone()
-                        if value.starts_with("^.") {
+                        let base = value.text.clone()
+                        if value.text.starts_with("^.") {
                             let up = names.clone()
                             let _ = up.pop() ?? ""
-                            base = std.text.join(relative_path(up, value[2..value.len()].clone())?, ".")
+                            base = std.text.join(relative_path(up, value.text[2..value.text.len()].clone())?, ".")
                         }
                         kinds.push(Ref { path: std.text.join(names, "."), attr: base })
                     } else if name != "filename" {
-                        set_attr(here, name, value)?
+                        set_value(here, name, value)?
                     }
                 }
             }

@@ -71,7 +71,10 @@ fn run_template(c: TemplateCommand) -> () needs { sql.Db, std.sys.Clock, std.sys
 fn run_command(c: Xfg) -> () needs { sql.Db, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { sql.Error, std.sys.IoError, std.Malformed, Error } {
     match c {
         .Init => create()?
-        .Set { path, value } => set(parse_ref(path), value)?
+        .Set { path, value, type } => {
+            let r = parse_ref(path)
+            assign(r, if type is .Some(name) { value_as(value, named_kind(name)?)? } else { value_for(load()?, r, value)? })?
+        }
         .Unset { path } => unset(parse_ref(path))?
         .Isa { path, base } => {
             if base is .Some(b) { set_isa(path, b)? } else { clear_isa(path)? }

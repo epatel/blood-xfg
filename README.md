@@ -21,14 +21,31 @@ blood build xfg.main -o xfg
 `xfg --help` lists the rest: `unset`, `tree`, `rm`, `rename`, `move`, `template`, `undo`, `redo`, `log`,
 `gen`, `export`, `import`.
 
+## Text, numbers, true and false
+
+A value in quotes is text. Without quotes it is a number, or `true` or `false`:
+
+```
+port  { value = 8080 }
+debug { value = true }
+title { value = "Who is in space" }
+```
+
+That shows when a value is written for a language: `$(json:port)` gives `8080`, and `"8080"` if it is text.
+`$(port)` is the same for both. A value that is one reference and nothing else is what it refers to; with
+anything around it, it is text. A number is kept as it was written, such as `-5` or `0.50`; one like `007` needs quotes.
+
+`xfg set port 8081` keeps what `port` is, or follows its `form-type`, and is text for a new value. Say it with
+`--type text`, `number` or `bool`: `xfg set port 8080 --type number`.
+
 ## References
 
 `$(path)` is the value at a path and `$(path#attr)` another attribute. They nest: `$($(c).port)`.
 Paths are tried from the current node, then from the root. `this` is the current node and `^` its
 parent. `#name`, `#path`, `#isa`, `#num` and `#subitems` are worked out. Write `\$(` for a plain `$(`.
 
-`$(c:path)` writes the value as a quoted C string. `json`, `dart`, `blood`, `sh` and `sql` do the same for those, and
-`xml` escapes without adding quotes. `$(json:..)` also suits Python and JavaScript.
+`$(c:path)` writes the value for C: text as a quoted string, numbers and `true` or `false` as they are. `json`, `dart`, `blood`, `sh` and `sql` do the same for those, and
+`xml` escapes without adding quotes. `$(json:..)` also suits JavaScript, and Python except for `true` and `false`.
 
 `$(calc:$(n)+1)` calculates with `+ - * /` and `!` for the remainder, `$(format:04d,$(n))` pads like
 printf (`d`, `x`, `s`), and `$(substr:0,2,$(name))` cuts out characters. These three take text, not a path.
@@ -135,8 +152,8 @@ rule on a kind covers every node of that kind:
 | `form-choices` | what it can be, separated by commas or lines; `$(databases#subitems)` offers the names below a node |
 | `form-kind` | the path of a kind: it has to name a node of that kind, and forms offer those there are |
 | `form-label` | what to call it, instead of its name |
-| `form-required` | `yes`: it has to be set |
-| `form-readonly` | `yes`: it can't be changed in the browser |
+| `form-required` | `yes` or `true`: it has to be set |
+| `form-readonly` | `yes` or `true`: it can't be changed in the browser |
 
 ```sh
 xfg set 'kinds.web.port#form-type' int
@@ -144,8 +161,10 @@ xfg set 'kinds.web.port#form-required' yes
 xfg check                                    # lists what breaks its rules, and fails if anything does
 ```
 
+A value that is a number has to stay one, and `true` or `false` is a choice of the two, without a rule.
+
 The browser makes a fitting field of it, refuses a value that breaks its rule, and lists what is left under
-"To fix". `xfg set` and `xfg gen` don't look at the rules; run `xfg check` first to have a script stop. What a
+"To fix". `xfg set` and `xfg gen` don't refuse what breaks a rule; run `xfg check` first to have a script stop. What a
 kind itself lacks is not listed, since that is for the nodes of the kind to fill in. A value that can't be
 worked out without a template is let through.
 
@@ -159,7 +178,7 @@ An export has no history.
 ## Upgrades
 
 A database made by any earlier xfg is upgraded when a newer one first opens it: completely, or not at all.
-An older xfg refuses it from then on; to go back, `export` with the new one and `import` with the old. The
+An older xfg refuses it from then on; to go back, `export` with the new one and `import` with the old, which needs all values in quotes before version 3. The
 steps are in `src/migrate.blood`, which says how to add one. New databases go through the same steps, and
 the tests start from every version there has been.
 

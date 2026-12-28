@@ -236,6 +236,14 @@ fn add_form(mut b: html.Buffer, at: str) -> () {
     hidden(mut b, "at", at)
     b.void_element("input", [("name", "name"), ("placeholder", "new name"), ("aria-label", "New name"), ("required", ""), ("autocomplete", "off"), ("spellcheck", "false")])
     b.void_element("input", [("name", "value"), ("placeholder", "value, or empty for a group"), ("aria-label", "Value of the new name"), ("autocomplete", "off"), ("spellcheck", "false")])
+    b.element_with("select", { mut tag =>
+        tag.attr("name", "type")
+        tag.attr("aria-label", "What the value is")
+    }, { mut b =>
+        choice(mut b, "text", "text", true)
+        choice(mut b, "number", "number", false)
+        choice(mut b, "bool", "true or false", false)
+    })
     b.element("button", [], "Add")
     b.close("form")
 }

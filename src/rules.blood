@@ -4,12 +4,14 @@ namespace xfg
 //
 //   form-help      what it is for
 //   form-label     what to call it, instead of its name
-//   form-type      int, node (the path of a node) or lines (text of several lines)
+//   form-type      int, node (the path of a node), lines (text of several lines) or color
 //   form-min, form-max   limits for an int
 //   form-choices   what it can be, separated by commas or lines; $(path#subitems) gives the names below a node
 //   form-kind      it has to be the path of a node that is a kind of this one
-//   form-required  yes: it has to be set
-//   form-readonly  yes: it can't be changed in a form
+//   form-required  yes or true: it has to be set
+//   form-readonly  yes or true: it can't be changed in a form
+//
+// A value that is a number, true or false needs no rule for that; see `follow_kind`.
 //
 // They never stop the xfg command or a template. Forms refuse what breaks them, and `problems` lists it.
 
@@ -140,11 +142,35 @@ pub fn rule_of(t: Tree, path: str) -> Rule fails { Error } {
         } else if name == "form-choices" {
             rule.choices = split_choices(text)
         } else if name == "form-required" {
-            rule.required = text.trim() == "yes"
+            rule.required = is_yes(text)
         } else {
-            rule.readonly = text.trim() == "yes"
+            rule.readonly = is_yes(text)
         }
     }
+    follow_kind(mut rule, meant(t, Ref { path: path.clone(), attr: "value" })?)
+    rule
+}
+
+/// Asks for a number where there is one, and offers true and false where there is one of them, unless
+/// the rule already says what the value can be.
+fn follow_kind(mut rule: Rule, kind: Kind) -> () {
+    if !rule.kind.is_empty() || !rule.choices.is_empty() || rule.waits {
+        return
+    }
+    if kind == .Number {
+        rule.kind = "number"
+    } else if kind == .Bool {
+        rule.choices = ["true", "false"]
+    }
+}
+
+/// The rule for `path#attr`.
+pub fn rule_at(t: Tree, r: Ref) -> Rule fails { Error } {
+    if r.attr == "value" {
+        return rule_of(t, r.path)?
+    }
+    let rule = attribute_rule(r.attr)
+    follow_kind(mut rule, meant(t, r)?)
     rule
 }
 
@@ -152,7 +178,7 @@ pub fn rule_of(t: Tree, path: str) -> Rule fails { Error } {
 pub fn attribute_rule(attr: str) -> Rule {
     let rule = no_rule()
     if attr == "form-type" {
-        rule.choices = ["int", "node", "lines"]
+        rule.choices = ["int", "node", "lines", "color"]
     } else if attr == "form-required" || attr == "form-readonly" {
         rule.choices = ["yes", "no"]
     } else if attr == "form-min" || attr == "form-max" {
@@ -174,6 +200,9 @@ pub fn expects(r: Rule) -> str {
     }
     if r.kind == "color" {
         return "a colour, such as #2f5d8c or 0xFF2F5D8C"
+    }
+    if r.kind == "number" {
+        return "a number"
     }
     if r.kind != "int" {
         return ""
@@ -229,6 +258,8 @@ pub fn complaint(t: Tree, r: Ref, rule: Rule) -> Option<str> fails { Error } {
         fits = if parts is .Some(p) { !p.is_empty() && !sources(t, p).is_empty() } else { false }
     } else if rule.kind == "color" {
         fits = is_color(value)
+    } else if rule.kind == "number" {
+        fits = is_number(value)
     } else if rule.kind == "int" {
         let n = parse_int(value)
         fits = if n is .Some(i) { i >= (rule.min ?? i) && i <= (rule.max ?? i) } else { false }
@@ -267,7 +298,7 @@ pub struct Problem {
 /// Adds the kinds that are offered for something new, or asked for by a rule. They may have no nodes yet.
 fn offered(t: Tree, mut out: Set<u64>) -> () fails { Error } {
     for i in 1..t.nodes.len() {
-        let named = if t.nodes[i].name == "new" && path_of(t, i).starts_with("ui.") { t.nodes[i].attrs.get_cloned("value") ?? "" } else { t.nodes[i].attrs.get_cloned("form-kind") ?? "" }
+        let named = if t.nodes[i].name == "new" && path_of(t, i).starts_with("ui.") { text_at(t, i, "value") ?? "" } else { text_at(t, i, "form-kind") ?? "" }
         if named.is_empty() {
             continue
         }

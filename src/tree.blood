@@ -6,7 +6,7 @@ pub struct Node {
     pub parent: u64
     pub isa: Option<u64>
     pub children: Vec<u64>
-    pub attrs: Map<str, str>
+    pub attrs: Map<str, Value>
 }
 
 /// The whole model in memory, by index. The root is 0 and has no name.
@@ -27,6 +27,7 @@ pub struct Ref {
 pub struct Found {
     pub node: u64
     pub value: str
+    pub kind: Kind
 }
 
 pub fn parse_ref(text: str) -> Ref {
@@ -123,10 +124,17 @@ pub fn sources(t: Tree, path: Vec<str>) -> Vec<u64> {
 /// The attribute as the most specific source has it, unexpanded.
 pub fn lookup(t: Tree, path: Vec<str>, attr: str) -> Option<Found> {
     for id in sources(t, path) {
-        let hit = t.nodes[id].attrs.get_cloned(attr)
-        if hit is .Some(v) {
-            return .Some(Found { node: id, value: v.clone() })
+        if t.nodes[id].attrs.get_view(attr) is .Some(v) {
+            return .Some(Found { node: id, value: v.text.clone(), kind: v.kind })
         }
+    }
+    .None
+}
+
+/// The text of an attribute that a stored node has itself, unexpanded.
+pub fn text_at(t: Tree, id: u64, attr: str) -> Option<str> {
+    if t.nodes[id].attrs.get_view(attr) is .Some(v) {
+        return .Some(v.text.clone())
     }
     .None
 }

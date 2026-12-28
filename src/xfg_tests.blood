@@ -211,7 +211,7 @@ test "templates can mark places without touching the model" {
 }
 
 fn text_of(text: str) -> str {
-    let made = try expand(Tree { nodes: [Node { name: "", parent: 0, isa: .None, children: [], attrs: Map.new<str, str>() }] }, Map.new<str, str>(), [], text)
+    let made = try expand(Tree { nodes: [Node { name: "", parent: 0, isa: .None, children: [], attrs: Map.new<str, Value>() }] }, Map.new<str, Value>(), [], text)
     match made {
         .Ok(s) => s.clone()
         .Err(e) => describe(e)
@@ -246,7 +246,7 @@ struct Dump { line: str }
 /// Every row of the model, as text.
 fn dump() -> str needs { sql.Db } fails { sql.Error } {
     let out = ""
-    for q in ["SELECT 'n' || id || '|' || coalesce(parent, '') || '|' || name || '|' || coalesce(isa, '') || '|' || pos AS line FROM node ORDER BY id", "SELECT 'a' || node || '|' || name || '|' || value AS line FROM attr ORDER BY node, name", "SELECT 't' || name || '|' || body || '|' || entry AS line FROM template ORDER BY name"] {
+    for q in ["SELECT 'n' || id || '|' || coalesce(parent, '') || '|' || name || '|' || coalesce(isa, '') || '|' || pos AS line FROM node ORDER BY id", "SELECT 'a' || node || '|' || name || '|' || type || '|' || value AS line FROM attr ORDER BY node, name", "SELECT 't' || name || '|' || body || '|' || entry AS line FROM template ORDER BY name"] {
         for d in sql.unsafe_raw(q).query_as<Dump>()? {
             out.push("${d.line}\n")
         }

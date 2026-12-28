@@ -156,7 +156,7 @@ fn level_at(t: xfg.Tree, view: str) -> Level fails { xfg.Error } {
         show: ui_list(t, view, "show")?
         skip: ui_list(t, view, "skip")?
         fields: ui_list(t, view, "fields")?
-        order: ui_text(t, view, "order")? == "yes"
+        order: xfg.is_yes(ui_text(t, view, "order")?)
         pick: ui_text(t, view, "pick")?
         pick_level: ui_text(t, view, "pick_level")?
         pick_within: ui_text(t, view, "pick_within")?
@@ -684,7 +684,7 @@ fn level_page(t: xfg.Tree, f: Frame, view: str) -> html.Html fails { xfg.Error }
     let b = html.Buffer.new()
     begin(mut b, f)
     ui_crumbs(mut b, t, l, "")?
-    columns(mut b, ui_columns(t, view, "")?, ui_text(t, UI, "columns")? == "yes")
+    columns(mut b, ui_columns(t, view, "")?, xfg.is_yes(ui_text(t, UI, "columns")?))
     b.element("h1", [], l.title)
     level_list(mut b, t, l, "", xfg.problems(t)?)?
     end(move b)?
@@ -717,7 +717,7 @@ fn item_page(t: xfg.Tree, f: Frame, view: str, item: str) -> html.Html fails { x
     let b = html.Buffer.new()
     begin(mut b, f)
     ui_crumbs(mut b, t, l, item)?
-    columns(mut b, ui_columns(t, view, item)?, ui_text(t, UI, "columns")? == "yes")
+    columns(mut b, ui_columns(t, view, item)?, xfg.is_yes(ui_text(t, UI, "columns")?))
     b.element("h1", [], called(t, l, item))
     let kind = kind_name(t, l, item)?
     if !kind.is_empty() {
@@ -882,7 +882,7 @@ fn put_item(t: xfg.Tree, form: Vec<(str, str)>, edits: Vec<Edit>, ticks: Vec<Tic
         if e.value.is_empty() && e.row.own {
             xfg.reset(r)?
         } else {
-            xfg.set(r, with_ends(e.value, e.row.raw))?
+            xfg.assign(r, xfg.draft_for(t, r, with_ends(e.value, e.row.raw))?)?
         }
     }
     for x in ticks {

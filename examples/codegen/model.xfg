@@ -8,13 +8,15 @@ kinds {
     py_literal = "$(json:this)"
   }
   int {
+    # So that a new one is a number too when it is set.
+    form-type = "int"
     c_type = "long"
     c_print = "print_int"
-    c_literal = "$(this)"
+    c_literal = "$(c:this)"
     py_type = "int"
-    py_literal = "$(this)"
+    py_literal = "$(json:this)"
   }
-  port { isa = "kinds.int" min = "1" max = "65535" }
+  port { isa = "kinds.int" min = 1 max = 65535 }
   # Another type, named by the field's `of`. Its value is an object in the fleet.
   record {
     c_type = "$($(this#of)#name)"
@@ -38,21 +40,21 @@ types {
   host {
     fields {
       name { isa = "kinds.text" value = "unnamed" }
-      cores { isa = "kinds.int" value = "1" }
+      cores { isa = "kinds.int" value = 1 }
     }
   }
   server {
     isa = "types.host"
-    fields { port { isa = "kinds.port" value = "80" } }
+    fields { port { isa = "kinds.port" value = 80 } }
   }
 }
 
 # The objects the generated program makes, ordered in the same way.
 fleet {
   shop { isa = "types.site" fields { label { value = "shop" } } }
-  db1 { isa = "types.host" fields { name { value = "db1" } cores { value = "16" } } }
+  db1 { isa = "types.host" fields { name { value = "db1" } cores { value = 16 } } }
   web1 { isa = "types.server" fields { name { value = "web1" } } }
-  web2 { isa = "types.server" fields { name { value = "web2" } port { value = "8080" } } }
+  web2 { isa = "types.server" fields { name { value = "web2" } port { value = 8080 } } }
 }
 
 # How to build it.

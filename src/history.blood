@@ -12,7 +12,11 @@ fn template_json(row: str) -> str {
     "json_object('body', ${row}body, 'entry', ${row}entry)"
 }
 
-/// The tables and triggers of the change log, one statement each.
+fn attr_json(row: str) -> str {
+    "json_object('value', ${row}value, 'type', ${row}type)"
+}
+
+/// The tables and triggers of the change log as they first were, one statement each.
 pub fn history_schema() -> Vec<str> {
     let out = [
         "CREATE TABLE change(id INTEGER PRIMARY KEY, at INTEGER NOT NULL, what TEXT NOT NULL, state TEXT NOT NULL)",
@@ -28,6 +32,15 @@ pub fn history_schema() -> Vec<str> {
         out.push(trigger(op, Watched { tab: "template", key: "NULL, $row.name", old: if had { template_json("old.") } else { "NULL" }, new: if has { template_json("new.") } else { "NULL" } }))
     }
     out
+}
+
+/// The triggers that note values with their type.
+fn typed_triggers() -> Vec<str> {
+    [
+        trigger("INSERT", Watched { tab: "attr", key: "new.node, new.name", old: "NULL", new: attr_json("new.") }),
+        trigger("UPDATE", Watched { tab: "attr", key: "new.node, new.name", old: attr_json("old."), new: attr_json("new.") }),
+        trigger("DELETE", Watched { tab: "attr", key: "old.node, old.name", old: attr_json("old."), new: "NULL" }),
+    ]
 }
 
 /// A table to note edits of, with SQL for the `node` and `name` of an edit and for its two states.
@@ -63,6 +76,16 @@ struct NodeState {
 
 fn node_state(json: str) -> NodeState needs { sql.Db } fails { sql.Error } {
     sql"SELECT json_extract($json, '$$.parent') AS parent, json_extract($json, '$$.name') AS name, json_extract($json, '$$.isa') AS isa, json_extract($json, '$$.pos') AS pos".query_one<NodeState>()?
+}
+
+@derive(sql.Row)
+struct AttrState {
+    value: str
+    type: str
+}
+
+fn attr_state(json: str) -> AttrState needs { sql.Db } fails { sql.Error } {
+    sql"SELECT json_extract($json, '$$.value') AS value, json_extract($json, '$$.type') AS type".query_one<AttrState>()?
 }
 
 /// Starts noting edits. Run it, the edits and [[xfg.close_change]] in one transaction.
@@ -113,8 +136,13 @@ fn named(known: Map<i64, NodeState>, id: Option<i64>) -> str {
     std.text.join(back, ".")
 }
 
-/// The first line of a value, cut to a readable length.
-fn brief(value: str) -> str {
+/// The first line of a value from the log, cut to a readable length. Only text is in quotes.
+fn brief(json: str) -> str needs { sql.Db } fails { sql.Error } {
+    let state = attr_state(json)?
+    if state.type != "text" {
+        return state.value.clone()
+    }
+    let value = state.value.clone()
     let line = value.find("\n") ?? value.len()
     let end = value.floor_char_boundary(std.num.min(line, 60))
     let cut = if end < value.len() { ".." } else { "" }
@@ -130,9 +158,9 @@ fn describe_edit(known: Map<i64, NodeState>, e: Edit, at: str) -> str needs { sq
     if e.tab == "attr" {
         let what = if name == "value" { at.clone() } else { "$at#$name" }
         if e.new is .Some(new) {
-            return if e.old is .Some(old) { "$what: ${brief(old)} -> ${brief(new)}" } else { "$what = ${brief(new)}" }
+            return if e.old is .Some(old) { "$what: ${brief(old)?} -> ${brief(new)?}" } else { "$what = ${brief(new)?}" }
         }
-        return "$what unset, was ${brief(e.old ?? "")}"
+        return "$what unset, was ${brief(e.old ?? "")?}"
     }
     if e.old is .Some(old) {
         if e.new is .Some(new) {
@@ -159,7 +187,7 @@ fn row_now(e: Edit) -> Option<str> needs { sql.Db } fails { sql.Error } {
         return sql"SELECT ${sql.unsafe_raw(node_json(""))} FROM node WHERE id = $node".scalar_opt<str>()?
     }
     if e.tab == "attr" {
-        return sql"SELECT value FROM attr WHERE node = $node AND name = $name".scalar_opt<str>()?
+        return sql"SELECT ${sql.unsafe_raw(attr_json(""))} FROM attr WHERE node = $node AND name = $name".scalar_opt<str>()?
     }
     sql"SELECT ${sql.unsafe_raw(template_json(""))} FROM template WHERE name = $name".scalar_opt<str>()?
 }
@@ -194,7 +222,7 @@ fn turn(e: Edit, from: Option<str>, to: Option<str>) -> () needs { sql.Db } fail
         let pos = s.pos
         let _ = sql"INSERT INTO node(id, parent, name, isa, pos) VALUES($node, $parent, $label, $isa, $pos) ON CONFLICT(id) DO UPDATE SET parent = excluded.parent, name = excluded.name, isa = excluded.isa, pos = excluded.pos".exec()?
     } else if e.tab == "attr" {
-        let _ = sql"INSERT INTO attr(node, name, value) VALUES($node, $name, $json) ON CONFLICT(node, name) DO UPDATE SET value = excluded.value".exec()?
+        let _ = sql"INSERT INTO attr(node, name, value, type) VALUES($node, $name, json_extract($json, '$$.value'), json_extract($json, '$$.type')) ON CONFLICT(node, name) DO UPDATE SET value = excluded.value, type = excluded.type".exec()?
     } else {
         let _ = sql"INSERT INTO template(name, body, entry) VALUES($name, json_extract($json, '$$.body'), json_extract($json, '$$.entry')) ON CONFLICT(name) DO UPDATE SET body = excluded.body, entry = excluded.entry".exec()?
     }
@@ -312,11 +340,11 @@ fn node_name(state: Option<str>) -> str needs { sql.Db } {
 }
 
 /// What an edit that was taken back left behind.
-fn describe_back(e: Told) -> str needs { sql.Db } {
+fn describe_back(e: Told) -> str needs { sql.Db } fails { sql.Error } {
     let name = e.name.clone() ?? ""
     if e.tab == "attr" {
         let what = if name == "value" { e.place.clone() } else { "${e.place}#$name" }
-        return if e.old is .Some(old) { "$what is ${brief(old)} again" } else { "$what is no longer set here" }
+        return if e.old is .Some(old) { "$what is ${brief(old)?} again" } else { "$what is no longer set here" }
     }
     let what = if e.tab == "template" { "template $name" } else { e.place.clone() }
     if e.old.is_none() {
@@ -365,7 +393,7 @@ pub fn outcome(c: Change) -> Vec<str> needs { sql.Db } fails { sql.Error } {
         let part = e.tab == "attr" || (e.old.is_some() && e.new.is_some())
         let above = if part { e.place.clone() } else { above_of(e.place) }
         if e.tab == "template" || !whole.contains(above) {
-            lines.push(if back { describe_back(e) } else { e.note.clone() })
+            lines.push(if back { describe_back(e)? } else { e.note.clone() })
         }
     }
     let out = [lines[i].clone() for i in 0..std.num.min(lines.len(), LOG_LINES)]

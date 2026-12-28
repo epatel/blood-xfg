@@ -1,0 +1,111 @@
+namespace xfg
+
+fn read_error(text: str) -> str needs { sql.Db } {
+    try {
+        read_texts([text.clone()])?
+        "read"
+    } catch {
+        Error { kind, what, at } => describe(Error { kind, what: what.clone(), at: at.clone() })
+        e => "database: $e"
+    }
+}
+
+/// Sets a value as the command does when no type is given.
+fn assign_text(place: str, text: str) -> str needs { sql.Db } {
+    let r = parse_ref(place)
+    try {
+        assign(r, value_for(load()?, r, text)?)?
+        let found = lookup(load()?, split_path(r.path)?, r.attr)
+        if found is .Some(f) { kind_name(f.kind) } else { "" }
+    } catch {
+        Error { kind, what, at } => describe(Error { kind, what: what.clone(), at: at.clone() })
+        e => "database: $e"
+    }
+}
+
+test "numbers and true or false are read and written without quotes" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        let text = "a = 1\nb = -0.50\nc = true\nd = \"1\"\ne {\n  value = false\n}\n"
+        read_texts([text.clone()])?
+        assert to_text(load()?) == text
+        assert explain(load()?, "e")? == "e#value = false\n  from e = false  (bool)\n"
+        for bad in ["x = 007", "x = 1.", "x = .5", "x = -", "x = 1e3", "x = True", "x = yes", "x =", "x = }", "x = 0x10"] {
+            assert read_error(bad).contains("expected a value in quotes, a number, true or false for 'x'")
+        }
+        // No blanks are needed after one.
+        read_texts(["f{value=80}g{value=true#note\n}"])?
+        assert value_of(load()?, parse_ref("f"))? == "80"
+        assert value_of(load()?, parse_ref("g"))? == "true"
+    }
+}
+
+test "a quoted number stays text for the language that is generated" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["port { value = 80 } old { value = \"80\" } on { value = true } same { value = \"$$(port)\" } url { value = \"$$(port)/\" } deep { value = \"$$($$(same#name))\" } from { isa = \"port\" }"])?
+        let t = load()?
+        let as_text = [("old", "\"80\""), ("url", "\"80/\"")]
+        for x in as_text {
+            assert expand(t, Map.new<str, Value>(), [], "$$(json:${x.0})")? == x.1
+        }
+        for language in ["blood", "c", "dart", "json", "sh", "sql", "xml"] {
+            for name in ["port", "same", "deep", "from"] {
+                assert expand(t, Map.new<str, Value>(), [], "$$($language:$name)")? == "80"
+            }
+            assert expand(t, Map.new<str, Value>(), [], "$$($language:on)")? == "true"
+        }
+        assert expand(t, Map.new<str, Value>(), [], "$$(port) $$(old)")? == "80 80"
+        assert expand(t, Map.new<str, Value>(), [], "$$(calc:$$(port)+1)")? == "81"
+        let body = "%file:f%\n%set:a=$$(port)%\n%set:b=$$(port)1%\n%set:old#value=$$(on)%\n$$(json:a) $$(json:b) $$(json:old)\n%ifeq:on=true%\nyes\n%endif%\n%endfile%\n"
+        assert generate(t, [Template { name: "t", body, entry: true }])?[0].text == "80 \"801\" true\nyes\n"
+    }
+}
+
+test "setting a value keeps what kind it is" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["kind { port { value = 80 } on { value = true } name { value = \"x\" } } ruled { form-type = \"int\" } web { isa = \"kind\" }"])?
+        assert assign_text("web.port", "8080") == "number"
+        assert assign_text("web.port", "many") == "refused: 'many' is not a number"
+        // A reference is text, and what it hides still says what is meant.
+        assert assign_text("web.port", "$$(kind.port)") == "text"
+        assert assign_text("web.port", "81") == "number"
+        assert assign_text("web.port", "") == "text"
+        assert assign_text("web.port", "many") == "refused: 'many' is not a number"
+        assert assign_text("web.on", "false") == "bool"
+        assert assign_text("web.on", "no") == "refused: 'no' is not true or false"
+        assert assign_text("web.name", "12") == "text"
+        assert assign_text("new", "12") == "text"
+        assert assign_text("ruled", "12") == "number"
+        // What a rule allows beside the kind is text.
+        read_texts(["size { value = 80 form-choices = \"80, auto\" }"])?
+        assert assign_text("size", "auto") == "text"
+        assert draft_for(load()?, parse_ref("web.on"), "maybe")?.kind == .Bool
+        // Rules don't stop the command.
+        assert assign_text("ruled", "many") == "text"
+        let t = load()?
+        assert rule_of(t, "web.on")?.choices == ["true", "false"]
+        assert expects(rule_of(t, "web.port")?) == "a number"
+        assert expects(rule_of(t, "web.name")?).is_empty()
+        assert [p.path.clone() for p in problems(t)?] == ["ruled"]
+    }
+}
+
+test "a changed kind is a change, and can be undone" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        set(parse_ref("port"), "80")?
+        let before = dump()?
+        open_change("set port 80 --type number")?
+        assign(parse_ref("port"), value_as("80", .Number)?)?
+        assert close_change()?
+        assert show_log("")?.contains("port: \"80\" -> 80\n")
+        let after = dump()?
+        assert before != after
+        let _ = undo()?
+        assert dump()? == before
+        let _ = redo()?
+        assert dump()? == after
+    }
+}

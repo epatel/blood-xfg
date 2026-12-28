@@ -54,6 +54,13 @@ fn double_quoted(text: str, language: str) -> str {
     out.to_str() ?? ""
 }
 
+/// A value written for a language: numbers and true or false as they are, text as [[xfg.quote_for]]
+/// has it.
+pub fn quote_value(language: str, value: Value) -> str fails { Error } {
+    let quoted = quote_for(language, value.text)?
+    if value.kind == .Text { quoted } else { value.text.clone() }
+}
+
 /// `text` written so that `language` reads it back unchanged. All but `xml` add the quotes.
 pub fn quote_for(language: str, text: str) -> str fails { Error } {
     if language == "c" || language == "json" || language == "blood" || language == "dart" {

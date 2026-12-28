@@ -88,7 +88,7 @@ fn trace_piece(mut out: Traced, text: str, base: u64, written: bool) -> () {
 }
 
 /// Works out the inner references of `text`, or nothing when one fails.
-fn trace(t: Tree, vars: Map<str, str>, scope: Vec<str>, text: str, base: u64) -> Option<Traced> {
+fn trace(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str, base: u64) -> Option<Traced> {
     let out = Traced { text: "", from: [] }
     let from: u64 = 0
     loop {
@@ -154,7 +154,7 @@ fn watch_variable(t: Tree, r: Traced, from: u64, to: u64, key: str, mut w: Watch
 }
 
 /// Looks at one reference, written as `text` at `base` in the text called `key`, and at the values it leads to.
-fn watch_ref(t: Tree, vars: Map<str, str>, scope: Vec<str>, text: str, base: u64, key: str, use: Use, depth: u64, mut w: Watch) -> () {
+fn watch_ref(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str, base: u64, key: str, use: Use, depth: u64, mut w: Watch) -> () {
     if depth > MAX_DEPTH {
         return
     }
@@ -216,7 +216,7 @@ fn watch_ref(t: Tree, vars: Map<str, str>, scope: Vec<str>, text: str, base: u64
 }
 
 /// Looks at a stored value as it is read at `place`.
-fn watch_value(t: Tree, vars: Map<str, str>, place: Vec<str>, attr: str, f: Found, depth: u64, mut w: Watch) -> () {
+fn watch_value(t: Tree, vars: Map<str, Value>, place: Vec<str>, attr: str, f: Found, depth: u64, mut w: Watch) -> () {
     if !f.value.contains("$(") {
         return
     }
@@ -228,7 +228,7 @@ fn watch_value(t: Tree, vars: Map<str, str>, place: Vec<str>, attr: str, f: Foun
 }
 
 /// Looks at each reference in a text.
-fn watch_text(t: Tree, vars: Map<str, str>, scope: Vec<str>, text: str, base: u64, key: str, depth: u64, mut w: Watch) -> () {
+fn watch_text(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str, base: u64, key: str, depth: u64, mut w: Watch) -> () {
     let from: u64 = 0
     loop {
         let open = text.find_from("$(", from) ?? text.len()
@@ -249,7 +249,7 @@ fn watch_text(t: Tree, vars: Map<str, str>, scope: Vec<str>, text: str, base: u6
 }
 
 /// Looks at a line of a template as it is run.
-fn watch_line(t: Tree, vars: Map<str, str>, scope: Vec<str>, name: str, line: str, i: u64, mut w: Watch) -> () {
+fn watch_line(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, line: str, i: u64, mut w: Watch) -> () {
     if !w.on {
         return
     }
@@ -334,8 +334,8 @@ fn watch_places(t: Tree, path: Vec<str>, from: Vec<u64>, named: Set<u64>, mut ab
     for id in from {
         for attr in t.nodes[id].attrs.keys_view() {
             if done.insert(attr.clone()) && named.contains(id) {
-                let found = Found { node: id, value: t.nodes[id].attrs.get_cloned(attr) ?? "" }
-                watch_value(t, Map.new<str, str>(), path, attr, found, 0, mut w)
+                let found = Found { node: id, value: text_at(t, id, attr) ?? "", kind: .Text }
+                watch_value(t, Map.new<str, Value>(), path, attr, found, 0, mut w)
             }
         }
     }
@@ -435,7 +435,7 @@ pub fn plan_rename(t: Tree, lib: Vec<Template>, path: str, new: str) -> Renaming
     let named = Set.new<u64>()
     for i in 0..t.nodes.len() {
         for attr in t.nodes[i].attrs.keys_view() {
-            let text = t.nodes[i].attrs.get_cloned(attr) ?? ""
+            let text = text_at(t, i, attr) ?? ""
             if text.contains("$(") && text.contains(old) {
                 let _ = named.insert(i)
             }
@@ -451,7 +451,7 @@ pub fn plan_rename(t: Tree, lib: Vec<Template>, path: str, new: str) -> Renaming
         let lines = body_lines(x.body)
         for i in 0..lines.len() {
             if !w.seen.contains("t ${x.name} $i") {
-                watch_line(t, Map.new<str, str>(), [], x.name, lines[i], i, mut w)
+                watch_line(t, Map.new<str, Value>(), [], x.name, lines[i], i, mut w)
             }
         }
     }
@@ -469,7 +469,7 @@ pub fn plan_rename(t: Tree, lib: Vec<Template>, path: str, new: str) -> Renaming
     for i in 0..t.nodes.len() {
         let at = path_of(t, i)
         for attr in t.nodes[i].attrs.keys_view() {
-            let text = t.nodes[i].attrs.get_cloned(attr) ?? ""
+            let text = text_at(t, i, attr) ?? ""
             let changed = ""
             if w.marks.get_cloned("v $i $attr") is .Some(marks) {
                 changed = put_name(text, marks, old, new)
@@ -489,7 +489,7 @@ pub fn plan_rename(t: Tree, lib: Vec<Template>, path: str, new: str) -> Renaming
                 }
             }
             if !changed.is_empty() && changed != text {
-                next.nodes[i].attrs.insert(attr.clone(), changed.clone())
+                next.nodes[i].attrs.insert(attr.clone(), text_value(changed))
                 out.values.push(ValueEdit { path: at.clone(), attr: attr.clone(), old: text, new: changed })
             }
         }
