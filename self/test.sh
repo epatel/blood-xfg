@@ -1,6 +1,6 @@
 #!/bin/sh
-# Generates commands.blood with xfg and checks it the way a self-hosting compiler is checked: the
-# xfg built from the generated file has to generate the same file. --write updates commands.blood.
+# Generates src/commands.blood with xfg and checks it the way a self-hosting compiler is checked: the
+# xfg built from the generated file has to generate the same file. --write updates it.
 # To start without a working commands.blood, set XFG to an xfg that is already built.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
@@ -22,19 +22,19 @@ generate "$XFG" "$work/one"
 new=$work/one/out/commands.blood
 
 if [ "$1" = --write ]; then
-    cp "$new" "$root/commands.blood"
-    echo "wrote commands.blood"
-elif ! diff "$root/commands.blood" "$new"; then
+    cp "$new" "$root/src/commands.blood"
+    echo "wrote src/commands.blood"
+elif ! diff "$root/src/commands.blood" "$new"; then
     echo "FAILED: commands.blood is out of date; run sh self/test.sh --write"
     exit 1
 else
     echo "ok: commands.blood is up to date"
 fi
 
-mkdir "$work/src"
-cp "$root"/*.blood "$root/package.lock" "$work/src"
-cp "$new" "$work/src/commands.blood"
-(cd "$work/src" && blood build xfg.main -o "$work/xfg2" > /dev/null)
+mkdir "$work/pkg"
+cp -R "$root/src" "$root/package.blood" "$root/package.lock" "$work/pkg"
+cp "$new" "$work/pkg/src/commands.blood"
+(cd "$work/pkg" && blood build xfg.main -o "$work/xfg2" > /dev/null)
 generate "$work/xfg2" "$work/two"
 cmp "$new" "$work/two/out/commands.blood"
 echo "ok: the generated xfg generates itself"
@@ -43,8 +43,8 @@ echo "ok: the generated xfg generates itself"
 cd "$work/two"
 "$work/xfg2" set 'enums.Xfg.commands.Fly#help' 'Not handled anywhere'
 "$work/xfg2" gen out > /dev/null
-cp out/commands.blood "$work/src/commands.blood"
-if (cd "$work/src" && blood check > "$work/check.txt" 2>&1); then
+cp out/commands.blood "$work/pkg/src/commands.blood"
+if (cd "$work/pkg" && blood check > "$work/check.txt" 2>&1); then
     echo "FAILED: a command without a handler was accepted"
     exit 1
 fi

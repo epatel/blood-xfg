@@ -59,8 +59,8 @@ files of the original xfg, once they are UTF-8 (`iconv -f ISO-8859-1 -t UTF-8`).
 
 ## Generating xfg
 
-`commands.blood`, the definition of xfg's own commands, is generated from [`self`](self). To change a
-command, edit `self/model.xfg` and run `sh self/test.sh --write`, then handle it in `main.blood`: Blood
+`src/commands.blood`, the definition of xfg's own commands, is generated from [`self`](self). To change a
+command, edit `self/model.xfg` and run `sh self/test.sh --write`, then handle it in `src/main.blood`: Blood
 refuses a `match` that leaves a command out. Without `--write`, the script checks that the file is up to
 date, and that an xfg built from the generated file generates the same file again.
 

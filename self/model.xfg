@@ -1,4 +1,4 @@
-# The commands of xfg itself. commands.blood is generated from this.
+# The commands of xfg itself. src/commands.blood is generated from this.
 
 # What a command can take. `type` is the Blood type and `options` go to the parser.
 kinds {

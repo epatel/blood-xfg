@@ -1,6 +1,7 @@
 Package {
     name: "xfg"
     version: "0.1.0"
+    src: "src"
     entry: "xfg.main"
     deps: [
         Dep { name: "sql", source: .Blood, caps: [.Clock] }
