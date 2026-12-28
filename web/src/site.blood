@@ -167,8 +167,11 @@ fn plan_of(t: xfg.Tree, lib: Vec<xfg.Template>, id: u32, form: Vec<(str, str)>) 
         30 => Plan { path: place, lines: told_edits(t, form)?, action: "/ui/save", button: "Save" }
         37 => Plan { path: "", lines: compare("${text_in(form, "was")}\n", if text_in(form, "cut").is_empty() { "$value\n" } else { "" }), action: "/line", button: "Save" }
         39 => Plan { path: "", lines: told_another(form), action: "/another", button: "Add" }
-        22 => Plan { path: place, lines: compare("$place\n${xfg.show_tree(t, place)?}", ""), action: "/remove", button: "Delete" }
+        22 => Plan { path: place, lines: compare("$place\n${xfg.show_tree(t, place)?}", ""), action: "/remove", button: "Delete", refer: xfg.referring(t, lib, place) }
         _ => {
+            if !text_in(form, "cut").is_empty() {
+                return Plan { path: xfg.parse_ref(place).path, lines: compare("$was\n", ""), action: "/set", button: "Save" }
+            }
             let list = typed_in(form)
             if list.len() < 2 && value != was {
                 return Plan { path: xfg.parse_ref(place).path, lines: compare("$was\n", "$value\n"), action: "/set", button: "Save" }
@@ -374,7 +377,7 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock, s
     let place = text_in(form, "place")
     let value = text_in(form, "value")
     let r = xfg.parse_ref(place)
-    match id {
+    match if id == 10 && !text_in(form, "cut").is_empty() { 11 } else { id } {
         10 => {
             let t = xfg.load_with_files()?
             check_seen(t, form, r)?
@@ -540,9 +543,20 @@ fn with_did(page: str, did: str) -> str {
 
 fn change(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
     let at = text_in(form, "at")
+    // Asked for beside a file, which has to be there afterwards.
+    let cut = at.starts_with("/file?") && !text_in(form, "cut").is_empty()
     let before = if at.starts_with("/file?") { make(xfg.load_with_files()?, xfg.templates()?).files } else { [] }
     let mark = sql.tx_write { mut tx =>
-        provide { sql.InTx(tx.id()) } { apply(id, form)? }
+        provide { sql.InTx(tx.id()) } {
+            let done = apply(id, form)?
+            if cut && (id == 10 || id == 22) {
+                let made = make(xfg.load_with_files()?, xfg.templates()?)
+                if !made.wrong.is_empty() {
+                    fail xfg.error(.Refused, "the files can't be made without it: ${made.wrong}")
+                }
+            }
+            done
+        }
     }?
     if id == 17 {
         return http.Response.empty(303).with_header("Location", "/files")
@@ -570,6 +584,16 @@ fn change(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.s
             if x.path == name {
                 let left = text_in(query, "left")
                 to = look_link(name, part, left)
+                if cut && id != 37 && (left.is_empty() || left == "all") {
+                    // The part may be gone, and then its number is of another.
+                    let same: Option<u64> = if id == 10 { part_after(x, form, part ?? 0) } else { .None }
+                    to = look_link(name, .None, left)
+                    if same is .Some(n) {
+                        if x.marks[n].scope == text_in(form, "scope") {
+                            to = look_link(name, same, left)
+                        }
+                    }
+                }
                 if left.is_empty() || left == "all" {
                     if id == 37 {
                         to = look_link(name, .Some(part_after(x, form, part ?? 0) ?? part ?? 0), left)

@@ -397,6 +397,50 @@ fn named_path(t: Tree, nodes: Set<u64>, text: str, new: str) -> Option<str> {
     if changed { .Some(std.text.join(out, ".")) } else { .None }
 }
 
+/// Something that refers to a node: a value at `path`, or a line of a template, or else only words.
+pub struct Referrer {
+    pub text: str
+    pub path: str = ""
+    pub template: str = ""
+    pub line: u64 = 0
+}
+
+/// What refers to the stored node at `path` or to something in it, from elsewhere: values and lines of
+/// templates as they are, and uses of its name that can't be decided.
+pub fn referring(t: Tree, lib: Vec<Template>, path: str) -> Vec<Referrer> {
+    let name = "gone"
+    while any_named(t, name) {
+        name.push("_")
+    }
+    // One that only sets an inherited node can't be renamed, and what refers to it still finds that.
+    let plan: Option<Renaming> = try plan_rename(t, lib, path, name)
+    let .Some(r) = plan else {
+        return []
+    }
+    let out: Vec<Referrer> = []
+    for e in r.values {
+        if !within(e.path, path) {
+            out.push(Referrer { text: "${e.path}${if e.attr == "value" { "" } else { "#" }}${if e.attr == "value" { "" } else { e.attr }} = ${e.old}", path: e.path.clone() })
+        }
+    }
+    for e in r.lines {
+        out.push(Referrer { text: "template ${e.name}:${e.line}: ${e.old.trim()}", template: e.name.clone(), line: e.line })
+    }
+    for l in r.look {
+        out.push(Referrer { text: l.clone() })
+    }
+    out
+}
+
+fn any_named(t: Tree, name: str) -> bool {
+    for n in t.nodes {
+        if n.name == name {
+            return true
+        }
+    }
+    false
+}
+
 /// Works out what giving the node at `path` the name `new` takes. Changes nothing.
 pub fn plan_rename(t: Tree, lib: Vec<Template>, path: str, new: str) -> Renaming fails { Error } {
     check_name(new)?

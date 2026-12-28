@@ -139,7 +139,12 @@ h3 { margin: 16px 0 6px; font: 600 13.5px/1.5 var(--mono); overflow-wrap: anywhe
 #origin p + p { margin-top: 6px; }
 #origin h2 { margin: 14px 0 2px; font-size: 13px; }
 #origin .chosen { display: block; white-space: pre-wrap; padding: 3px 8px; background: var(--paper); border-radius: 3px; }
-.lens.trying > .code { display: none; }
+.lens.trying:not(.nothing) > .code { display: none; }
+@media (min-width: 681px) {
+  .lens.nothing { grid-template-rows: auto 1fr; }
+  .lens.nothing > :is(#effect, .code) { grid-column: 1; }
+  .lens.nothing > #origin { grid-column: 2; grid-row: 1 / span 2; }
+}
 .lens #effect h2:first-child { margin-top: 0; }
 .tweak { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
 .tweak > * { flex: 1 0 100%; min-width: 0; }

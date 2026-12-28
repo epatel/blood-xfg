@@ -139,6 +139,8 @@ struct Plan {
     button: str
     /// What the change may break and can't mend.
     look: Vec<str> = []
+    /// What refers to something that goes away.
+    refer: Vec<xfg.Referrer> = []
 }
 
 /// What a change does, with a button to go through with it.
@@ -153,7 +155,7 @@ fn preview_page(f: Frame, plan: Plan, form: Vec<(str, str)>, before: Made, after
     b.open("section", [("id", "plan")])
     if plan.action == "/rename" {
         b.element("h2", [], "In the model and the templates")
-    } else if plan.action == "/another" {
+    } else if plan.action == "/another" || plan.action == "/remove" {
         b.element("h2", [], "In the model")
     }
     show_lines(mut b, plan.lines)
@@ -173,6 +175,32 @@ fn preview_page(f: Frame, plan: Plan, form: Vec<(str, str)>, before: Made, after
         for l in plan.look {
             b.open("li", [])
             b.element("code", [], l)
+            b.close("li")
+        }
+        b.close("ul")
+        b.close("section")
+    }
+    // Beside a file it is refused then.
+    let blocked = !after.wrong.is_empty() && f.at.starts_with("/file?") && !text_in(form, "cut").is_empty() && plan.action != "/line"
+    if blocked || !plan.refer.is_empty() {
+        b.open("section", [("id", "look")])
+        if blocked {
+            b.element("h2", [("class", "blocked")], "It can't be removed yet")
+            b.element("p", [], if plan.refer.is_empty() { "The files need it. Nothing is removed." } else { "The files need it, so nothing is removed. Change these first:" })
+        } else {
+            b.element("h2", [], "These still refer to it")
+            b.element("p", [], "They stay as they are, so look at them too.")
+        }
+        b.open("ul", [("class", "nodes")])
+        for l in plan.refer {
+            b.open("li", [])
+            if !l.path.is_empty() {
+                b.element("a", [("href", link(l.path))], l.text)
+            } else if !l.template.is_empty() {
+                b.element("a", [("href", line_link(l.template, l.line))], l.text)
+            } else {
+                b.element("code", [], l.text)
+            }
             b.close("li")
         }
         b.close("ul")

@@ -905,3 +905,38 @@ test "what is left out of a file is shown, and brought in" {
         assert get("/file?name=f&left=9").starts_with("200 ")
     }
 }
+
+test "a node and a value are removed from a file" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
+        sample()?
+        xfg.set(xfg.parse_ref("site.blog.port"), "81")?
+        xfg.set(xfg.parse_ref("site.shop.port"), "82")?
+        xfg.set(xfg.parse_ref("main"), "site.blog")?
+        xfg.set(xfg.parse_ref("site.blog.pic"), "p")?
+        xfg.put_template(xfg.Template { name: "t", body: "%file:f%\n%block:site%\n%ifdef:this.port%\n$$(this#name) $$(port) $$(this#path)\n%ifdef:this.pic%\n$$(pic)\n%endif%\n%endif%\n%endblock%\n%endfile%\n", entry: true })?
+        assert get("/file?name=f&part=0").contains("Remove it, with all that is in it")
+        let id = undo_id()?
+        let form: Vec<(str, str)> = [("place", "site.blog"), ("id", id), ("at", "/file?name=f&part=5"), ("cut", "yes")]
+        let shown = send("/preview/remove", form)
+        assert shown.contains("These still refer to it") && shown.contains("<a href=\"/node?path=main\">main = site.blog</a>") && !shown.contains("can&#39;t be removed yet")
+        assert send("/remove", form) == "303 /file?name=f"
+        assert send("/undo", [("id", undo_id()?), ("at", "/file?name=f")]).starts_with("303 ")
+        // Its own value hides the inherited one, which shows again.
+        let port: Vec<(str, str)> = [("place", "site.shop.port"), ("was", "82"), ("from", "site.shop.port"), ("value", "82"), ("near_name", "t"), ("near_line", "4"), ("scope", "site.shop"), ("at", "/file?name=f&part=2"), ("cut", "yes")]
+        assert get("/file?name=f&part=2").contains("Use the one from kinds.web.port instead")
+        assert send("/preview/set", port).contains("80 site.shop")
+        assert send("/set", port) == "303 /file?name=f&part=2" && value("site.shop.port")? == "80"
+        // Nothing is left of this line.
+        let pic: Vec<(str, str)> = [("place", "site.blog.pic"), ("was", "p"), ("from", "site.blog.pic"), ("value", "p"), ("near_name", "t"), ("near_line", "6"), ("scope", "site.blog"), ("at", "/file?name=f&part=10"), ("cut", "yes")]
+        assert get("/file?name=f&part=10").contains("Remove this value")
+        assert send("/set", pic) == "303 /file?name=f"
+        // The files need this one.
+        xfg.put_template(xfg.Template { name: "u", body: "$$($$(main).port)\n", entry: true })?
+        let _ = form.pop()?
+        form[1] = ("id", undo_id()?)
+        form.push(("cut", "yes"))
+        assert send("/preview/remove", form).contains("<h2 class=\"blocked\">It can&#39;t be removed yet</h2>")
+        assert send("/remove", form).contains("the files can&#39;t be made without it")
+        assert value("site.blog.port")? == "81"
+    }
+}

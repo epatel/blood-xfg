@@ -145,6 +145,9 @@ is written, since a change to it reaches all of them. A line that the files can'
 "Why it is here" has the loops, conditions and includes that the text is inside of, the outermost first. Open one
 to change it, or to take it away with the line that ends it.
 
+What a text is made for can be removed there too, and so can a value that is set at that place. First it shows what
+goes away in every file, and what still refers to it. It is refused if the files can't be made without it.
+
 "Show lines that are left out", above a file, puts in what conditions and empty loops leave out, in grey and as the
 template has it. Click one to see what left it out, and to set the value that it waits for.
 

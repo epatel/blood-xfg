@@ -188,6 +188,12 @@ fn value_form(mut b: html.Buffer, t: xfg.Tree, o: xfg.Origin, at: str, near: Vec
     if !x.rule.help.is_empty() {
         b.element("div", [("class", "help")], x.rule.help)
     }
+    if x.own && (x.hides.is_some() || !x.rule.required) {
+        b.open("label", [])
+        b.void_element("input", [("type", "checkbox"), ("name", "cut"), ("value", "yes")])
+        b.text(if x.hides is .Some(base) { "Use the one from $base instead" } else { "Remove this value" })
+        b.close("label")
+    }
     if !x.own && !x.from.is_empty() {
         let source = if r.attr == "value" { x.from.clone() } else { "${x.from}#${r.attr}" }
         b.open("label", [])
@@ -361,6 +367,11 @@ fn tag_words(a: xfg.Around) -> str {
     }
 }
 
+/// Which line a form was opened from, to find it again.
+fn near_of(m: xfg.Span) -> Vec<(str, str)> {
+    [("near_name", m.template.clone()), ("near_line", "${m.line}"), ("scope", m.scope.clone())]
+}
+
 /// What the tag that left a line out is waiting for, with the value to change if it is one.
 fn stop_note(mut b: html.Buffer, t: xfg.Tree, a: xfg.Around, m: xfg.Span, at: str) -> () fails { xfg.Error } {
     if a.word == "block" {
@@ -376,7 +387,7 @@ fn stop_note(mut b: html.Buffer, t: xfg.Tree, a: xfg.Around, m: xfg.Span, at: st
         return
     }
     b.element("p", [], "That is not so now.")
-    let near: Vec<(str, str)> = [("near_name", m.template.clone()), ("near_line", "${m.line}"), ("scope", m.scope.clone())]
+    let near = near_of(m)
     if !a.by.is_empty() {
         value_form(mut b, t, a.by[0], at, near)?
         return
@@ -408,7 +419,7 @@ fn stop_note(mut b: html.Buffer, t: xfg.Tree, a: xfg.Around, m: xfg.Span, at: st
 }
 
 /// A line that is left out: what it says, what left it out and where it is written.
-fn left_panel(mut b: html.Buffer, t: xfg.Tree, x: xfg.Left, lib: Vec<xfg.Template>, at: str) -> () fails { xfg.Error } {
+fn left_panel(mut b: html.Buffer, undo: Option<xfg.Change>, t: xfg.Tree, x: xfg.Left, lib: Vec<xfg.Template>, at: str) -> () fails { xfg.Error } {
     if x.text.is_empty() {
         b.element("p", [], "An empty line")
     } else {
@@ -416,7 +427,7 @@ fn left_panel(mut b: html.Buffer, t: xfg.Tree, x: xfg.Left, lib: Vec<xfg.Templat
     }
     b.element("p", [("class", "help")], "Left out of the file. This is how the template has it.")
     let m = xfg.Span { from: x.at, to: x.at, by: [], template: x.template.clone(), line: x.line, scope: x.scope.clone(), because: [], around: x.around.clone() }
-    made_for_node(mut b, m.scope)
+    made_for_node(mut b, t, m.scope, undo, at)?
     around_it(mut b, t, m, lib, at, .Some(x.stop))?
     b.element("h2", [], "Written in")
     b.open("p", [])
@@ -427,7 +438,8 @@ fn left_panel(mut b: html.Buffer, t: xfg.Tree, x: xfg.Left, lib: Vec<xfg.Templat
     }
 }
 
-fn made_for_node(mut b: html.Buffer, of: str) -> () {
+/// The node that a line is for, with a way to remove it if it is stored itself.
+fn made_for_node(mut b: html.Buffer, t: xfg.Tree, of: str, undo: Option<xfg.Change>, at: str) -> () fails { xfg.Error } {
     let scope = of.clone()
     // An item of a list has no page, but what holds the list has.
     let parts = scope.split(".")
@@ -439,6 +451,20 @@ fn made_for_node(mut b: html.Buffer, of: str) -> () {
         b.open("p", [])
         node_link(mut b, scope, scope)
         b.close("p")
+        // An item goes away by changing the list.
+        if scope == of && node_at(t, scope)?.is_some() {
+            b.open("form", [("method", "post"), ("action", "/remove"), ("class", "tweak gone"), ("data-preview", "/preview/remove")])
+            hidden(mut b, "place", scope)
+            hidden(mut b, "at", at)
+            hidden(mut b, "id", if undo is .Some(c) { "${c.id}" } else { "" })
+            b.open("label", [])
+            b.void_element("input", [("type", "checkbox"), ("name", "cut"), ("value", "yes"), ("required", "")])
+            b.text("Remove it, with all that is in it")
+            b.close("label")
+            b.element("button", [], "Remove")
+            b.element("button", [("formaction", "/preview/remove")], "Preview")
+            b.close("form")
+        }
     }
 }
 
@@ -506,7 +532,7 @@ fn panel(mut b: html.Buffer, undo: Option<xfg.Change>, t: xfg.Tree, files: Vec<x
     let chosen: Option<u64> = try std.num.parse_u64(look.left)
     if chosen is .Some(k) {
         if k < file.left.len() {
-            left_panel(mut b, t, file.left[k], lib, at)?
+            left_panel(mut b, undo, t, file.left[k], lib, at)?
             b.close("aside")
             return
         }
@@ -547,7 +573,7 @@ fn panel(mut b: html.Buffer, undo: Option<xfg.Change>, t: xfg.Tree, files: Vec<x
         if r.attr == "name" && !first.stored.is_empty() {
             name_form(mut b, first, undo, at)
         } else {
-            value_form(mut b, t, first, at)?
+            value_form(mut b, t, first, at, near_of(m))?
         }
         if !first.stored.is_empty() && first.stored != r.path {
             b.open("p", [("class", "help")])
@@ -568,7 +594,7 @@ fn panel(mut b: html.Buffer, undo: Option<xfg.Change>, t: xfg.Tree, files: Vec<x
             origins(mut b, "By way of", [m.by[i].clone() for i in 1..m.by.len()])
         }
     }
-    made_for_node(mut b, m.scope)
+    made_for_node(mut b, t, m.scope, undo, at)?
     around_it(mut b, t, m, lib, at, .None)?
     b.element("h2", [], "Written in")
     b.open("p", [])
@@ -728,7 +754,7 @@ const tweaks = () => [...document.querySelectorAll('#origin .tweak')];
 // The one of them that something was typed in. The other can't be used meanwhile, or that would be lost.
 const moved = e => e.options ? !([...e.options].find(o => o.defaultSelected) ?? e.options[0])?.selected
   : e.name && e.type !== 'hidden' && 'defaultValue' in e && e.value !== e.defaultValue;
-const tweak = () => tweaks().find(f => f.matches('.another') ? [...f.elements].some(moved) : typed(f) || f.elements.cut?.checked);
+const tweak = () => tweaks().find(f => f.matches('.another') ? [...f.elements].some(moved) : !f.matches('.gone') && typed(f) || f.elements.cut?.checked);
 // What a new one needs follows from its kind and from what else is chosen.
 const refill = async form => {
   const needs = form.querySelector('.needs'), mine = form.asked = (form.asked ?? 0) + 1;
@@ -747,19 +773,24 @@ const refill = async form => {
 // While a value or a line is changed, what that does to all files is shown instead of the file.
 const tryOut = async () => {
   const mine = ++tries, form = tweak();
-  for (const f of tweaks()) f.inert = !!form && f !== form;
+  for (const f of tweaks()) {
+    f.inert = !!form && f !== form;
+    f.querySelectorAll('button:not([type])').forEach(b => { b.disabled = false; });
+  }
   if (!form) {
-    lens.classList.remove('trying');
+    lens.classList.remove('trying', 'nothing');
     document.getElementById('effect')?.remove();
     return;
   }
-  let next = null, wrong = 'xfg-web does not answer. Is it still running?';
+  let next = null, refused = false, wrong = 'xfg-web does not answer. Is it still running?';
   try {
     const reply = await fetch(form.dataset.preview, { method: 'POST', body: new URLSearchParams(new FormData(form)) });
     const page = new DOMParser().parseFromString(await reply.text(), 'text/html');
     next = page.getElementById('effect');
+    refused = !next || !!page.querySelector('.blocked');
     // A new name changes more than files, and there can be something to look at.
-    if (form.matches('.name, .another')) next?.prepend(...page.querySelectorAll('#look, #plan'));
+    const more = [...page.querySelectorAll('#look, #plan')].filter(e => e.id === 'look' || !refused && form.matches('.name, .another, .gone'));
+    next?.prepend(...more);
     wrong = page.querySelector('main p')?.textContent ?? 'No preview.';
   } catch {}
   if (mine !== tries) return;
@@ -775,6 +806,9 @@ const tryOut = async () => {
   document.getElementById('effect')?.remove();
   lens.prepend(next);
   lens.classList.add('trying');
+  // Without lines that change to show, the file stays in view, or it would look as if it went away.
+  lens.classList.toggle('nothing', !next.querySelector('.diff[data-file]'));
+  if (refused) form.querySelectorAll('button:not([type])').forEach(b => { b.disabled = true; });
 };
 // The fields as they were before they got pickers and such, to go back to.
 const firsts = new Map();
@@ -806,7 +840,7 @@ lens?.addEventListener('input', () => {
 });
 addEventListener('beforeunload', e => {
   const form = tweak();
-  if (form && form !== sending) e.preventDefault();
+  if (form && form !== sending && !form.matches('.gone')) e.preventDefault();
 });
 addEventListener('pageshow', () => { if (lens) tryOut(); });
 document.querySelector('.lens pre')?.addEventListener('click', async e => {
