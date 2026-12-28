@@ -144,6 +144,9 @@ h3 { margin: 16px 0 6px; font: 600 13.5px/1.5 var(--mono); overflow-wrap: anywhe
 .tweak label { display: flex; gap: 8px; align-items: baseline; font-size: 13px; }
 .tweak label input { flex: none; width: auto; }
 .tweak .cancel { display: none; }
+.around { margin: 2px 0; }
+.around[open] { margin-bottom: 12px; }
+#origin .around > :not(summary) { margin-left: 14px; }
 .tweak[inert] { opacity: .5; }
 .tweak.line textarea { font: 13.5px/1.5 var(--mono); }
 .trying .tweak:not([inert]) .cancel { display: block; }

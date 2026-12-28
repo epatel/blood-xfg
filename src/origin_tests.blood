@@ -50,3 +50,15 @@ test "an empty line says what made it" {
         assert told(f) == "2 [a] \n3 [] \n4 [] none\n5 [b] \n8 [c] "
     }
 }
+
+test "a line says which tags it is inside of" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let f = traced("list { a { value = 1 } b { } } l { value = [\"p\"] }",
+            "%block:list%\n%ifdef:this#value%\n%iflast%\n%else%\n$$(this)\n%endif%\n%endif%\n%endblock%\n%block:l%\n$$(this)\n%endblock%\n%local:list%\n%ifeq:a=2%\n%else%\nx\n%endif%\n%endlocal%\n")?
+        let said = [std.text.join(["${a.word}:${a.says}:${a.line}${if a.other { "!" } else { "" }}" for a in m.around], " ") for m in f.marks]
+        assert said == ["file:f:1 block:list:2 ifdef:list.a#value:3 iflast::4!", "file:f:1 each:l:10", "file:f:1 local:list:13 ifeq:a=2:14!"]
+        assert f.marks[0].around[2].by == [Origin { place: "list.a", stored: "list.a" }]
+        let body = "%block:x%\n%ifdef:y%\na\n%else%\nb\n%endif%\n%endblock%\n"
+        assert tag_end(body, 1)? == .Some((7, .None)) && tag_end(body, 2)? == .Some((6, .Some(4))) && tag_end(body, 3)? == .None
+    }
+}

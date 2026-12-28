@@ -204,26 +204,33 @@ fn written(files: Vec<xfg.OutFile>, m: xfg.Span) -> (u64, u64) {
 }
 
 /// Changes the line of a template that a part is written by. It may become several lines.
-fn line_form(mut b: html.Buffer, x: xfg.Template, m: xfg.Span, at: str) -> () {
+fn line_form(mut b: html.Buffer, x: xfg.Template, at_line: u64, m: xfg.Span, at: str) -> () fails { xfg.Error } {
     let body = x.body.replace("\r\n", "\n")
     let lines = body.split("\n")
-    if m.line > lines.len() {
+    if at_line > lines.len() {
         return
     }
-    let line = lines[m.line - 1]
+    let line = lines[at_line - 1]
     b.open("form", [("method", "post"), ("action", "/line"), ("class", "tweak line"), ("data-preview", "/preview/line")])
-    hidden(mut b, "place", "${m.template}, line ${m.line}")
-    hidden(mut b, "name", m.template)
-    hidden(mut b, "line", "${m.line}")
+    hidden(mut b, "place", "${x.name}, line $at_line")
+    hidden(mut b, "name", x.name)
+    hidden(mut b, "line", "$at_line")
+    // What to come back to.
+    hidden(mut b, "near_name", m.template)
+    hidden(mut b, "near_line", "${m.line}")
     hidden(mut b, "scope", m.scope)
     hidden(mut b, "body", body)
     hidden(mut b, "was", line)
     hidden(mut b, "at", at)
-    b.element("textarea", [("name", "value"), ("rows", "${std.num.min(line.len() / 34 + 1, 8)}"), ("aria-label", "Line ${m.line} of ${m.template}"), ("spellcheck", "false")], "\n$line")
-    b.open("label", [])
-    b.void_element("input", [("type", "checkbox"), ("name", "cut"), ("value", "yes")])
-    b.text("Remove this line")
-    b.close("label")
+    b.element("textarea", [("name", "value"), ("rows", "${std.num.min(line.len() / 34 + 1, 8)}"), ("aria-label", "Line $at_line of ${x.name}"), ("spellcheck", "false")], "\n$line")
+    let end = xfg.tag_end(body, at_line)?
+    let cut = if end is .Some(e) { if e.1.is_some() || line.trim().starts_with("%file") { "" } else { "Remove this and line ${e.0}, where it ends" } } else { "Remove this line" }
+    if !cut.is_empty() {
+        b.open("label", [])
+        b.void_element("input", [("type", "checkbox"), ("name", "cut"), ("value", "yes")])
+        b.text(cut)
+        b.close("label")
+    }
     b.element("button", [], "Save")
     b.element("button", [("formaction", "/preview/line")], "Preview")
     b.close("form")
@@ -241,11 +248,24 @@ fn with_line(lib: Vec<xfg.Template>, form: Vec<(str, str)>) -> xfg.Template fail
     if body != text_in(form, "body") || line == 0 || line > lines.len() || lines[line - 1] != text_in(form, "was") {
         fail xfg.error(.Refused, "the template $name was changed by someone else meanwhile")
     }
+    let cut = !text_in(form, "cut").is_empty()
+    let end: u64 = 0
+    if cut {
+        if xfg.tag_end(body, line)? is .Some(e) {
+            if e.1.is_some() {
+                fail xfg.error(.Refused, "it has an %else%, so take it out in the template editor")
+            }
+            end = e.0
+        }
+    }
     let next: Vec<str> = []
     for i in 0..lines.len() {
+        if i + 1 == end {
+            continue
+        }
         if i != line - 1 {
             next.push(lines[i].clone())
-        } else if text_in(form, "cut").is_empty() {
+        } else if !cut {
             next.push(text_in(form, "value"))
         }
     }
@@ -254,20 +274,82 @@ fn with_line(lib: Vec<xfg.Template>, form: Vec<(str, str)>) -> xfg.Template fail
 
 /// The part to show after a line was changed: one by the same line for the same node, near where it was.
 fn part_after(f: xfg.OutFile, form: Vec<(str, str)>, was: u64) -> u64 {
-    let line = std.num.parse_u64(text_in(form, "line")) ?? 0
-    let best: Option<u64> = .None
-    for i in 0..f.marks.len() {
-        let m = f.marks[i]
-        if m.line == line && m.template == text_in(form, "name") && m.scope == text_in(form, "scope") {
-            let far = if i > was { i - was } else { was - i }
-            let old = best ?? std.u64.MAX
-            let old_far = if old > was { old - was } else { was - old }
-            if best.is_none() || far < old_far {
-                best = .Some(i)
+    let changed = std.num.parse_u64(text_in(form, "line")) ?? 0
+    let line = std.num.parse_u64(text_in(form, "near_line")) ?? changed
+    let near = text_in(form, "near_name")
+    let name = if near.is_empty() { text_in(form, "name") } else { near }
+    if name == text_in(form, "name") && changed < line {
+        // It moved with what is above it.
+        line = if text_in(form, "cut").is_empty() { line + text_in(form, "value").split("\n").len() - 1 } else { line - 1 }
+    }
+    for any in [false, true] {
+        let best: Option<u64> = .None
+        for i in 0..f.marks.len() {
+            let m = f.marks[i]
+            if m.line == line && m.template == name && (any || m.scope == text_in(form, "scope")) {
+                let far = if i > was { i - was } else { was - i }
+                let old = best ?? std.u64.MAX
+                let old_far = if old > was { old - was } else { was - old }
+                if best.is_none() || far < old_far {
+                    best = .Some(i)
+                }
             }
         }
+        if best is .Some(i) {
+            return i
+        }
     }
-    best ?? was
+    was
+}
+
+/// A tag in words.
+fn tag_words(a: xfg.Around) -> str {
+    let eq = a.says.find("=") ?? a.says.len()
+    let right = if eq < a.says.len() { a.says[eq + 1..a.says.len()].clone() } else { "" }
+    let equal = if right.is_empty() { "empty" } else { right }
+    let not = a.other != (a.word == "ifndef" || a.word == "ifnreal" || a.word == "ifneq" || a.word == "ifnlast")
+    match a.word {
+        "block" => "Once for each node in ${a.says}"
+        "each" => "Once for each item of ${a.says}"
+        "local" => "With ${a.says} as this"
+        "include" => "Included with ${a.says}"
+        "file" => "In the file ${a.says}"
+        "file+" => "Added to the file ${a.says}"
+        "ifdef" | "ifndef" => if not { "Only if there is no ${a.says}" } else { "Only if there is ${a.says}" }
+        "ifreal" | "ifnreal" => if not { "Only if ${a.says} is not set right there" } else { "Only if ${a.says} is set right there" }
+        "ifeq" | "ifneq" => if not { "Only if ${a.says[0..eq]} is not $equal" } else { "Only if ${a.says[0..eq]} is $equal" }
+        _ => if not { "Not for the last one" } else { "Only for the last one" }
+    }
+}
+
+/// The loops and conditions that a part is inside of, each with its line to change.
+fn around_it(mut b: html.Buffer, m: xfg.Span, lib: Vec<xfg.Template>, at: str) -> () fails { xfg.Error } {
+    if m.around.is_empty() {
+        return
+    }
+    b.element("h2", [], "Why it is here")
+    for a in m.around {
+        b.open("details", [("class", "around")])
+        b.element("summary", [], tag_words(a))
+        b.open("p", [])
+        b.element("a", [("href", line_link(a.template, a.line))], "${a.template}, line ${a.line}")
+        b.close("p")
+        if find_one(lib, a.template) is .Some(x) {
+            line_form(mut b, x, a.line, m, at)?
+        }
+        if !a.by.is_empty() {
+            b.open("p", [("class", "help")])
+            b.text("It looks at ")
+            for i in 0..a.by.len() {
+                if i > 0 {
+                    b.text(", ")
+                }
+                place_link(mut b, a.by[i])
+            }
+            b.close("p")
+        }
+        b.close("details")
+    }
 }
 
 /// What made the chosen part, or how to choose one.
@@ -342,15 +424,13 @@ fn panel(mut b: html.Buffer, undo: Option<xfg.Change>, t: xfg.Tree, files: Vec<x
         node_link(mut b, scope, scope)
         b.close("p")
     }
-    if !m.because.is_empty() {
-        origins(mut b, "There because of", m.because)
-    }
+    around_it(mut b, m, lib, part_link(file.path, n))?
     b.element("h2", [], "Written in")
     b.open("p", [])
     b.element("a", [("href", line_link(m.template, m.line))], "${m.template}, line ${m.line}")
     b.close("p")
     if find_one(lib, m.template) is .Some(x) {
-        line_form(mut b, x, m, part_link(file.path, n))
+        line_form(mut b, x, m.line, m, part_link(file.path, n))?
         let count = written(files, m)
         if count.0 > 1 {
             b.element("p", [("class", "help")], "It is written ${count.0} times, in ${count_of(count.1, "file", "files")}.")

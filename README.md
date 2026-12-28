@@ -140,8 +140,11 @@ inherited from, for all that inherit it. A name can be changed too, and then wha
 well, with what you have to look at yourself.
 
 So can the line of the template that wrote it, which may become several lines or be removed. Empty lines can be clicked too. It says how many times that line
-is written, since a change to it reaches all of them. A line that the files can't be made with is refused. Lines with a % tag
-write nothing themselves, so those are changed in the template editor.
+is written, since a change to it reaches all of them. A line that the files can't be made with is refused.
+
+"Why it is here" has the loops, conditions and includes that the text is inside of, the outermost first. Open one
+to change it, or to take it away with the line that ends it. A line that a condition leaves out can't be clicked,
+since it isn't in the file; change the condition in the template editor.
 
 `src/origin.blood` works out where each part of a file comes from, only when that is asked for.
 

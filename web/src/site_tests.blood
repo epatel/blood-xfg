@@ -778,3 +778,30 @@ test "a node is renamed from a file that has its name" {
         assert send("/undo", [("id", undo_id()?), ("at", "/file?name=store.conf&part=1")]).starts_with("303 /file?name=shop.conf&part=1&did=")
     }
 }
+
+test "a loop and a condition are changed from a file" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), Site(8391) } {
+        sample()?
+        xfg.set_isa("site.blog", "kinds.web")?
+        let body = "%file:f%\n%block:site%\n%ifdef:this.note%\n$$(this#name)\n%endif%\n%endblock%\n%endfile%\n"
+        xfg.put_template(xfg.Template { name: "t", body: body.clone(), entry: true })?
+        let at = "/file?name=f&part=0"
+        let page = get(at)
+        assert page.contains("<summary>Once for each node in site</summary>") && page.contains("<summary>Only if there is site.shop.note</summary>")
+        assert page.contains("Remove this and line 6, where it ends") && page.contains(">\n%ifdef:this.note%</textarea>")
+        let form: Vec<(str, str)> = [("name", "t"), ("line", "3"), ("near_name", "t"), ("near_line", "4"), ("scope", "site.shop"), ("body", body.clone()), ("was", "%ifdef:this.note%"), ("at", at.clone())]
+        let changed = form.clone()
+        changed.push(("value", "%ifdef:this.port%"))
+        assert send("/preview/line", changed).contains("blog")
+        let bad = form.clone()
+        bad.push(("value", "%block:this.port%"))
+        assert send("/line", bad).starts_with("409 ")
+        let gone = form.clone()
+        gone.push(("value", "%ifdef:this.note%"))
+        gone.push(("cut", "yes"))
+        // The other node is written now as well, before this one.
+        assert send("/line", gone) == "303 /file?name=f&part=1"
+        assert get("/file?name=f&part=1").contains("<code class=\"chosen\">shop</code>")
+        assert xfg.template("t")?.body == "%file:f%\n%block:site%\n$$(this#name)\n%endblock%\n%endfile%\n"
+    }
+}

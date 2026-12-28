@@ -44,6 +44,45 @@ struct Place {
     last: bool
     /// The values that decided that these lines are run, when that is traced.
     because: Vec<Origin> = []
+    /// The tags that these lines are inside of, when that is traced.
+    around: Vec<Around> = []
+}
+
+/// The tags around the lines inside the one on line `i`. `says` is empty for what its argument says.
+fn inside(t: Tree, r: Render, p: Place, tag: Tag, i: u64, word: str, says: str, other: bool, by: Vec<Origin>) -> Vec<Around> {
+    if !r.traces.on {
+        return []
+    }
+    let text = says.clone()
+    if text.is_empty() {
+        let read: Option<str> = try expand(t, r.vars, p.scope, tag.arg)
+        text = read ?? tag.arg.clone()
+        if !p.scope.is_empty() && (text == "this" || text.starts_with("this.") || text.starts_with("this#") || text.starts_with("this=")) {
+            text = "${std.text.join(p.scope, ".")}${text["this".len()..text.len()]}"
+        }
+    }
+    let out = p.around.clone()
+    out.push(Around { word: word.clone(), says: text, other, template: p.name.clone(), line: i + 1, by: by.clone() })
+    out
+}
+
+/// The line that ends the tag on line `at` of a template, and its `%else%` if it has one. Lines count from 1.
+pub fn tag_end(body: str, at: u64) -> Option<(u64, Option<u64>)> fails { Error } {
+    let lines = body_lines(body)
+    if at == 0 || at > lines.len() {
+        return .None
+    }
+    let found = parse_tag(lines[at - 1])?
+    let .Some(tag) = found else {
+        return .None
+    }
+    let closer = family(tag.word)
+    if closer.is_empty() {
+        return .None
+    }
+    let end = matching(lines, at - 1, lines.len(), closer, false)?
+    let split = if closer == "endif" { matching(lines, at - 1, lines.len(), closer, true)? } else { end }
+    .Some((end + 1, if split < end { .Some(split + 1) } else { .None }))
 }
 
 fn because(p: Place, more: Vec<Origin>) -> Vec<Origin> {
@@ -187,14 +226,14 @@ fn put_line(mut r: Render, p: Place, at: u64, line: str, pieces: Vec<Piece>) -> 
     for x in pieces {
         let to = std.num.min(from + x.text.len(), stop)
         if to > from {
-            r.files[i].marks.push(Span { from, to, by: x.by.clone(), template: p.name.clone(), line: at + 1, scope: std.text.join(p.scope, "."), because: p.because.clone() })
+            r.files[i].marks.push(Span { from, to, by: x.by.clone(), template: p.name.clone(), line: at + 1, scope: std.text.join(p.scope, "."), because: p.because.clone(), around: p.around.clone() })
         }
         from = to
     }
     // An empty line has a mark too, with nothing in it, so that it can be told what made it.
     let ended = stop < r.files[i].text.len()
     if !pieces.is_empty() && stop == start && ended && (start == 0 || r.files[i].text.byte(start - 1) == '\n') {
-        r.files[i].marks.push(Span { from: start, to: start, by: all_origins(pieces), template: p.name.clone(), line: at + 1, scope: std.text.join(p.scope, "."), because: p.because.clone() })
+        r.files[i].marks.push(Span { from: start, to: start, by: all_origins(pieces), template: p.name.clone(), line: at + 1, scope: std.text.join(p.scope, "."), because: p.because.clone(), around: p.around.clone() })
     }
 }
 
@@ -366,8 +405,9 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
         let id = find_template(lib, name)?
         let inner = body_lines(lib[id].body)
         r.depth += 1
-        let why = because(p, origins_of(t, r.vars, r.traces, p.scope, tag.arg, false))
-        run(t, lib, mut r, Place { name, scope: p.scope.clone(), last: p.last, because: why }, inner, 0, inner.len())?
+        let by = origins_of(t, r.vars, r.traces, p.scope, tag.arg, false)
+        let around = inside(t, r, p, tag, i, tag.word, name, false, by)
+        run(t, lib, mut r, Place { name, scope: p.scope.clone(), last: p.last, because: because(p, by), around }, inner, 0, inner.len())?
         r.depth -= 1
         return i + 1
     }
@@ -378,13 +418,16 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
     let end = matching(lines, i, to, closer, false)?
     if closer == "endfile" {
         let path = expand(t, r.vars, p.scope, tag.arg)?
-        open_file(mut r, p.name, path, because(p, origins_of(t, r.vars, r.traces, p.scope, tag.arg, false)), tag.word == "file+")?
-        run(t, lib, mut r, p, lines, i + 1, end)?
+        let by = origins_of(t, r.vars, r.traces, p.scope, tag.arg, false)
+        open_file(mut r, p.name, path, because(p, by), tag.word == "file+")?
+        let inner = Place { name: p.name.clone(), scope: p.scope.clone(), last: p.last, because: p.because.clone(), around: inside(t, r, p, tag, i, tag.word, path, false, by) }
+        run(t, lib, mut r, inner, lines, i + 1, end)?
         let _ = r.open.pop() ?? 0
     } else if closer == "endif" {
         let split = matching(lines, i, to, closer, true)?
         let yes = holds(t, r, p, tag)?
-        let inner = Place { name: p.name.clone(), scope: p.scope.clone(), last: p.last, because: because(p, reasons(t, r, p, tag)) }
+        let why = reasons(t, r, p, tag)
+        let inner = Place { name: p.name.clone(), scope: p.scope.clone(), last: p.last, because: because(p, why), around: inside(t, r, p, tag, i, tag.word, "", !yes, why) }
         if yes {
             run(t, lib, mut r, inner, lines, i + 1, split)?
         } else if split < end {
@@ -392,11 +435,13 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
         }
     } else {
         let text = expand(t, r.vars, p.scope, tag.arg)?
-        let why = because(p, origins_of(t, r.vars, r.traces, p.scope, tag.arg, false))
+        let from = origins_of(t, r.vars, r.traces, p.scope, tag.arg, false)
+        let why = because(p, from)
         if closer == "endblock" {
             let held = list_at(t, r, p, text)?
             if held is .Some(list) {
                 let by = origins_of(t, r.vars, r.traces, p.scope, tag.arg, true)
+                let around = inside(t, r, p, tag, i, "each", std.text.join(list.path, "."), false, by)
                 for n in 0..list.items.len() {
                     // No node can have a name like this, so it hides none.
                     let scope = list.path.clone()
@@ -404,7 +449,7 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
                     let key = set_key(scope, "value")
                     r.vars.insert(key.clone(), list.items[n].clone())
                     r.traces.made.insert(key.clone(), by.clone())
-                    run(t, lib, mut r, Place { name: p.name.clone(), scope, last: n + 1 == list.items.len(), because: why.clone() }, lines, i + 1, end)?
+                    run(t, lib, mut r, Place { name: p.name.clone(), scope, last: n + 1 == list.items.len(), because: why.clone(), around: around.clone() }, lines, i + 1, end)?
                     let _ = r.vars.shift_remove(key)
                 }
                 return end + 1
@@ -414,15 +459,16 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
         let .Some(path) = base else {
             fail error(.NotFound, text)
         }
+        let around = inside(t, r, p, tag, i, tag.word, std.text.join(path, "."), false, from)
         if closer == "endlocal" {
-            run(t, lib, mut r, Place { name: p.name.clone(), scope: path.clone(), last: p.last, because: why }, lines, i + 1, end)?
+            run(t, lib, mut r, Place { name: p.name.clone(), scope: path.clone(), last: p.last, because: why, around }, lines, i + 1, end)?
             return end + 1
         }
         let names = child_names(t, path)
         for n in 0..names.len() {
             let scope = path.clone()
             scope.push(names[n].clone())
-            run(t, lib, mut r, Place { name: p.name.clone(), scope, last: n + 1 == names.len(), because: why.clone() }, lines, i + 1, end)?
+            run(t, lib, mut r, Place { name: p.name.clone(), scope, last: n + 1 == names.len(), because: why.clone(), around: around.clone() }, lines, i + 1, end)?
         }
     }
     end + 1

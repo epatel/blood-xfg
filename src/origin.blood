@@ -26,6 +26,23 @@ pub struct Span {
     pub scope: str
     /// The values that decided that it is there at all.
     pub because: Vec<Origin>
+    /// The tags that it is inside of, the outermost first.
+    pub around: Vec<Around> = []
+}
+
+/// A tag of a template that decides whether, or how many times, some lines are written.
+pub struct Around {
+    /// `block`, `ifeq` and so on, or `each` for a block that goes through a list.
+    pub word: str
+    /// What it is about, with references worked out.
+    pub says: str
+    /// The lines are after its `%else%`.
+    pub other: bool
+    pub template: str
+    /// Counts from 1.
+    pub line: u64
+    /// The values that it looked at.
+    pub by: Vec<Origin>
 }
 
 struct Piece {
