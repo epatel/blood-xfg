@@ -23,4 +23,28 @@ pub enum $(this#name) {
 %endblock%
 }
 %endblock%
+
+/// The commands for the card: what comes before the name, the name, what comes after it, and what it does.
+fn card_commands() -> Vec<(str, str, str, str)> {
+    [
+%block:enums%
+%set:before=$(this#before)%
+%block:this.commands%
+%set:usage=%
+%set:own=yes%
+%ifdef:this.args%
+%block:this.args%
+%ifeq:this#isa=kinds.subcommand%
+%set:own=no%
+%endif%
+%set:usage=$(usage)$(this#usage)%
+%endblock%
+%endif%
+%ifeq:own=yes%
+        ($(blood:before), $(blood:this#name), $(blood:usage), $(blood:this#help)),
+%endif%
+%endblock%
+%endblock%
+    ]
+}
 %endfile%

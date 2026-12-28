@@ -110,55 +110,6 @@ fn place_link(mut b: html.Buffer, o: xfg.Origin) -> () {
     }
 }
 
-/// Where the lines are that a place ends up in, for one file.
-struct Reached {
-    file: u64
-    /// Where each begins and ends.
-    lines: Vec<(u64, u64, u64)>
-    /// How many parts are made of it.
-    parts: u64
-    named: bool
-}
-
-fn reached(files: Vec<xfg.OutFile>, of: str) -> Vec<Reached> {
-    let out: Vec<Reached> = []
-    for i in 0..files.len() {
-        let f = files[i]
-        let lines: Vec<(u64, u64, u64)> = []
-        let parts: u64 = 0
-        let line: u64 = 1
-        let from: u64 = 0
-        for m in f.marks {
-            let direct = xfg.made_of(m, of)
-            if direct {
-                parts += 1
-            }
-            // An empty line has nothing to show there.
-            if m.from == m.to || (!direct && !xfg.made_for(m, of)) {
-                continue
-            }
-            // The marks are in order, so it is enough to go on from the last one.
-            loop {
-                let end = f.text.find_from("\n", from) ?? f.text.len()
-                if m.from <= end {
-                    if lines.is_empty() || lines[lines.len() - 1].0 != line {
-                        lines.push((line, from, end))
-                    }
-                    break
-                }
-                from = end + 1
-                line += 1
-            }
-        }
-        let name = xfg.Span { from: 0, to: 0, by: f.named.clone(), template: "", line: 0, scope: "", because: [] }
-        let named = xfg.made_of(name, of)
-        if !lines.is_empty() || named {
-            out.push(Reached { file: i, lines, parts, named })
-        }
-    }
-    out
-}
-
 /// Changes the value that a part comes from, where it is read or where it is inherited from.
 fn value_form(mut b: html.Buffer, t: xfg.Tree, o: xfg.Origin, at: str, near: Vec<(str, str)> = []) -> () fails { xfg.Error } {
     let r = xfg.parse_ref(o.place)
@@ -608,7 +559,7 @@ fn panel(mut b: html.Buffer, undo: Option<xfg.Change>, t: xfg.Tree, files: Vec<x
             b.text(".")
             b.close("p")
         }
-        let all = reached(files, first.place)
+        let all = xfg.endings(files, first.place)
         let parts: u64 = 0
         for x in all {
             parts += x.parts
@@ -695,7 +646,7 @@ fn reach_page(f: Frame, of: str, files: Vec<xfg.OutFile>, wrong: str) -> html.Ht
     begin(mut b, f)
     crumbs(mut b, xfg.parse_ref(of).path)
     b.element("h1", [], "Where $of ends up")
-    let all = reached(files, of)
+    let all = xfg.endings(files, of)
     if !wrong.is_empty() {
         b.element("p", [("class", "wrong")], "The files can't be made: $wrong")
     } else if all.is_empty() {
@@ -726,8 +677,8 @@ fn reach_page(f: Frame, of: str, files: Vec<xfg.OutFile>, wrong: str) -> html.Ht
         for i in 0..std.num.min(x.lines.len(), REACH_LINES) {
             let line = x.lines[i]
             b.open("span", [])
-            b.element("i", [], "${line.0}")
-            linked_text(mut b, file, line.1, line.2, look)
+            b.element("i", [], "${line.line}")
+            linked_text(mut b, file, line.from, line.to, look)
             b.text("\n")
             b.close("span")
         }

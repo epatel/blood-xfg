@@ -518,7 +518,7 @@ fn node_page(t: xfg.Tree, f: Frame, path: str, lib: Vec<xfg.Template>) -> html.H
     if !parts.is_empty() {
         change_forms(mut b, t, f, path)?
     }
-    let users = members(t, path)
+    let users = xfg.members(t, path)
     if !users.is_empty() {
         b.element("h2", [], "Of this kind")
         b.open("ul", [("class", "nodes")])

@@ -32,7 +32,7 @@ pub enum TemplateCommand {
     }
 }
 
-/// Configuration by topology and taxonomy, kept in SQLite. The database is $XFG_DB, or xfg.db.
+/// Configuration by topology and taxonomy, kept in SQLite. The database is $XFG_DB, or xfg.db. xfg card tells how to work with it, and xfg show what is in the database.
 @derive(cli.Command)
 pub enum Xfg {
     @cli.Command(help: "Make a new database")
@@ -57,6 +57,18 @@ pub enum Xfg {
         path: str
         @cli.Command(positional: true)
         base: Option<str>
+    }
+    @cli.Command(help: "Print what an agent, or anyone new, needs to know of xfg; it needs no database")
+    Card
+    @cli.Command(help: "Tell what the model is and makes; with PATH, what is known of one node")
+    Show {
+        @cli.Command(positional: true)
+        path: Option<str>
+    }
+    @cli.Command(help: "Tell which lines of the files PATH ends up in")
+    Uses {
+        @cli.Command(positional: true)
+        path: str
     }
     @cli.Command(help: "Print an expanded value")
     Get {
@@ -122,4 +134,35 @@ pub enum Xfg {
         @cli.Command(positional: true)
         dir: str
     }
+}
+
+/// The commands for the card: what comes before the name, the name, what comes after it, and what it does.
+fn card_commands() -> Vec<(str, str, str, str)> {
+    [
+        ("template ", "List", "", "List the templates; * marks the ones that gen runs"),
+        ("template ", "Show", " <name>", "Print a template"),
+        ("template ", "Put", " <name> <file> [--entry]", "Store a file as a template"),
+        ("template ", "Edit", " <name>", "Edit a template with $$EDITOR"),
+        ("template ", "Rm", " <name>", "Remove a template"),
+        ("", "Init", "", "Make a new database"),
+        ("", "Set", " <path> <value> [--type …]", "Set PATH or PATH#ATTR"),
+        ("", "Unset", " <path>", "Remove a stored value, so the inherited one shows"),
+        ("", "Isa", " <path> [base]", "Make PATH a kind of BASE; without BASE, of nothing"),
+        ("", "Card", "", "Print what an agent, or anyone new, needs to know of xfg; it needs no database"),
+        ("", "Show", " [path]", "Tell what the model is and makes; with PATH, what is known of one node"),
+        ("", "Uses", " <path>", "Tell which lines of the files PATH ends up in"),
+        ("", "Get", " <path>", "Print an expanded value"),
+        ("", "Explain", " <path>", "Say where a value comes from"),
+        ("", "Tree", " [path]", "Show the stored nodes"),
+        ("", "Rm", " <path>", "Remove a node and everything below it"),
+        ("", "Rename", " <path> <name>", "Give PATH another NAME, and change what refers to it"),
+        ("", "Move", " <path> [before]", "Move PATH before its sibling BEFORE; without BEFORE, last"),
+        ("", "Undo", "", "Take back the latest change"),
+        ("", "Redo", "", "Make the change that was undone last again"),
+        ("", "Log", " [path]", "List the changes, newest first; with PATH, those at or below it"),
+        ("", "Check", "", "List the values that break their form- rules"),
+        ("", "Gen", " [dir]", "Generate files into DIR"),
+        ("", "Export", " <dir>", "Write the database as text files"),
+        ("", "Import", " <dir>", "Fill an empty database from text files"),
+    ]
 }

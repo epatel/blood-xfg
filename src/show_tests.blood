@@ -1,0 +1,60 @@
+namespace xfg
+
+fn shown_error(f: str) -> str needs { sql.Db } {
+    try { show_node(load()?, f)? } catch {
+        Error { what, .. } => what.clone()
+        e => "database: $e"
+    }
+}
+
+test "a model is told a little at a time" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        assert show_model(load()?, templates()?)?.contains("It is empty.")
+        read_texts(["# Web sites.\n\n# A server.\nk {\n port { value = 80 form-type = \"int\" form-help = \"Where it listens.\" }\n host { form-required = \"yes\" }\n extra { form-help = \"More.\" }\n}\nsites {\n a { isa = \"k\" host { value = \"x\" } }\n b { isa = \"k\" host { value = \"$$(^.a.host)\" } port { value = 81 } plain { } }\n}\n"])?
+        put_template(Template { name: "t", body: "%block:sites%\n%file:$$(this#name)%\nhost $$(host)\nport $$(port)\nfixed\n%endfile%\n%endblock%\n", entry: true })?
+        let all = show_model(load()?, templates()?)?
+        assert all.starts_with("Web sites.\n") && all.contains("  k      3 inside. A server.\n") && all.contains("  k  2, such as sites.a. A server.\n") && all.contains("  a  by t\n") && !all.contains("breaks its rule")
+        let b = show_node(load()?, "sites.b")?
+        assert b.starts_with("sites.b is a k\n  A server.\n  (written on k)\n")
+        assert b.contains("  port   = 81  (can be a whole number; Where it listens.)\n") && b.contains("  host   = x  (worked out from $$(^.a.host))\n") && b.contains("Inside:\n  plain  0 inside\n")
+        assert b.contains("xfg isa sites.NEW k ") && b.contains("then set its host; it can also have extra\n")
+        assert show_node(load()?, "sites.b.port")?.contains("  #form-help  = Where it listens.  (from k.port)\n") && show_node(load()?, "k.host")?.contains("  #form-required  = yes\n")
+        assert show_node(load()?, "sites.a")?.contains("  port   = 80  (from k.port; ")
+        assert show_node(load()?, "k")?.contains("  host   is not set  (has to be set)\n") && show_node(load()?, "k")?.contains("Of this kind:\n  sites.a\n  sites.b\n")
+        // What isn't there is answered with what is.
+        assert shown_error("sites.c.port") == "there is no 'c' in 'sites'; it has a, b" && shown_error("site") == "there is no 'site' in the model; it has k, sites"
+        assert try { must_have(load()?, parse_ref("sites.a"))?
+            "" } catch { Error { what, .. } => what.clone(), e => "$e" }.contains("is there, but has no value of its own; xfg show sites.a")
+        // A broken value is told, and files that can't be made.
+        set_value(stored_id("sites.b.port")?, "value", text_value("many"))?
+        put_template(Template { name: "u", body: "$$(nowhere)\n", entry: true })?
+        set(parse_ref("sites.b.host"), "$$(^.none)")?
+        assert show_node(load()?, "sites.b")?.contains("  host   = $$(^.none)  (WRONG: can't be worked out, not found: ^.none")
+        assert show_node(load()?, "sites.b")?.contains("WRONG: ") && show_model(load()?, templates()?)?.contains("The files can't be made: ") && show_model(load()?, templates()?)?.contains("1 value breaks its rule (xfg check): sites.b.port")
+        assert show_tree(load()?, "")?.starts_with("k  # A server.\n")
+    }
+}
+
+test "the card has every command and is short" {
+    let text = card()
+    for want in ["| `xfg set <path> <value> [--type …]` | ", "| `xfg template put <name> <file> [--entry]` | ", "| `xfg gen [dir]` | ", "| `xfg card` | ", "|---|---|\n| `xfg init` | ", " |\n\n`<…>`", "`$$(path#attr)`", "A `\\` at the end"] {
+        assert text.contains(want)
+    }
+    assert text.starts_with("# xfg\n") && !text.contains("xfg template` |") && text.lines().len() < 110
+}
+
+test "the lines that something ends up in are told" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["k { port { value = 80 } } sites { a { isa = \"k\" } b { isa = \"k\" port { value = 81 } } } unused { value = 1 }"])?
+        put_template(Template { name: "t", body: "%block:sites%\n%file:$$(this#name)%\nport $$(port)\nfixed\n%endfile%\n%endblock%\n", entry: true })?
+        assert show_uses(load()?, templates()?, "sites.b.port")? == "sites.b.port ends up in 1 line of 1 file.\n\nb\n  1: port 81  <- t:3\n\nWhat follows <- is the template and its line: xfg template show NAME\n"
+        // By inheritance, only where it isn't hidden.
+        assert show_uses(load()?, templates()?, "k.port")?.contains("ends up in 1 line of 1 file.\n\na\n  1: port 80  <- t:3\n")
+        assert show_uses(load()?, templates()?, "sites.a")?.contains("1 line of 1 file, and 1 line marked ~ is there because of it.\n\na  (its name too)\n  1: port 80  <- t:3\n~ 2: fixed  <- t:4\n")
+        assert show_uses(load()?, templates()?, "unused")?.contains("none of the files")
+        put_template(Template { name: "t", body: "%file:long%\n%block:sites%\n${std.text.join(["x" for _ in 0..40], "\n")}\n%endblock%\n%endfile%\n", entry: true })?
+        assert show_uses(load()?, templates()?, "sites")?.contains("too much to list") && show_uses(load()?, templates()?, "sites")?.contains("  long  80 lines, from 1\n")
+    }
+}

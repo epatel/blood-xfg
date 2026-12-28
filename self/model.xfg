@@ -1,19 +1,22 @@
 # The commands of xfg itself. src/commands.blood is generated from this.
 
-# What a command can take. `type` is the Blood type and `options` go to the parser.
+# What a command can take. `type` is the Blood type `options` go to the parser,
+# and `usage` is how the card shows it.
 kinds {
-  arg { type = "str" options = "positional: true" }
+  arg { type = "str" options = "positional: true" usage = " <$(this#name)>" }
   raw { isa = "kinds.arg" options = "positional: true, allow_hyphen_values: true" }
-  optional { isa = "kinds.arg" type = "Option<str>" }
-  default { isa = "kinds.arg" options = "positional: true, default: $(blood:this)" }
-  flag { type = "bool" options = "help: $(blood:this#help)" }
-  option { type = "Option<str>" options = "help: $(blood:this#help)" }
-  subcommand { }
+  optional { isa = "kinds.arg" type = "Option<str>" usage = " [$(this#name)]" }
+  default { isa = "kinds.arg" options = "positional: true, default: $(blood:this)" usage = " [$(this#name)]" }
+  flag { type = "bool" options = "help: $(blood:this#help)" usage = " [--$(this#name)]" }
+  option { type = "Option<str>" options = "help: $(blood:this#help)" usage = " [--$(this#name) …]" }
+  # It has commands of its own, which are told of instead.
+  subcommand { usage = "" }
 }
 
 enums {
   TemplateCommand {
     about = "Manage templates."
+    before = "template "
     commands {
       List { help = "List the templates; * marks the ones that gen runs" }
       Show { help = "Print a template" args { name { isa = "kinds.arg" } } }
@@ -30,7 +33,8 @@ enums {
     }
   }
   Xfg {
-    about = "Configuration by topology and taxonomy, kept in SQLite. The database is $XFG_DB, or xfg.db."
+    before = ""
+    about = "Configuration by topology and taxonomy, kept in SQLite. The database is $XFG_DB, or xfg.db. xfg card tells how to work with it, and xfg show what is in the database."
     commands {
       Init { help = "Make a new database" }
       Set {
@@ -46,6 +50,12 @@ enums {
         help = "Make PATH a kind of BASE; without BASE, of nothing"
         args { path { isa = "kinds.arg" } base { isa = "kinds.optional" } }
       }
+      Card { help = "Print what an agent, or anyone new, needs to know of xfg; it needs no database" }
+      Show {
+        help = "Tell what the model is and makes; with PATH, what is known of one node"
+        args { path { isa = "kinds.optional" } }
+      }
+      Uses { help = "Tell which lines of the files PATH ends up in" args { path { isa = "kinds.arg" } } }
       Get { help = "Print an expanded value" args { path { isa = "kinds.arg" } } }
       Explain { help = "Say where a value comes from" args { path { isa = "kinds.arg" } } }
       Tree { help = "Show the stored nodes" args { path { isa = "kinds.optional" } } }

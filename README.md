@@ -15,11 +15,31 @@ blood build xfg.main -o xfg
 ./xfg set site.sthlm.host sthlm1
 ./xfg isa site.sthlm.comp.shop kinds.web
 ./xfg get site.sthlm.comp.shop.url           # http://sthlm1:80/
+./xfg show                                       # what the model is, and what it makes
+./xfg uses site.sthlm.comp.shop.port         # which lines of the files it ends up in
 ./xfg explain site.sthlm.comp.shop.port      # which node it comes from, and what that hides
 ```
 
 `xfg --help` lists the rest: `unset`, `tree`, `rm`, `rename`, `move`, `template`, `undo`, `redo`, `log`,
 `gen`, `export`, `import`.
+
+## Getting to know a model
+
+For someone, or an agent, who has never seen a model before, three commands tell of it a little at a time. Each
+says how to go on, and none needs to know the paths beforehand:
+
+| | |
+|---|---|
+| `xfg` or `xfg show` | what the model is for, what is in it, which kinds there are, and which files it makes |
+| `xfg show PATH` | what is known of one node: its note, its values, where they are from and what they can be, and how to make another |
+| `xfg uses PATH` | the lines of the files that it ends up in, and the lines of the templates that wrote them |
+
+An agent can know this from the start. `xfg card` prints a page with the idea, a way to work, all commands, and how
+references and templates are written. It needs no database. Put it where the agents of a project read, such as
+`xfg card > cards/xfg.md` with a line in `CARDS.md`, or add it to `AGENTS.md`. Here it is [`cards/xfg.md`](cards/xfg.md).
+
+What they say is taken from the model: [notes](#notes), and the [rules](#rules-for-values) such as `form-help`. Where a
+note is missing that would have helped, they say so.
 
 ## Text, numbers, true and false, lists
 
@@ -320,7 +340,7 @@ Comments in a model file become [notes](#notes), and notes are written as commen
 `src/commands.blood`, the definition of xfg's own commands, is generated from [`self`](self). To change a
 command, edit `self/model.xfg` and run `sh self/test.sh --write`, then handle it in `src/main.blood`: Blood
 refuses a `match` that leaves a command out. Without `--write`, the script checks that the file is up to
-date, and that an xfg built from the generated file generates the same file again.
+date, that [`cards/xfg.md`](cards/xfg.md) is what `xfg card` prints, and that an xfg built from the generated file generates the same file again.
 
 ## Dependency order
 

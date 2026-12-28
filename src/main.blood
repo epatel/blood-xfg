@@ -68,6 +68,12 @@ fn run_template(c: TemplateCommand) -> () needs { sql.Db, std.sys.Clock, std.sys
     }
 }
 
+fn found_value(path: str) -> str needs { Home, sql.Db, std.sys.Fs } fails { sql.Error, Error } {
+    let t = load_with_files()?
+    must_have(t, parse_ref(path))?
+    value_of(t, parse_ref(path))?
+}
+
 fn run_command(c: Xfg) -> () needs { Home, sql.Db, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { sql.Error, std.sys.IoError, std.Malformed, Error } {
     match c {
         .Init => create()?
@@ -79,8 +85,15 @@ fn run_command(c: Xfg) -> () needs { Home, sql.Db, std.sys.Clock, std.sys.Env, s
         .Isa { path, base } => {
             if base is .Some(b) { set_isa(path, b)? } else { clear_isa(path)? }
         }
-        .Get { path } => std.sys.Stdio.write_out("${value_of(load_with_files()?, parse_ref(path))?}\n")?
-        .Explain { path } => std.sys.Stdio.write_out(explain(load_with_files()?, path)?)?
+        .Card => std.sys.Stdio.write_out(card())?
+        .Show { path } => std.sys.Stdio.write_out(if path is .Some(p) { show_node(load_with_files()?, p)? } else { show_model(load_with_files()?, templates()?)? })?
+        .Uses { path } => std.sys.Stdio.write_out(show_uses(load_with_files()?, templates()?, path)?)?
+        .Get { path } => std.sys.Stdio.write_out("${found_value(path)?}\n")?
+        .Explain { path } => {
+            let t = load_with_files()?
+            must_have(t, parse_ref(path))?
+            std.sys.Stdio.write_out(explain(t, path)?)?
+        }
         .Tree { path } => std.sys.Stdio.write_out(show_tree(load()?, path ?? "")?)?
         .Rm { path } => remove(path)?
         .Rename { path, name } => tell_renaming(rename(path, name)?)?
@@ -130,6 +143,10 @@ fn writes(c: Xfg) -> bool {
 
 /// Runs one command, in one transaction, so a failed command changes nothing.
 fn run_in(db: str, c: Xfg, what: str) -> () needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { sql.Error, std.sys.IoError, std.Malformed, Error } {
+    if c is .Card {
+        std.sys.Stdio.write_out(card())?
+        return
+    }
     let there = std.sys.Fs.exists(db)?
     if c is .Init {
         if there {
@@ -193,9 +210,13 @@ fn report_run(db: str, c: Xfg, command: str) -> u8 needs { std.sys.Clock, std.sy
 
 pub fn main() -> u8 {
     provide { std.sys.Host } {
-        let parsed = try cli.parse<Xfg>(std.os.args())
+        let db = std.sys.Env.var("XFG_DB") ?? "xfg.db"
+        // On its own it tells what there is, or how it is used when there is nothing yet.
+        let alone = std.os.args().is_empty()
+        let there: Option<bool> = try std.sys.Fs.exists(db)
+        let parsed = try cli.parse<Xfg>(if !alone { std.os.args() } else if there ?? false { ["show"] } else { ["--help"] })
         match move parsed {
-            .Ok(c) => report_run(std.sys.Env.var("XFG_DB") ?? "xfg.db", c, std.text.join(std.os.args(), " "))
+            .Ok(c) => report_run(db, c, std.text.join(std.os.args(), " "))
             .Err(u) => cli.report(move u)
         }
     }

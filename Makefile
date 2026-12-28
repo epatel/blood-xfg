@@ -9,7 +9,7 @@ menu:
 	echo "2 make test                 - only blood check and the unit tests"
 	echo "3 make build                - build ./xfg (or OUT=path)"
 	echo "4 make web                  - build ./xfg-web (or WEB=path), the editor"
-	echo "5 make commands             - regenerate src/commands.blood from self/model.xfg"
+	echo "5 make commands             - regenerate src/commands.blood and cards/xfg.md from self/model.xfg"
 	echo "6 make tools                - agent tools: local changes and updates"
 	echo "7 make tools_update         - update the agent tools, then show what changed"
 	echo "8 make update_phony         - update .PHONY in Makefile"

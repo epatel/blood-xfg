@@ -1,6 +1,7 @@
 #!/bin/sh
 # Generates src/commands.blood with xfg and checks it the way a self-hosting compiler is checked: the
-# xfg built from the generated file has to generate the same file. --write updates it.
+# xfg built from the generated file has to generate the same file. --write updates it, and cards/xfg.md, which
+# is what `xfg card` prints.
 # To start without a working commands.blood, set XFG to an xfg that is already built.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
@@ -38,6 +39,17 @@ cp "$new" "$work/pkg/src/commands.blood"
 generate "$work/xfg2" "$work/two"
 cmp "$new" "$work/two/out/commands.blood"
 echo "ok: the generated xfg generates itself"
+
+"$work/xfg2" card > "$work/card.md"
+if [ "$1" = --write ]; then
+    cp "$work/card.md" "$root/cards/xfg.md"
+    echo "wrote cards/xfg.md"
+elif ! diff "$root/cards/xfg.md" "$work/card.md"; then
+    echo "FAILED: cards/xfg.md is out of date; run sh self/test.sh --write"
+    exit 1
+else
+    echo "ok: cards/xfg.md is up to date"
+fi
 
 # A command in the model but not in main.blood has to be refused.
 cd "$work/two"

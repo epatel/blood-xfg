@@ -1,0 +1,431 @@
+namespace xfg
+
+// What the command line tells of a model, a little at a time: first all of it in short, then one node, then
+// where that ends up. Each answer says how to go on. It is for those who have never seen the model before.
+
+/// How many things of one sort are listed before the rest is only counted.
+const SHOW_MAX: u64 = 30
+
+/// More lines than this are only counted by `uses`.
+const USES_MAX: u64 = 60
+
+const SHOW_WIDTH: u64 = 100
+
+/// A text on one line, cut if it is long.
+fn on_a_line(text: str, max: u64 = SHOW_WIDTH) -> str {
+    let one = text.replace("\r", "").replace("\n", " ").trim().clone()
+    if one.len() <= max { one } else { "${one[0..one.floor_char_boundary(max)]}…" }
+}
+
+/// The first paragraph of the note of a place, or empty.
+fn note_line(t: Tree, path: Vec<str>) -> str {
+    if note_of(t, path) is .Some(n) { on_a_line(n.1.split("\n\n")[0], 160) } else { "" }
+}
+
+fn padded(text: str, wide: u64) -> str {
+    let out = text.clone()
+    for _ in text.len()..std.num.max(text.len(), wide) {
+        out.push(" ")
+    }
+    out
+}
+
+/// Lines with what they are about in columns.
+fn table(rows: Vec<(str, str)>, mut out: str) -> () {
+    let wide: u64 = 0
+    for r in rows {
+        wide = std.num.min(std.num.max(wide, r.0.len()), 40)
+    }
+    for i in 0..std.num.min(rows.len(), SHOW_MAX) {
+        out.push("  ${if rows[i].1.is_empty() { rows[i].0 } else { "${padded(rows[i].0, wide)}  ${rows[i].1}" }}\n")
+    }
+    if rows.len() > SHOW_MAX {
+        out.push("  and ${rows.len() - SHOW_MAX} more\n")
+    }
+}
+
+fn number_of(n: u64, one: str, many: str) -> str {
+    if n == 1 { "1 $one" } else { "$n $many" }
+}
+
+/// The stored nodes that say they are a kind of the one at `path`.
+pub fn members(t: Tree, path: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 1..t.nodes.len() {
+        if t.nodes[i].isa is .Some(base) {
+            if path_of(t, base) == path {
+                out.push(path_of(t, i))
+            }
+        }
+    }
+    out
+}
+
+/// What a node is a kind of, or empty.
+fn kind_at(t: Tree, path: Vec<str>) -> str {
+    for id in sources(t, path) {
+        if t.nodes[id].isa is .Some(base) {
+            return path_of(t, base)
+        }
+    }
+    ""
+}
+
+/// What the whole model is, in short.
+pub fn show_model(t: Tree, lib: Vec<Template>) -> str fails { Error } {
+    let out = ""
+    if note_of(t, []) is .Some(n) {
+        out.push("${n.1}\n")
+    } else {
+        out.push("Nothing says what this model is for. If you know: xfg set '#note' 'It is for …'\n")
+    }
+    if t.nodes.len() == 1 && lib.is_empty() {
+        out.push("\nIt is empty. xfg set PATH VALUE adds to it, and xfg import DIR reads a model from text.\n")
+        return out
+    }
+    let top: Vec<(str, str)> = []
+    for name in child_names(t, []) {
+        let inside = child_names(t, [name.clone()]).len()
+        let note = note_line(t, [name.clone()])
+        top.push((name.clone(), "${if inside == 0 { "a value" } else { "$inside inside" }}${if note.is_empty() { "" } else { ". $note" }}"))
+    }
+    out.push("\nIn it (xfg show PATH tells more of one):\n")
+    table(top, mut out)
+    let kinds: Vec<(str, str)> = []
+    let seen: Vec<str> = []
+    for n in t.nodes {
+        if n.isa is .Some(base) {
+            let path = path_of(t, base)
+            if seen.contains(path) {
+                continue
+            }
+            seen.push(path.clone())
+            let all = members(t, path)
+            // Only its own: that of what it is a kind of would tell of another.
+            let note = if t.nodes[base].attrs.contains(NOTE) { note_line(t, split_path(path)?) } else { "(no note)" }
+            kinds.push((path, "${all.len()}, such as ${all[0]}. $note"))
+        }
+    }
+    if !kinds.is_empty() {
+        out.push("\nKinds that nodes are of, with what they inherit:\n")
+        table(kinds, mut out)
+    }
+    try {
+        let files: Vec<(str, str)> = []
+        for f in generate(t, lib)? {
+            files.push((f.path.clone(), "by ${std.text.join(f.from, ", ")}"))
+        }
+        if !files.is_empty() {
+            out.push("\nFiles that xfg gen DIR makes of it, and the templates that write them (xfg template show NAME):\n")
+            table(files, mut out)
+        }
+    } catch {
+        Error { kind, what, at } => {
+            out.push("\nThe files can't be made: ${describe(Error { kind, what: what.clone(), at: at.clone() })}\n")
+        }
+    }
+    let wrong = problems(t)?
+    if !wrong.is_empty() {
+        out.push("\n${number_of(wrong.len(), "value breaks its rule", "values break their rules")} (xfg check): ${wrong[0].path}: ${wrong[0].what}\nxfg gen makes the files all the same.\n")
+    }
+    out.push("\nTo change it:\n")
+    table([
+        ("xfg uses PATH", "first, to see which lines of the files a value ends up in"),
+        ("xfg set PATH VALUE", "a value, or with PATH#note why something is as it is"),
+        ("xfg isa NEW.PATH KIND", "another of a kind; xfg show KIND tells what to set in it"),
+        ("xfg template put NAME FILE", "what the files are written by; xfg template show NAME prints one"),
+        ("xfg gen DIR", "makes the files, and xfg undo takes back the last change"),
+        ("xfg card", "how references, rules and templates are written, and all commands"),
+    ], mut out)
+    out
+}
+
+/// Fails with what there is instead, when there is nothing at `path`.
+fn must_be(t: Tree, path: str) -> Vec<str> fails { Error } {
+    let parts = split_path(path)?
+    if !sources(t, parts).is_empty() {
+        return parts
+    }
+    let up = parts.clone()
+    let missing = ""
+    while !up.is_empty() && sources(t, up).is_empty() {
+        missing = up.pop() ?? ""
+    }
+    let there = child_names(t, up)
+    let near = if up.is_empty() { "the model" } else { "'${std.text.join(up, ".")}'" }
+    let some = [there[i].clone() for i in 0..std.num.min(there.len(), SHOW_MAX)]
+    fail error(.NotFound, "there is no '$missing' in $near${if there.is_empty() { ", which has nothing inside" } else { "; it has ${std.text.join(some, ", ")}${if there.len() > SHOW_MAX { " and more" } else { "" }}" }}")
+}
+
+/// As `must_be`, and there has to be a value too.
+pub fn must_have(t: Tree, r: Ref) -> () fails { Error } {
+    if is_builtin(r.attr) {
+        return
+    }
+    let parts = must_be(t, r.path)?
+    if lookup(t, parts, r.attr).is_none() {
+        fail error(.NotFound, "'${r.path}' is there, but has no ${if r.attr == "value" { "value of its own" } else { "#${r.attr}" }}; xfg show ${r.path} tells what it has")
+    }
+}
+
+/// What is known of one value: the value, where it is from, and what it can be.
+fn told_value(t: Tree, path: str, attr: str, noted: bool = true) -> str fails { Error } {
+    let r = Ref { path: path.clone(), attr: attr.clone() }
+    let rule = rule_at(t, r)?
+    let about: Vec<str> = []
+    let out = ""
+    let found = lookup(t, split_path(path)?, attr)
+    if found is .Some(f) {
+        let raw = shown(Value { text: f.value.clone(), kind: f.kind })
+        let now = try { shown(typed_value_of(t, r)?) } catch {
+            Error { kind, what, at } => {
+                // In a kind that is as it should be: it is worked out where the kind is used.
+                if !in_kind(t, path)? {
+                    about.push("WRONG: can't be worked out, ${describe(Error { kind, what: what.clone(), at: at.clone() })}")
+                }
+                raw.clone()
+            }
+        }
+        out.push("= ${on_a_line(now)}")
+        if now != raw {
+            about.push("worked out from ${on_a_line(raw)}")
+        }
+        let from = path_of(t, f.node)
+        if from != path {
+            about.push("from $from")
+        }
+    } else {
+        out.push("is not set")
+        if rule.required {
+            about.push("has to be set")
+        }
+    }
+    if complaint(t, r, rule)? is .Some(what) {
+        if found.is_some() {
+            about.push("WRONG: $what")
+        }
+    }
+    let can = expects(rule)
+    if !can.is_empty() {
+        about.push("can be ${on_a_line(can, 200)}")
+    }
+    if !rule.help.is_empty() {
+        about.push(on_a_line(rule.help, 200))
+    }
+    if attr == "value" && noted {
+        let note = note_line(t, split_path(path)?)
+        if !note.is_empty() {
+            about.push(note)
+        }
+    }
+    if about.is_empty() { out } else { "$out  (${std.text.join(about, "; ")})" }
+}
+
+/// What one of a kind can be given, because the kind says something about it and has no value for it:
+/// what it has to have, or else the rest.
+fn asked_for(t: Tree, kind: str, required: bool) -> Vec<str> fails { Error } {
+    let out: Vec<str> = []
+    let parts = split_path(kind)?
+    for name in child_names(t, parts) {
+        let inner = parts.clone()
+        inner.push(name.clone())
+        let rule = rule_of(t, std.text.join(inner, "."))?
+        if rule.any && rule.required == required && lookup(t, inner, "value").is_none() {
+            out.push(name.clone())
+        }
+    }
+    out
+}
+
+/// One node: what is written about it, its values with where they are from, and what is inside.
+pub fn show_node(t: Tree, path: str) -> str fails { Error } {
+    let parts = must_be(t, path)?
+    let kind = kind_at(t, parts)
+    let users = members(t, path)
+    let out = "$path${if kind.is_empty() { "" } else { " is a $kind" }}\n"
+    if note_of(t, parts) is .Some(n) {
+        for line in n.1.split("\n") {
+            out.push("  $line\n")
+        }
+        if n.0 != path {
+            out.push("  (written on ${n.0})\n")
+        }
+    } else if !users.is_empty() {
+        out.push("  Nothing says what this kind is for. If you know: xfg set '$path#note' 'It is for …'\n")
+    }
+    if lookup(t, parts, "value").is_some() || rule_of(t, path)?.any {
+        out.push("\n$path ${told_value(t, path, "value", false)?}\n")
+    }
+    let attrs: Vec<str> = []
+    for id in sources(t, parts) {
+        for name in t.nodes[id].attrs.keys_view() {
+            if name != "value" && name != NOTE && !rule_names().contains(name) && !attrs.contains(name) {
+                attrs.push(name.clone())
+            }
+        }
+    }
+    attrs.sort()
+    let values: Vec<(str, str)> = []
+    for name in attrs {
+        values.push(("#$name", told_value(t, path, name)?))
+    }
+    let rules: Vec<(str, str)> = []
+    for name in rule_names() {
+        if lookup(t, parts, name) is .Some(f) {
+            let from = path_of(t, f.node)
+            rules.push(("#$name", "= ${on_a_line(shown(Value { text: f.value.clone(), kind: f.kind }))}${if from == path { "" } else { "  (from $from)" }}"))
+        }
+    }
+    if !rules.is_empty() {
+        out.push("\nIts rules, which are set as xfg set '$path#NAME' VALUE:\n")
+        table(rules, mut out)
+    }
+    let nodes: Vec<(str, str)> = []
+    for name in child_names(t, parts) {
+        let inner = parts.clone()
+        inner.push(name.clone())
+        let at = std.text.join(inner, ".")
+        let count = child_names(t, inner).len()
+        if lookup(t, inner, "value").is_some() || rule_of(t, at)?.any {
+            values.push((name.clone(), told_value(t, at, "value")?))
+        }
+        if count > 0 || (lookup(t, inner, "value").is_none() && !rule_of(t, at)?.any) {
+            let of = kind_at(t, inner)
+            let note = note_line(t, inner)
+            nodes.push((name.clone(), "$count inside${if of.is_empty() { "" } else { ", a $of" }}${if note.is_empty() { "" } else { ". $note" }}"))
+        }
+    }
+    if !values.is_empty() {
+        out.push("\nValues:\n")
+        table(values, mut out)
+    }
+    if !nodes.is_empty() {
+        out.push("\nInside:\n")
+        table(nodes, mut out)
+    }
+    if !users.is_empty() {
+        out.push("\nOf this kind:\n")
+        table([(u.clone(), "") for u in users], mut out)
+    }
+    out.push("\nGo on with:\n")
+    let next: Vec<(str, str)> = [("xfg uses $path", "the lines of the files it ends up in")]
+    if !values.is_empty() || !nodes.is_empty() {
+        next.push(("xfg show $path.NAME", "one of the above"))
+    }
+    let one = if users.is_empty() { kind } else { path.clone() }
+    if !one.is_empty() {
+        let needs = asked_for(t, one, true)?
+        let more = asked_for(t, one, false)?
+        // Beside this one, or where the first of the kind is.
+        let near = split_path(if users.is_empty() { path } else { users[0] })?
+        let _ = near.pop() ?? ""
+        near.push("NEW")
+        next.push(("xfg isa ${std.text.join(near, ".")} $one", "makes another of this kind${if needs.is_empty() { "" } else { "; then set its ${std.text.join(needs, ", ")}" }}${if more.is_empty() { "" } else { "; it can also have ${std.text.join(more, ", ")}" }}"))
+    }
+    table(next, mut out)
+    out
+}
+
+/// A line of a file that something ends up in.
+pub struct EndLine {
+    /// Counts from 1.
+    pub line: u64
+    pub from: u64
+    pub to: u64
+    /// Made of it, and not only there because of it.
+    pub direct: bool
+    /// The line of the template that wrote it, as `NAME:LINE`.
+    pub by: str
+}
+
+/// Where the lines are that a place ends up in, for one file.
+pub struct Ending {
+    pub file: u64
+    pub lines: Vec<EndLine>
+    /// How many parts are made of it.
+    pub parts: u64
+    /// The file has its name from it too.
+    pub named: bool
+}
+
+/// The lines of traced files that are made of a place, there or by inheritance from it.
+pub fn endings(files: Vec<OutFile>, of: str) -> Vec<Ending> {
+    let out: Vec<Ending> = []
+    for i in 0..files.len() {
+        let f = files[i]
+        let lines: Vec<EndLine> = []
+        let parts: u64 = 0
+        let line: u64 = 1
+        let from: u64 = 0
+        for m in f.marks {
+            let direct = made_of(m, of)
+            if direct {
+                parts += 1
+            }
+            // An empty line has nothing to show there.
+            if m.from == m.to || (!direct && !made_for(m, of)) {
+                continue
+            }
+            // The marks are in order, so it is enough to go on from the last one.
+            loop {
+                let end = f.text.find_from("\n", from) ?? f.text.len()
+                if m.from <= end {
+                    if lines.is_empty() || lines[lines.len() - 1].line != line {
+                        lines.push(EndLine { line, from, to: end, direct, by: "${m.template}:${m.line}" })
+                    } else if direct && !lines[lines.len() - 1].direct {
+                        lines[lines.len() - 1].direct = true
+                    }
+                    break
+                }
+                from = end + 1
+                line += 1
+            }
+        }
+        let name = Span { from: 0, to: 0, by: f.named.clone(), template: "", line: 0, scope: "", because: [] }
+        let named = made_of(name, of)
+        if !lines.is_empty() || named {
+            out.push(Ending { file: i, lines, parts, named })
+        }
+    }
+    out
+}
+
+/// The lines of the files that a place ends up in, each with the line of the template that wrote it.
+pub fn show_uses(t: Tree, lib: Vec<Template>, text: str) -> str fails { Error } {
+    let r = parse_ref(text)
+    let _ = must_be(t, r.path)?
+    let files = generate_traced(t, lib)?
+    let all = endings(files, text)
+    if all.is_empty() {
+        return "$text ends up in none of the files, as the model is now.\nIt can still matter as a rule, or where a condition leaves something out.\n"
+    }
+    let count: u64 = 0
+    let around: u64 = 0
+    for x in all {
+        for l in x.lines {
+            if l.direct { count += 1 } else { around += 1 }
+        }
+    }
+    let out = "$text ends up in ${number_of(count, "line", "lines")} of ${number_of(all.len(), "file", "files")}"
+    out.push(if around == 0 { ".\n" } else { ", and ${number_of(around, "line marked ~ is", "lines marked ~ are")} there because of it.\n" })
+    // Too much to read says less than where to look.
+    if count + around > USES_MAX {
+        out.push("That is too much to list. In each file, with the first line of it:\n\n")
+        table([(files[x.file].path.clone(), "${number_of(x.lines.len(), "line", "lines")}${if x.lines.is_empty() { "" } else { ", from ${x.lines[0].line}" }}") for x in all], mut out)
+        out.push("\nxfg uses with a path deeper inside of it lists the lines: xfg show $text\n")
+        return out
+    }
+    for x in all {
+        let f = files[x.file]
+        out.push("\n${f.path}${if x.named { "  (its name too)" } else { "" }}\n")
+        for i in 0..std.num.min(x.lines.len(), SHOW_MAX) {
+            let l = x.lines[i]
+            out.push("${if l.direct { " " } else { "~" }} ${l.line}: ${on_a_line(f.text[l.from..l.to].clone())}  <- ${l.by}\n")
+        }
+        if x.lines.len() > SHOW_MAX {
+            out.push("  and ${number_of(x.lines.len() - SHOW_MAX, "more line", "more lines")}\n")
+        }
+    }
+    out.push("\nWhat follows <- is the template and its line: xfg template show NAME\n")
+    out
+}

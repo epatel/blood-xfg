@@ -7,3 +7,7 @@ Short reference files. Read a card when the situation after its dash matches the
 - [project-lifecycle](cards/project-lifecycle.md) — changing the project's stage (planning, building, running), or setting it for the first time
 - [standing-defaults](cards/standing-defaults.md) — installing a Python dependency, or changing a stored schema
 <!-- ast:cards:end -->
+
+Written by this project itself:
+
+- [xfg](cards/xfg.md) — working with an xfg database, with the `xfg` command, or in `examples` and `self`

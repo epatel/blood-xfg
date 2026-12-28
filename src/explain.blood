@@ -27,12 +27,16 @@ fn tree_lines(t: Tree, id: u64, indent: str, mut out: str) -> () {
         if t.nodes[c].isa is .Some(base) {
             out.push("  (isa ${path_of(t, base)})")
         }
+        let note = note_line(t, split_path(path_of(t, c)) ?? [])
+        if t.nodes[c].attrs.contains(NOTE) && !note.is_empty() {
+            out.push("  # $note")
+        }
         out.push("\n")
         tree_lines(t, c, "$indent  ", mut out)
     }
 }
 
-/// The stored nodes below `path`, indented. Inherited ones are left out.
+/// The stored nodes below `path`, indented. Inherited ones are left out. A note is after a `#`.
 pub fn show_tree(t: Tree, path: str) -> str fails { Error } {
     let at: u64 = 0
     for part in split_path(path)? {

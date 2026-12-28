@@ -210,19 +210,6 @@ fn order_of(t: xfg.Tree, id: u64) -> Order {
     out
 }
 
-/// The stored nodes that say they are a kind of the one at `path`.
-fn members(t: xfg.Tree, path: str) -> Vec<str> {
-    let out: Vec<str> = []
-    for i in 1..t.nodes.len() {
-        if t.nodes[i].isa is .Some(base) {
-            if xfg.path_of(t, base) == path {
-                out.push(xfg.path_of(t, i))
-            }
-        }
-    }
-    out
-}
-
 struct Hit {
     path: str
     value: str

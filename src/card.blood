@@ -1,0 +1,91 @@
+namespace xfg
+
+// What an agent needs to know of xfg before it sees a database. `xfg card` prints it, and cards/xfg.md is
+// that. The commands in it are from self/model.xfg.
+
+const CARD_START: str = """
+# xfg
+
+A program, `xfg`, that keeps a description of a system in one SQLite file and generates its source code and
+setup files. One value can end up in many files, so change the description, not the files.
+
+## The idea
+
+- A model is a tree of nodes. A path such as `screens.people.title` names one, and it can have a value.
+- A node can be a kind of another (`isa`). It then has everything that one has, until it sets its own.
+- Values can refer to other values: `$$(host):$$(port)`.
+- `PATH#NAME` is another attribute than the value. `#note` says why something is as it is. `#form-help`,
+  `#form-type`, `#form-choices`, `#form-required` and other `#form-` rules say what a value can be.
+- Templates, in the same database, write the files.
+
+## How to work
+
+1. `xfg show`: what this model is for, what is in it, and which files it makes. Don't begin with `tree` or `export`.
+2. `xfg show PATH`: one node, what its values can be, and how to make another like it.
+3. `xfg uses PATH`: the lines of the files that it ends up in. Look before you change something.
+4. Change it with `set`, `isa`, `rename`, `rm` or `template put`. Each is one change, and `xfg undo` takes back the last.
+5. `xfg check` lists the values that break their rules. `xfg gen DIR` makes the files. It replaces all of DIR,
+   but only if xfg made it. A project can have a script of its own for this, so look for one.
+6. When you find out why something is as it is, write it: `xfg set 'PATH#note' '…'`.
+
+The database is `$$XFG_DB`, or `xfg.db` in the current folder. Use the commands, not SQL: they keep the history.
+Quote what has `$$(` or `#` in it with `'…'`, or the shell changes it.
+
+To add one more of something, make it a kind of what the others are a kind of, not of one of them:
+`xfg isa screens.crew kinds.list_screen`. To add a new sort of something, make a kind, `xfg isa kinds.new
+kinds.base`, set what it has and its rules, and see with `xfg template show NAME` how the templates use such kinds.
+
+## Commands
+
+| Command | Does |
+|---|---|
+"""
+
+const CARD_END: str = """
+
+`<…>` has to be there, and `[…]` can be left out.
+
+## References
+
+| | |
+|---|---|
+| `$$(path)` `$$(path#attr)` | a value; tried from the current node, then from the top. They nest: `$$($$(c).port)` |
+| `this` `^` | the current node, and the one it is in: `$$(this#name)`, `$$(^.host)` |
+| `#name` `#path` `#isa` `#num` `#subitems` | worked out for every node |
+| `$$(dart:path)` | quoted for that language; also `c`, `json`, `blood`, `sh`, `sql` and `xml` |
+| `$$(calc:$$(n)+1)` `$$(format:04d,$$(n))` `$$(substr:0,2,$$(s))` | work on text |
+
+In a value, `this` is the node that the value is in: `$$(port)` in `shop.url` is the port of the shop, also when `url` is
+inherited from a kind.
+
+## Templates
+
+A tag has a line to itself. `gen` runs the templates that are stored with `--entry`; the others are included.
+
+| Tag | Does |
+|---|---|
+| `%file:NAME%` … `%endfile%` | writes a file; `%file+:` adds to it |
+| `%block:PATH%` … `%endblock%` | once for each node in PATH, or each item of a list, as `this` |
+| `%include:TEMPLATE%` | runs another template here |
+| `%local:PATH%` … `%endlocal%` | makes another node `this` |
+| `%set:NAME=VALUE%` | a variable, read as `$$(NAME)` |
+| `%ifdef:PATH%` `%ifndef:PATH%` `%ifeq:PATH=VALUE%` `%ifneq:PATH=VALUE%` `%iflast%` `%ifnlast%` | chooses, with `%else%` and `%endif%` |
+
+A `\\` at the end of a line joins it to the next.
+"""
+
+/// The card, as Markdown.
+pub fn card() -> str {
+    let out = "${CARD_START.trim()}\n"
+    // Those of a command that has some of its own come last.
+    for inner in [false, true] {
+        for c in card_commands() {
+            if c.0.is_empty() != inner {
+                out.push("| `xfg ${c.0}${std.text.ascii_lower_str(c.1)}${c.2}` | ${c.3} |\n")
+            }
+        }
+    }
+    out.push("\n${CARD_END.trim()}")
+    out.push("\n")
+    out
+}
