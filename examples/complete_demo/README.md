@@ -42,7 +42,8 @@ Try one before it is done: `xfg try do examples/complete_demo/changes/cowbell.do
 | Another sort of thing: a sound with notes, not only steps | `kinds.bass`, `kinds.line` and `notes`, and [`include/note`](include/note) |
 | References that follow when something gets another name | `sound` in each `track` |
 | A template that includes itself, for an order that depends on what needs what | [`include/buses`](include/buses) |
-| Marks that are only there while a template runs | [`include/places`](include/places) |
+| Marks that are only there while a template runs | `#done` in [`include/buses`](include/buses) |
+| Looking something up, by its place or by what it is, and stopping with a message | [`include/note`](include/note), and [`include/stops`](include/stops) for the numbers in tables |
 | A file that all templates add to | [`include/listed`](include/listed) |
 | What is set here, and what is inherited | [`entry/a_readme`](entry/a_readme) |
 | Text in the way that each language wants it | The name of the machine has quotes, an `&` and a `$`: [`entry/names`](entry/names), [`entry/data`](entry/data), [`entry/build`](entry/build) |

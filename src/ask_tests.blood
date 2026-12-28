@@ -50,3 +50,39 @@ test "what is given to an included template is put back after it, and its answer
         assert told.contains("Only if service.tag is in service.tags") && told.contains("Only if h.a is of service.on") && told.contains("service.tag = y")
     }
 }
+
+test "something is looked up in a list, or among nodes, by its place or by itself" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["c { all { value = [\"red\", \"a, b\", 7] } text { value = \"x\" } } n { p { } q { } r { isa = \"n.p\" } }"])?
+        assert written_by("$$(item:0,c.all) $$(item:$$(calc:3-1),c.all) $$(index:red,c.all) $$(index:a, b,c.all) $$(index:7,c.all)\n")? == "red 7 0 1 2\n"
+        assert written_by("%block:n%\n$$(this#name) $$(index:$$(this#name),n)\n%endblock%\n$$(item:1,n)\n")? == "p 0\nq 1\nr 2\nq\n"
+        assert written_by("%set:L=$$(c.all)%\n$$(item:0,L)\n")? == "red\n"
+        for (body, want) in [("$$(item:3,c.all)", "item 3 of 'c.all', which has 3"), ("$$(item:-1,c.all)", "item -1"), ("$$(index:blue,c.all)", "'blue' among those in 'c.all'"), ("$$(item:0,c.text)", "'c.text' is not a list"), ("$$(item:0,c.no)", "NotFound: c.no"), ("$$(item:0)", "expected $$(item:number,list)"), ("$$(item:0,n.p)", "item 0 of 'n.p', which has 0")] {
+            assert written_by("$body\n")?.contains(want)
+        }
+        // A number stays one.
+        set(parse_ref("seven"), "$$(item:2,c.all)")?
+        assert typed_value_of(load()?, parse_ref("seven"))?.kind == .Number
+    }
+}
+
+test "looking up is followed when a node gets another name, and by what made a line" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["c { all { value = [\"red\", \"blue\"] } mine { value = \"blue\" } n { value = 0 } }"])?
+        put_template(Template { name: "t", body: "%file:f%\n$$(index:$$(c.mine),c.all)\n$$(item:$$(c.n),c.all)\n%endfile%\n", entry: true })?
+        assert from_line("f:1", .None)?.contains("  1  c.mine = blue") && from_line("f:2", .None)?.contains("  red  c.all = ")
+        assert rename(load()?, "c", "colour")?.look.is_empty()
+        assert rename(load()?, "colour.all", "every")?.look.is_empty()
+        assert template("t")?.body == "%file:f%\n$$(index:$$(colour.mine),colour.every)\n$$(item:$$(colour.n),colour.every)\n%endfile%\n"
+    }
+}
+
+test "a template can stop and say why" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        hosts()?
+        assert written_by("%ifeq:s.tag=y%\n%fail:the tag is $$(s.tag): use x%\n%endif%\n")?.ends_with("Refused: the tag is y: use x")
+        assert written_by("%ifeq:s.tag=x%\n%fail:no%\n%endif%\nfine\n")? == "fine\n"
+    }
+}

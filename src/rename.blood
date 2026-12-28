@@ -179,6 +179,10 @@ fn watch_ref(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str, base: u
                 return
             }
             from = colon + 1
+            let after: Option<Option<u64>> = try path_after(word, r.text[from..r.text.len()].clone())
+            if after is .Some(.Some(at)) {
+                from += at
+            }
         }
     }
     let name = r.text[from..r.text.len()].clone()

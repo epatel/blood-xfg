@@ -6,7 +6,6 @@
 %block:song.parts%
 %set:HEIGHT=$(calc:$(HEIGHT)+$(SHEET))%
 %endblock%
-%include:places|LIST=song.parts%
 %file:art/cover.svg%
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 $(HEIGHT)" font-family="Georgia, serif">
 <rect width="400" height="$(HEIGHT)" fill="$(machine.paper)"/>
@@ -14,7 +13,7 @@
 %set:TOP=70%
 %block:song.parts%
 %set:PATTERN=patterns.$(this.pattern)%
-<text x="24" y="$(calc:$(TOP)+8)" font-size="9" fill="$(machine.ink)">$(format:02d,$(calc:$(this#place)+1)) $(xml:$(PATTERN).title), $(this.times) \
+<text x="24" y="$(calc:$(TOP)+8)" font-size="9" fill="$(machine.ink)">$(format:02d,$(calc:$(index:$(this#name),song.parts)+1)) $(xml:$(PATTERN).title), $(this.times) \
 %ifneq:this.times=1%
 bars\
 %else%

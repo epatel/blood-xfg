@@ -1,9 +1,6 @@
 %note% A C program that writes the song to a sound file. The tables are in song.h, and what plays them is the same for all songs.
 %include:listed|FILE=c/song.h|WHAT=the song as tables%
 %include:listed|FILE=c/render.c|WHAT=makes the sound from them%
-%include:places|LIST=$(machine.kit).sounds%
-%include:places|LIST=buses%
-%include:places|LIST=patterns%
 %file:c/song.h%
 #define NAME $(c:machine.name)
 #define TEMPO $(machine.tempo)
@@ -43,14 +40,14 @@ static const Sound sounds[] = {
 %else%
     { $(c:this#name), 0, $(GAIN), $(this.pan), $(this.decay), 0, 0, $(this.bright), \
 %endif%
-$($(this.bus)#place), $(COUNT), { $(PARTIALS){0, 0} }, $(this.chokes#num), { $(STOPS) } },
+$(index:$($(this.bus)#name),buses), $(COUNT), { $(PARTIALS){0, 0} }, $(this.chokes#num), { $(STOPS) } },
 %endblock%
 };
 static const Bus buses[] = {
 %block:buses%
 %set:INTO=-1%
 %ifneq:this.into=%
-%set:INTO=$($(this.into)#place)%
+%set:INTO=$(index:$($(this.into)#name),buses)%
 %endif%
     { $(c:this#name), $(this.drive), $(this.gain), $(INTO) },
 %endblock%
@@ -78,7 +75,7 @@ static const Pattern patterns[] = {
 };
 static const Part parts[] = {
 %block:song.parts%
-    { $(patterns.$(this.pattern)#place), $(this.times) },
+    { $(index:$(this.pattern),patterns), $(this.times) },
 %endblock%
 };
 %endfile%

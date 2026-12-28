@@ -140,6 +140,70 @@ fn refer(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, depth: u64)
     expand_at(t, vars, s.scope, s.text, depth + 1)?
 }
 
+/// Where the path starts in what `$(item:N,PATH)` and `$(index:TEXT,PATH)` are given: after the last comma,
+/// since a text can have commas and a path can't. `.None` for any other name.
+fn path_after(name: str, arg: str) -> Option<u64> fails { Error } {
+    if name != "item" && name != "index" {
+        return .None
+    }
+    let i = arg.len()
+    while i > 0 {
+        i -= 1
+        if arg.byte(i) == ',' {
+            return .Some(i + 1)
+        }
+    }
+    fail error(.Syntax, "expected $$(${if name == "item" { "item:number" } else { "index:text" }},list)")
+}
+
+/// What there is to look among: the items of a list, or the names of the nodes in a place.
+fn things_in(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, depth: u64) -> Vec<Value> fails { Error } {
+    let held: Option<Value> = try refer(t, vars, scope, name, depth)
+    if held is .Some(v) {
+        if v.kind == .List {
+            return items_of(v)?
+        }
+    }
+    let place = resolve(t, scope, parse_ref(name).path)?
+    if place is .Some(path) {
+        if held.is_none() || !name.contains("#") {
+            let names = child_names(t, path)
+            if !names.is_empty() {
+                return [text_value(n) for n in names]
+            }
+            if held.is_none() && lookup(t, path, parse_ref(name).attr).is_none() {
+                return []
+            }
+        }
+    }
+    // Says what is wrong with it.
+    let _ = refer(t, vars, scope, name, depth)?
+    fail error(.Refused, "'$name' is not a list, and has no nodes in it")
+}
+
+/// `$(item:2,colours)` and `$(index:red,colours)`, both counted from 0.
+fn look_up(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, arg: str, depth: u64) -> Option<Value> fails { Error } {
+    let .Some(at) = path_after(name, arg)? else {
+        return .None
+    }
+    let what = arg[0..at - 1].clone()
+    let path = arg[at..arg.len()].trim().clone()
+    let list = things_in(t, vars, scope, path, depth)?
+    if name == "item" {
+        let n = calc(what)?
+        if n < 0 || n >= list.len().to_i64() {
+            fail error(.NotFound, "item $n of '$path', which has ${list.len()}, counted from 0")
+        }
+        return .Some(list[n.to_u64()].clone())
+    }
+    for i in 0..list.len() {
+        if list[i].text == what {
+            return .Some(text_value("$i"))
+        }
+    }
+    fail error(.NotFound, "'$what' among those in '$path'")
+}
+
 /// The items of a list worked out. One that is a reference to another list stands for all in that.
 fn expand_list(t: Tree, vars: Map<str, Value>, scope: Vec<str>, list: Value, depth: u64) -> Value fails { Error } {
     let out: Vec<Value> = []
@@ -189,6 +253,15 @@ fn expand_at(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str, depth: 
         } else {
             let name = inner[0..colon].clone()
             let arg = inner[colon + 1..inner.len()].clone()
+            let looked = look_up(t, vars, scope, name, arg, depth)?
+            if looked is .Some(v) {
+                if open == 0 && close + 1 == text.len() {
+                    return v.clone()
+                }
+                out.push(plain(v)?)
+                from = close + 1
+                continue
+            }
             let made = call_text(name, arg)?
             if made is .Some(result) {
                 out.push(result)

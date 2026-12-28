@@ -86,5 +86,5 @@ pub fn quote_for(language: str, text: str) -> str fails { Error } {
     if language == "xml" {
         return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
     }
-    fail error(.Syntax, "'$language:' is not one of calc, format, substr, blood, c, dart, json, sh, sql, xml")
+    fail error(.Syntax, "'$language:' is not one of calc, format, substr, item, index, blood, c, dart, json, sh, sql, xml")
 }

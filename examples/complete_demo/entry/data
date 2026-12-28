@@ -2,7 +2,6 @@
 %include:listed|FILE=data/song.json|WHAT=the song, for other programs%
 %include:listed|FILE=data/song.sql|WHAT=makes a database of it, with a view of how much each sound is used%
 %include:listed|FILE=data/song.xml|WHAT=the parts in order%
-%include:places|LIST=song.parts%
 %file:data/song.json%
 %include:shared/song%
 %endfile%
@@ -42,7 +41,7 @@ NULL, NULL);
 %endblock%
 %endblock%
 %block:song.parts%
-INSERT INTO part VALUES ($(this#place), $(sql:this.pattern), $(this.times));
+INSERT INTO part VALUES ($(index:$(this#name),song.parts), $(sql:this.pattern), $(this.times));
 %endblock%
 CREATE VIEW used AS SELECT sound, sum(times) AS hits FROM part JOIN hit USING (pattern) GROUP BY sound ORDER BY hits DESC, sound;
 COMMIT;

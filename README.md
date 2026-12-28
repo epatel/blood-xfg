@@ -113,6 +113,9 @@ parent. `#name`, `#path`, `#isa`, `#num` and `#subitems` are worked out. Write `
 `$(calc:$(n)+1)` calculates with `+ - * /` and `!` for the remainder, `$(format:04d,$(n))` pads like
 printf (`d`, `x`, `s`), and `$(substr:0,2,$(name))` cuts out characters. These three take text, not a path.
 
+`$(item:2,colours)` is what is at 2 in a list, and `$(index:red,colours)` is where `red` is, both counted from 0. For a place with nodes in it instead of a
+list, it is about their names: `$(index:$(this#name),sites)` is the place of a site among the others. What isn't there is an error.
+
 In a parameter's value, `this` is the node that has the parameter, even when the value is
 inherited: `$(port)` in `shop.url` is the shop's port.
 
@@ -163,6 +166,7 @@ A tag has a line to itself.
 | `%block:PATH%` … `%endblock%` | Repeats for each child, inherited ones too, or each item of a list, with `this` set to it |
 | `%include:TEMPLATE%` | Runs another template here |
 | `%local:PATH%` … `%endlocal%` | Sets `this` to another node |
+| `%fail:TEXT%` | Stops everything, so nothing is written, with this message |
 | `%set:NAME=VALUE%` | Sets a variable, read as `$(NAME)` |
 | `%set:PATH#ATTR=VALUE%` | Sets an attribute for that place, for the rest of this template; the model stays as it is, and so do nodes that inherit from there |
 | `%ifin:PATH=LIST%` `%ifnin:PATH=LIST%` | If the value at PATH is one of those in the list at LIST |

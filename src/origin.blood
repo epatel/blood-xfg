@@ -186,6 +186,17 @@ fn split_text(t: Tree, vars: Map<str, Value>, traces: Traces, scope: Vec<str>, t
         } else {
             let name = inner[0..colon].clone()
             let arg = inner[colon + 1..inner.len()].clone()
+            let looked = look_up(t, vars, scope, name, arg, depth)?
+            if looked is .Some(v) {
+                // An item is from its list, and a number is first from what was looked for.
+                let whole: Option<Vec<Piece>> = try pieces_at(t, vars, traces, scope, arg[path_after(name, arg)? ?? 0..arg.len()].trim().clone(), [], depth)
+                let list = all_origins(whole ?? [])
+                let by = if name == "item" { list.clone() } else { way.clone() }
+                join_origins(mut by, if name == "item" { way } else { list })
+                out.push(Piece { text: plain(v)?, by })
+                from = close + 1
+                continue
+            }
             let made = call_text(name, arg)?
             if made is .Some(result) {
                 out.push(Piece { text: result.clone(), by: way })

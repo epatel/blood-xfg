@@ -6,7 +6,7 @@
 %set:STOPPED=$(this)%
 %block:$(machine.kit).sounds%
 %ifisa:this=$(STOPPED)%
-%set:STOPS=$(STOPS)$(SEP)$(this#place)%
+%set:STOPS=$(STOPS)$(SEP)$(index:$(this#name),$(machine.kit).sounds)%
 %set:SEP=, %
 %endif%
 %endblock%

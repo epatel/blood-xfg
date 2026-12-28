@@ -1,12 +1,11 @@
 %note% Answers in MIDI with the number of the note NOTE, such as 28 for E1, moved up TRANSPOSE semitones; and in NOTE with
 %note% what it is then called. A note that isn't moved keeps the name it was written with, so that Eb1 doesn't become D#1.
-%note% What isn't a note stops gen: include/note asks for a name that isn't there, and the message has the note in it.
 %ifnin:NOTE=notes.names%
-%set:MIDI=$(not_a_note.$(NOTE))%
+%fail:'$(NOTE)' is not a note; notes.names has those that are%
 %endif%
 %set:MARK=$(substr:1,1,$(NOTE))%
 %set:OCTAVE=$(MARK)%
-%set:MIDI=$(TRANSPOSE)%
+%set:MIDI=$(calc:$(index:$(substr:0,0,$(NOTE)),notes.scale)+$(TRANSPOSE))%
 %ifeq:MARK=#%
 %set:OCTAVE=$(substr:2,2,$(NOTE))%
 %set:MIDI=$(calc:$(MIDI)+1)%
@@ -15,19 +14,7 @@
 %set:OCTAVE=$(substr:2,2,$(NOTE))%
 %set:MIDI=$(calc:$(MIDI)-1)%
 %endif%
-%set:PLACE=0%
-%block:notes.scale%
-%ifeq:this=$(substr:0,0,$(NOTE))%
-%set:MIDI=$(calc:$(MIDI)+$(PLACE)+12*$(OCTAVE)+12)%
-%endif%
-%set:PLACE=$(calc:$(PLACE)+1)%
-%endblock%
+%set:MIDI=$(calc:$(MIDI)+12*$(OCTAVE)+12)%
 %ifneq:TRANSPOSE=0%
-%set:PLACE=0%
-%block:notes.scale%
-%ifeq:PLACE=$(calc:$(MIDI)!12)%
-%set:NOTE=$(this)$(calc:$(MIDI)/12-1)%
-%endif%
-%set:PLACE=$(calc:$(PLACE)+1)%
-%endblock%
+%set:NOTE=$(item:$(calc:$(MIDI)!12),notes.scale)$(calc:$(MIDI)/12-1)%
 %endif%

@@ -1,7 +1,4 @@
 %note% The whole song as JSON, for the data file and inside the script of the page.
-%include:places|LIST=$(machine.kit).sounds%
-%include:places|LIST=buses%
-%include:places|LIST=patterns%
 {
   "name": $(json:machine.name),
   "motto": $(json:machine.motto),
@@ -20,7 +17,7 @@
 %else%
 "gain": $(this.gain), \
 %endif%
-"bus": $($(this.bus)#place), "stops": [$(STOPS)], \
+"bus": $(index:$($(this.bus)#name),buses), "stops": [$(STOPS)], \
 %ifisa:this=kinds.tone%
 "pitch": $(this.pitch), \
 %endif%
@@ -66,7 +63,7 @@ $(json:this#name)\
 %ifeq:this.into=%
 -1}\
 %else%
-$($(this.into)#place)}\
+$(index:$($(this.into)#name),buses)}\
 %endif%
 %ifnlast%
 ,
