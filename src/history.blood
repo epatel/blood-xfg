@@ -197,12 +197,23 @@ fn turn(e: Edit, from: Option<str>, to: Option<str>) -> () needs { sql.Db } fail
     }
 }
 
+/// A command that changed something. `state` is `done`, `undone`, or `dropped` once redo can't reach it.
 @derive(sql.Row)
-struct Change {
-    id: i64
-    at: i64
-    what: str
-    state: str
+pub struct Change {
+    pub id: i64
+    pub at: i64
+    pub what: str
+    pub state: str
+}
+
+/// The change that [[xfg.undo]] would take back.
+pub fn next_undo() -> Option<Change> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT id, at, what, state FROM change WHERE state = 'done' ORDER BY id DESC LIMIT 1".query_opt<Change>()?
+}
+
+/// The change that [[xfg.redo]] would make again.
+pub fn next_redo() -> Option<Change> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT id, at, what, state FROM change WHERE state = 'undone' ORDER BY id LIMIT 1".query_opt<Change>()?
 }
 
 fn replay(change: i64, back: bool) -> () needs { sql.Db } fails { sql.Error, Error } {
@@ -219,7 +230,7 @@ fn replay(change: i64, back: bool) -> () needs { sql.Db } fails { sql.Error, Err
 
 /// Takes back the latest change and says what it was. Run it in a transaction.
 pub fn undo() -> str needs { sql.Db } fails { sql.Error, Error } {
-    let last = sql"SELECT id, at, what, state FROM change WHERE state = 'done' ORDER BY id DESC LIMIT 1".query_opt<Change>()?
+    let last = next_undo()?
     let .Some(c) = last else {
         fail error(.NotFound, "a change to undo")
     }
@@ -229,7 +240,7 @@ pub fn undo() -> str needs { sql.Db } fails { sql.Error, Error } {
 
 /// Makes the change that was undone last again. Run it in a transaction.
 pub fn redo() -> str needs { sql.Db } fails { sql.Error, Error } {
-    let next = sql"SELECT id, at, what, state FROM change WHERE state = 'undone' ORDER BY id LIMIT 1".query_opt<Change>()?
+    let next = next_redo()?
     let .Some(c) = next else {
         fail error(.NotFound, "a change to redo")
     }
@@ -292,7 +303,8 @@ fn above_of(place: str) -> str {
     std.text.join([parts[i].clone() for i in 0..parts.len() - 1], ".")
 }
 
-fn brief_command(what: str) -> str {
+/// A command cut to one readable line.
+pub fn brief_command(what: str) -> str {
     let line = what.find("\n") ?? what.len()
     let end = what.floor_char_boundary(std.num.min(line, 100))
     if end < what.len() { "${what[0..end]}.." } else { what.clone() }

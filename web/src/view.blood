@@ -1,0 +1,162 @@
+namespace xfg.web
+
+/// One value as the page shows it.
+struct Row {
+    /// What it is called on this page.
+    label: str
+    /// Where it is set when it is set from this page, `path#attr`.
+    place: str
+    raw: str
+    /// The value worked out, or why it can't be.
+    result: str
+    broken: bool
+    /// Set at this very place, rather than inherited.
+    own: bool
+    /// The stored node the value comes from, and the one it hides.
+    from: str
+    hides: Option<str>
+}
+
+/// A node inside the one the page is about.
+struct Inner {
+    name: str
+    path: str
+    own: bool
+    kind: str
+    count: u64
+}
+
+fn join(path: str, name: str) -> str {
+    if path.is_empty() { name.clone() } else { "$path.$name" }
+}
+
+/// The value at `path#attr`, if there is one.
+fn row(t: xfg.Tree, label: str, path: str, attr: str) -> Option<Row> fails { xfg.Error } {
+    let has: Vec<u64> = []
+    for id in xfg.sources(t, xfg.split_path(path)?) {
+        if t.nodes[id].attrs.contains(attr) {
+            has.push(id)
+        }
+    }
+    if has.is_empty() {
+        return .None
+    }
+    let from = xfg.path_of(t, has[0])
+    let own = from == path
+    let hides: Option<str> = if own && has.len() > 1 { .Some(xfg.path_of(t, has[1])) } else { .None }
+    let raw = t.nodes[has[0]].attrs.get_cloned(attr) ?? ""
+    let broken = false
+    let result = try {
+        xfg.value_of(t, xfg.Ref { path: path.clone(), attr: attr.clone() })?
+    } catch {
+        e => {
+            broken = true
+            xfg.describe(e)
+        }
+    }
+    let place = if attr == "value" { path.clone() } else { "$path#$attr" }
+    .Some(Row { label: label.clone(), place, raw, result, broken, own, from, hides })
+}
+
+/// What the node itself says: its own value and its notes.
+fn own_rows(t: xfg.Tree, path: str) -> Vec<Row> fails { xfg.Error } {
+    let names: Vec<str> = []
+    for id in xfg.sources(t, xfg.split_path(path)?) {
+        for name in t.nodes[id].attrs.keys_view() {
+            if !names.contains(name) {
+                names.push(name.clone())
+            }
+        }
+    }
+    names.sort()
+    let out: Vec<Row> = []
+    for name in names {
+        let found = row(t, if name == "value" { "value" } else { "#$name" }, path, name)?
+        if found is .Some(r) {
+            out.push(r.clone())
+        }
+    }
+    out
+}
+
+/// The values one step below the node.
+fn value_rows(t: xfg.Tree, path: str) -> Vec<Row> fails { xfg.Error } {
+    let out: Vec<Row> = []
+    for name in xfg.child_names(t, xfg.split_path(path)?) {
+        let found = row(t, name, join(path, name), "value")?
+        if found is .Some(r) {
+            out.push(r.clone())
+        }
+    }
+    out
+}
+
+/// The nodes one step below that have something in them, or nothing at all.
+fn inner_nodes(t: xfg.Tree, path: str) -> Vec<Inner> fails { xfg.Error } {
+    let out: Vec<Inner> = []
+    for name in xfg.child_names(t, xfg.split_path(path)?) {
+        let at = join(path, name)
+        let parts = xfg.split_path(at)?
+        let count = xfg.child_names(t, parts).len()
+        if count > 0 || xfg.lookup(t, parts, "value").is_none() {
+            let own = xfg.path_of(t, xfg.sources(t, parts)[0]) == at
+            out.push(Inner { name: name.clone(), path: at, own, kind: kind_of(t, parts), count })
+        }
+    }
+    out
+}
+
+/// The path of what a place is a kind of, or nothing.
+fn kind_of(t: xfg.Tree, path: Vec<str>) -> str {
+    for id in xfg.sources(t, path) {
+        if t.nodes[id].isa is .Some(base) {
+            return xfg.path_of(t, base)
+        }
+    }
+    ""
+}
+
+/// The stored nodes that say they are a kind of the one at `path`.
+fn members(t: xfg.Tree, path: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 1..t.nodes.len() {
+        if t.nodes[i].isa is .Some(base) {
+            if xfg.path_of(t, base) == path {
+                out.push(xfg.path_of(t, i))
+            }
+        }
+    }
+    out
+}
+
+struct Hit {
+    path: str
+    value: str
+}
+
+/// How many hits a search shows.
+const MAX_HITS: u64 = 200
+
+/// Stored nodes with `text` in their path or value: names that start with it first, then other paths,
+/// then values. Capitals A to Z don't matter.
+fn search(t: xfg.Tree, text: str) -> Vec<Hit> {
+    let want = std.text.ascii_lower_str(text)
+    let first: Vec<Hit> = []
+    let paths: Vec<Hit> = []
+    let values: Vec<Hit> = []
+    for i in 1..t.nodes.len() {
+        let path = xfg.path_of(t, i)
+        let value = t.nodes[i].attrs.get_cloned("value") ?? ""
+        let hit = Hit { path: path.clone(), value: value.clone() }
+        if std.text.ascii_lower_str(t.nodes[i].name).starts_with(want) {
+            first.push(hit)
+        } else if std.text.ascii_lower_str(path).contains(want) {
+            paths.push(hit)
+        } else if std.text.ascii_lower_str(value).contains(want) {
+            values.push(hit)
+        }
+    }
+    for h in paths { first.push(h.clone()) }
+    for h in values { first.push(h.clone()) }
+    first
+}

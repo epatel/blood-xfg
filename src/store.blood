@@ -151,6 +151,17 @@ pub fn unset(r: Ref) -> () needs { sql.Db } fails { sql.Error, Error } {
     }
 }
 
+/// Takes away what is set at `r`, and the node too when nothing else is left of it, so that the place
+/// is as if it had never been set.
+pub fn reset(r: Ref) -> () needs { sql.Db } fails { sql.Error, Error } {
+    unset(r)?
+    let node = stored_id(r.path)?
+    let uses = sql"SELECT (SELECT count(*) FROM attr WHERE node = $node) + (SELECT count(*) FROM node WHERE parent = $node OR isa = $node OR (id = $node AND isa IS NOT NULL))".scalar<i64>()?
+    if uses == 0 && node != 0 {
+        let _ = sql"DELETE FROM node WHERE id = $node".exec()?
+    }
+}
+
 /// Points a node at the stored node it is a kind of. Run it in a transaction: a circle is found
 /// after the write.
 pub fn set_isa(path: str, base: str) -> () needs { sql.Db } fails { sql.Error, Error } {

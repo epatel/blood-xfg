@@ -1,4 +1,5 @@
 /xfg
+/xfg-web
 *.db
 *.db-wal
 *.db-shm

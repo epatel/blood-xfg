@@ -1,0 +1,115 @@
+namespace xfg.web
+
+const OURS: str = "Host: localhost:8391\r\nOrigin: http://localhost:8391\r\nContent-Type: application/x-www-form-urlencoded"
+
+fn body(r: http.Response) -> str {
+    match r.body {
+        .Text(s) => s.clone()
+        _ => ""
+    }
+}
+
+fn get(target: str) -> str needs { http.App } {
+    let r = http.call(.Get, target, OURS)
+    "${r.status} ${body(r)}"
+}
+
+/// Sends a form, and gives the status with where it leads or what it says.
+fn send(target: str, fields: [(str, str)]) -> str needs { http.App } {
+    let form = ""
+    for f in fields {
+        form.push("&")
+        std.url.push_query(mut form, f.0, f.1)
+    }
+    let r = http.call(.Post, target, OURS, form[1..form.len()])
+    if r.status == 303 { "303 ${r.header("Location") ?? ""}" } else { "${r.status} ${body(r)}" }
+}
+
+fn sample() -> () needs { sql.Db } fails { sql.Error, xfg.Error } {
+    xfg.create()?
+    xfg.set(xfg.parse_ref("kinds.web.port"), "80")?
+    xfg.set(xfg.parse_ref("kinds.web.url"), "http://$$(^.host):$$(port)/")?
+    xfg.set(xfg.parse_ref("site.host"), "sthlm")?
+    xfg.set(xfg.parse_ref("site.shop.note"), "</textarea><script>å & \"b\"")?
+    xfg.set_isa("site.shop", "kinds.web")?
+}
+
+fn value(path: str) -> str needs { sql.Db } fails { sql.Error, xfg.Error } {
+    xfg.value_of(xfg.load()?, xfg.parse_ref(path))?
+}
+
+fn undo_id() -> str needs { sql.Db } fails { sql.Error } {
+    if xfg.next_undo()? is .Some(c) { "${c.id}" } else { "" }
+}
+
+test "a page shows what is set here and what is inherited" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+        sample()?
+        let page = get("/node?path=site.shop")
+        assert page.starts_with("200 ")
+        assert page.contains("is a <a href=\"/node?path=kinds.web\">kinds.web</a>")
+        assert page.contains("from <a href=\"/node?path=kinds.web.port\">kinds.web.port</a>")
+        assert page.contains("<output class=\"result\">http://sthlm:80/</output>")
+        assert !page.contains("<script>")
+        assert get("/node?path=kinds.web").contains(">site.shop</a>")
+        assert get("/node?path=nowhere").starts_with("404 ")
+        assert get("/node?path=a..b").starts_with("409 ")
+        assert get("/find?q=SHOP").contains("2 places")
+    }
+}
+
+test "a value is overridden, put back and undone" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+        sample()?
+        let to = send("/set", [("place", "site.shop.port"), ("was", "80"), ("from", "kinds.web.port"), ("at", "site.shop"), ("value", "8080")])
+        assert to == "303 /node?path=site.shop#v-port"
+        assert value("site.shop.url")? == "http://sthlm:8080/"
+        assert get("/node?path=site.shop").contains("instead of <a href=\"/node?path=kinds.web.port\">")
+        assert send("/reset", [("place", "site.shop.port"), ("was", "8080"), ("from", "site.shop.port"), ("at", "site.shop")]).starts_with("303 ")
+        assert value("site.shop.port")? == "80"
+        assert xfg.child_id(xfg.stored_id("site.shop")?, "port")? is .None
+        assert send("/undo", [("id", undo_id()?), ("at", "site.shop")]) == "303 /node?path=site.shop"
+        assert value("site.shop.port")? == "8080"
+    }
+}
+
+test "nothing is overwritten that the page didn't show" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+        sample()?
+        xfg.set(xfg.parse_ref("kinds.web.port"), "81")?
+        let answer = send("/set", [("place", "site.shop.port"), ("was", "80"), ("from", "kinds.web.port"), ("at", "site.shop"), ("value", "typed")])
+        assert answer.starts_with("409 ")
+        assert answer.contains("typed")
+        assert value("site.shop.port")? == "81"
+        assert send("/add", [("at", "site"), ("name", "a"), ("value", "1")]) == "303 /node?path=site"
+        let seen = undo_id()?
+        assert send("/add", [("at", "site"), ("name", "b"), ("value", "2")]).starts_with("303 ")
+        assert send("/undo", [("id", seen), ("at", "site")]).starts_with("409 ")
+        assert send("/add", [("at", "site"), ("name", "b"), ("value", "3")]).starts_with("409 ")
+        assert send("/add", [("at", "site"), ("name", "b$$"), ("value", "3")]).starts_with("409 ")
+        assert value("site.b")? == "2"
+        // Saving without a change is not a change.
+        assert send("/set", [("place", "site.b"), ("was", "2"), ("from", "site.b"), ("at", "site"), ("value", "2")]).starts_with("303 ")
+        assert xfg.next_undo()? is .Some(c) && c.what == "web: add site.b 2"
+    }
+}
+
+test "undoing a new node leads to the nearest one left" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+        sample()?
+        assert send("/add", [("at", "site"), ("name", "new.deep"), ("value", "")]).starts_with("303 ")
+        assert send("/undo", [("id", undo_id()?), ("at", "site.new.deep")]) == "303 /node?path=site"
+    }
+}
+
+test "other sites can't send forms or read pages" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+        sample()?
+        let form = "at=site&name=x&value=1"
+        for headers in ["Host: localhost:8391", "Host: localhost:8391\r\nOrigin: http://evil.example", "Host: localhost:8391\r\nOrigin: null", "Host: evil.example:8391\r\nOrigin: http://evil.example:8391"] {
+            assert http.call(.Post, "/add", headers, form).status == 403
+        }
+        assert http.call(.Get, "/node", "Host: evil.example:8391").status == 403
+        assert xfg.next_undo()? is .None
+    }
+}

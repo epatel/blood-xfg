@@ -59,6 +59,21 @@ A tag has a line to itself.
 A `\` at the end of a line joins it to the next. `gen` runs the templates stored with `--entry`.
 It writes nothing if any of them fails, and only replaces a directory that it made itself.
 
+## In the browser
+
+```sh
+blood build xfg.web.main -o xfg-web
+./xfg-web                                    # http://localhost:8391/, with $XFG_DB or xfg.db
+```
+
+`xfg-web` is a program of its own, in [`web`](web), on top of the same code. It shows each value with where it
+comes from, set here or inherited, and what it works out to. Editing an inherited value sets it here, and "Use
+inherited" takes that away again. Every edit is a change that `undo` can take back, here or with `xfg`. Both
+can be used at the same time: a save is refused if the value was changed after the page was loaded.
+
+It answers only to this computer and has no login. A value that depends on what a template sets can't always be
+worked out on a page.
+
 ## History
 
 Each command that changes something is one change in the database. `xfg log` lists them, newest first, and

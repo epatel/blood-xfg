@@ -1,0 +1,58 @@
+namespace xfg.web
+
+fn serve(db: str, port: u16) -> () needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Signals, std.sys.Stdio } fails { sql.Error, xfg.Error, std.sys.IoError } {
+    if !std.sys.Fs.exists(db)? {
+        fail xfg.error(.NotFound, "database '$db'; make one with 'xfg init'")
+    }
+    provide { sql.sqlite.Open(db, .{}), Site(port) } {
+        let had = xfg.upgrade()?
+        if had != xfg.VERSION {
+            std.sys.Stdio.eprintln("xfg-web: upgraded '$db' from version $had to ${xfg.VERSION}")
+        }
+        let listener = http.listen(port)?
+        defer { std.sys.Net.close(move listener) ?? () }
+        let signals = std.sys.Signals.open([.Int, .Term])?
+        defer signals.close() ?? ()
+        std.sys.Stdio.eprintln("xfg-web: '$db' at http://localhost:$port/ (Ctrl-C stops it)")
+        try {
+            http.serve_on_signals(listener, signals, http.ServeOptions {}, { _ => .Continue })?
+        } catch {
+            std.sys.IoError { path, kind } => fail std.sys.IoError { path: path.clone(), kind }
+            e => fail xfg.error(.Refused, "the routes clash: $e")
+        }
+    }
+}
+
+fn read_port(args: Vec<str>) -> u16 fails { xfg.Error } {
+    if args.is_empty() {
+        return 8391
+    }
+    let n = std.num.parse_u64(args[0]) ?? 0
+    if args.len() > 1 || n == 0 || n > 65535 {
+        fail xfg.error(.Syntax, "usage: xfg-web [PORT]")
+    }
+    n.to_u16()
+}
+
+/// Edits a model in the browser: `xfg-web [PORT]`, with the database in $$XFG_DB or xfg.db.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            serve(std.sys.Env.var("XFG_DB") ?? "xfg.db", read_port(std.os.args())?)?
+            0
+        } catch {
+            xfg.Error { kind, what, at } => {
+                std.sys.Stdio.eprintln("xfg-web: ${xfg.describe(xfg.Error { kind, what: what.clone(), at: at.clone() })}")
+                1
+            }
+            std.sys.IoError { path, kind } => {
+                std.sys.Stdio.eprintln("xfg-web: $path: $kind")
+                1
+            }
+            e => {
+                std.sys.Stdio.eprintln("xfg-web: database: $e")
+                1
+            }
+        }
+    }
+}

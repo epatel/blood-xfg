@@ -1,6 +1,7 @@
 This is a Blood package (`package.blood` + `.blood` files).
 Run `blood guide` for syntax/laws, `blood guide std` for typed stdlib signatures, and `blood guide list` for all topics.
 Run `blood check` and `blood test` after edits (both auto-sync disk).
+`src` is the library and the `xfg` command; `web` is the browser editor, a second package that uses it.
 Before a commit, run `make check`: check, lint, tests, and the scripts in `self` and `examples`.
 Don't run several `blood build` of this folder at the same time; they stop each other.
 

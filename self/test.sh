@@ -32,7 +32,7 @@ else
 fi
 
 mkdir "$work/pkg"
-cp -R "$root/src" "$root/package.blood" "$root/package.lock" "$work/pkg"
+cp -R "$root/src" "$root/web" "$root/package.blood" "$root/package.lock" "$root/workspace.blood" "$work/pkg"
 cp "$new" "$work/pkg/src/commands.blood"
 (cd "$work/pkg" && blood build xfg.main -o "$work/xfg2" > /dev/null)
 generate "$work/xfg2" "$work/two"

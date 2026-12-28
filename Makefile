@@ -1,5 +1,6 @@
 SHELL := bash
 OUT ?= xfg
+WEB ?= xfg-web
 
 info: menu select
 
@@ -7,23 +8,25 @@ menu:
 	echo "1 make check                - everything to run before a commit"
 	echo "2 make test                 - only blood check and the unit tests"
 	echo "3 make build                - build ./xfg (or OUT=path)"
-	echo "4 make commands             - regenerate src/commands.blood from self/model.xfg"
-	echo "5 make tools                - agent tools: local changes and updates"
-	echo "6 make tools_update         - update the agent tools, then show what changed"
-	echo "7 make update_phony         - update .PHONY in Makefile"
+	echo "4 make web                  - build ./xfg-web (or WEB=path), the editor"
+	echo "5 make commands             - regenerate src/commands.blood from self/model.xfg"
+	echo "6 make tools                - agent tools: local changes and updates"
+	echo "7 make tools_update         - update the agent tools, then show what changed"
+	echo "8 make update_phony         - update .PHONY in Makefile"
 
 select:
 	read -p ">>> " P ; "$(MAKE)" --no-print-directory menu | grep "^$$P " | cut -d ' ' -f2-3 | bash
 
 .SILENT:
 
-.PHONY: info menu select check test build commands tools tools_update update_phony
+.PHONY: info menu select check test build web commands tools tools_update update_phony
 
 # One build is shared by the scripts, which then run at the same time.
 check: test
 	set -e; blood lint; \
 	work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
 	blood build xfg.main -o "$$work/xfg" > /dev/null; \
+	blood build xfg.web.main -o "$$work/xfg-web" > /dev/null; \
 	pids=; for t in self examples/codegen examples/depends; do \
 		XFG="$$work/xfg" sh $$t/test.sh > "$$work/$${t##*/}.txt" 2>&1 & pids="$$pids $$!"; \
 	done; \
@@ -37,6 +40,9 @@ test:
 
 build:
 	blood build xfg.main -o "$(OUT)"
+
+web:
+	blood build xfg.web.main -o "$(WEB)"
 
 commands:
 	sh self/test.sh --write

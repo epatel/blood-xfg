@@ -1,0 +1,263 @@
+namespace xfg.web
+
+/// What every page needs besides its own content.
+struct Frame {
+    title: str
+    query: str
+    undo: Option<xfg.Change>
+    redo: Option<xfg.Change>
+    /// The node to come back to after an undo.
+    at: str
+}
+
+fn with_path(page: str, path: str) -> str {
+    let out = ""
+    std.url.push_with_query(mut out, page, "path", path)
+    out
+}
+
+fn link(path: str) -> str {
+    if path.is_empty() { "/node" } else { with_path("/node", path) }
+}
+
+fn hidden(mut b: html.Buffer, name: str, value: str) -> () {
+    b.void_element("input", [("type", "hidden"), ("name", name.clone()), ("value", value.clone())])
+}
+
+fn node_link(mut b: html.Buffer, path: str, text: str) -> () {
+    b.element("a", [("href", link(path))], text)
+}
+
+fn step_button(mut b: html.Buffer, action: str, label: str, change: Option<xfg.Change>, at: str) -> () {
+    let .Some(c) = change else {
+        b.element("button", [("disabled", ""), ("title", "Nothing to ${std.text.ascii_lower_str(label)}")], label)
+        return
+    }
+    b.open("form", [("method", "post"), ("action", action.clone())])
+    hidden(mut b, "id", "${c.id}")
+    hidden(mut b, "at", at)
+    b.element("button", [("title", "$label: ${xfg.brief_command(c.what)}")], label)
+    b.close("form")
+}
+
+fn begin(mut b: html.Buffer, f: Frame) -> () {
+    b.doctype()
+    b.open("html", [("lang", "en")])
+    b.open("head", [])
+    b.void_element("meta", [("charset", "utf-8")])
+    b.void_element("meta", [("name", "viewport"), ("content", "width=device-width, initial-scale=1")])
+    b.element("title", [], "${f.title} · xfg")
+    b.void_element("link", [("rel", "stylesheet"), ("href", "/style.css")])
+    b.close("head")
+    b.open("body", [])
+    b.open("header", [])
+    b.element("a", [("href", "/node"), ("class", "home")], "xfg")
+    b.open("form", [("action", "/find"), ("role", "search")])
+    b.void_element("input", [("type", "search"), ("name", "q"), ("value", f.query.clone()), ("placeholder", "Find a path or value"), ("aria-label", "Find a path or value")])
+    b.close("form")
+    b.open("nav", [("aria-label", "History")])
+    step_button(mut b, "/undo", "Undo", f.undo, f.at)
+    step_button(mut b, "/redo", "Redo", f.redo, f.at)
+    b.element("a", [("href", "/log")], "History")
+    b.close("nav")
+    b.close("header")
+    b.open("main", [])
+}
+
+fn end(move b: html.Buffer) -> html.Html {
+    b.close("main")
+    b.close("body")
+    b.close("html")
+    b.finish()
+}
+
+fn crumbs(mut b: html.Buffer, path: str) -> () {
+    b.open("nav", [("class", "crumbs"), ("aria-label", "Where this is")])
+    node_link(mut b, "", "model")
+    let at = ""
+    for part in path.split(".") {
+        if !part.is_empty() {
+            at = join(at, part)
+            b.text(" . ")
+            node_link(mut b, at, part)
+        }
+    }
+    b.close("nav")
+}
+
+fn field(mut b: html.Buffer, r: Row) -> () {
+    let label = "Value of ${r.place}"
+    if r.raw.contains("\n") || r.raw.len() > 70 {
+        // The browser drops a newline right after the tag.
+        let rows = std.num.min(std.num.max(r.raw.split("\n").len(), r.raw.len() / 60 + 1), 20)
+        b.element("textarea", [("name", "value"), ("rows", "$rows"), ("aria-label", label), ("spellcheck", "false")], "\n${r.raw}")
+    } else {
+        b.void_element("input", [("name", "value"), ("value", r.raw.clone()), ("aria-label", label), ("spellcheck", "false"), ("autocomplete", "off")])
+    }
+}
+
+/// What the page showed, so that a save can tell whether it was still so.
+fn seen(mut b: html.Buffer, r: Row, at: str) -> () {
+    hidden(mut b, "place", r.place)
+    hidden(mut b, "was", r.raw)
+    hidden(mut b, "from", r.from)
+    hidden(mut b, "at", at)
+}
+
+fn rows(mut b: html.Buffer, list: Vec<Row>, at: str) -> () {
+    b.open("ul", [("class", "values")])
+    for r in list {
+        b.open("li", [("id", "v-${r.label}"), ("class", if r.own { "own" } else { "inherited" })])
+        b.open("div", [("class", "name")])
+        node_link(mut b, xfg.parse_ref(r.place).path, r.label)
+        b.close("div")
+        b.open("form", [("method", "post"), ("action", "/set"), ("class", "edit")])
+        seen(mut b, r, at)
+        field(mut b, r)
+        b.element("button", [], if r.own { "Save" } else { "Set here" })
+        b.close("form")
+        b.open("div", [("class", "source")])
+        if r.own {
+            b.text(if r.hides.is_some() { "set here, instead of " } else { "set here" })
+            if r.hides is .Some(base) {
+                node_link(mut b, xfg.parse_ref(base).path, base)
+            }
+            b.open("form", [("method", "post"), ("action", "/reset")])
+            seen(mut b, r, at)
+            b.element("button", [("class", "quiet")], if r.hides.is_some() { "Use inherited" } else { "Remove" })
+            b.close("form")
+        } else {
+            b.text("from ")
+            node_link(mut b, r.from, r.from)
+        }
+        b.close("div")
+        if r.broken {
+            b.element("div", [("class", "result broken")], "Can't be worked out here: ${r.result}")
+        } else if r.result != r.raw {
+            b.element("output", [("class", "result")], r.result)
+        }
+        b.close("li")
+    }
+    b.close("ul")
+}
+
+fn add_form(mut b: html.Buffer, at: str) -> () {
+    b.open("form", [("method", "post"), ("action", "/add"), ("class", "add")])
+    hidden(mut b, "at", at)
+    b.void_element("input", [("name", "name"), ("placeholder", "new name"), ("aria-label", "New name"), ("required", ""), ("autocomplete", "off"), ("spellcheck", "false")])
+    b.void_element("input", [("name", "value"), ("placeholder", "value, or empty for a group"), ("aria-label", "Value of the new name"), ("autocomplete", "off"), ("spellcheck", "false")])
+    b.element("button", [], "Add")
+    b.close("form")
+}
+
+fn node_page(t: xfg.Tree, f: Frame, path: str) -> html.Html fails { xfg.Error } {
+    let parts = xfg.split_path(path)?
+    let b = html.Buffer.new()
+    begin(mut b, f)
+    crumbs(mut b, path)
+    b.element("h1", [], if parts.is_empty() { "Model" } else { parts[parts.len() - 1].clone() })
+    let kind = kind_of(t, parts)
+    if !kind.is_empty() {
+        b.open("p", [("class", "kind")])
+        b.text("is a ")
+        node_link(mut b, kind, kind)
+        b.close("p")
+    }
+    let own = own_rows(t, path)?
+    if !own.is_empty() {
+        b.element("h2", [], "The node itself")
+        rows(mut b, own, path)
+    }
+    let values = value_rows(t, path)?
+    if !values.is_empty() {
+        b.element("h2", [], "Values")
+        rows(mut b, values, path)
+    }
+    let inner = inner_nodes(t, path)?
+    if !inner.is_empty() {
+        b.element("h2", [], "Inside")
+        b.open("ul", [("class", "nodes")])
+        for n in inner {
+            b.open("li", [("class", if n.own { "own" } else { "inherited" })])
+            node_link(mut b, n.path, n.name)
+            let about: Vec<str> = []
+            if !n.kind.is_empty() { about.push("is a ${n.kind}") }
+            about.push(if n.count == 0 { "empty" } else { "${n.count} inside" })
+            if !n.own { about.push("inherited") }
+            b.element("span", [], std.text.join(about, ", "))
+            b.close("li")
+        }
+        b.close("ul")
+    }
+    add_form(mut b, path)
+    let users = members(t, path)
+    if !users.is_empty() {
+        b.element("h2", [], "Of this kind")
+        b.open("ul", [("class", "nodes")])
+        for u in users {
+            b.open("li", [])
+            node_link(mut b, u, u)
+            b.close("li")
+        }
+        b.close("ul")
+    }
+    if !parts.is_empty() {
+        b.open("p", [])
+        b.element("a", [("href", with_path("/log", path))], "History of $path")
+        b.close("p")
+    }
+    end(move b)
+}
+
+fn find_page(t: xfg.Tree, f: Frame) -> html.Html {
+    let b = html.Buffer.new()
+    begin(mut b, f)
+    let want = f.query.trim()
+    let hits = if want.is_empty() { [] } else { search(t, want) }
+    b.element("h1", [], if hits.len() == 1 { "1 place" } else { "${hits.len()} places" })
+    if hits.is_empty() {
+        b.element("p", [], "Nothing stored has “$want” in its path or value. Inherited places are found where they are stored.")
+    }
+    b.open("ul", [("class", "nodes")])
+    for i in 0..std.num.min(hits.len(), MAX_HITS) {
+        b.open("li", [])
+        node_link(mut b, hits[i].path, hits[i].path)
+        b.element("code", [], hits[i].value)
+        b.close("li")
+    }
+    b.close("ul")
+    if hits.len() > MAX_HITS {
+        b.element("p", [], "Only the first $MAX_HITS are shown.")
+    }
+    end(move b)
+}
+
+fn log_page(f: Frame, path: str, log: str) -> html.Html {
+    let b = html.Buffer.new()
+    begin(mut b, f)
+    if !path.is_empty() {
+        crumbs(mut b, path)
+    }
+    b.element("h1", [], "History")
+    if log.is_empty() {
+        b.element("p", [], "No changes yet.")
+    }
+    b.element("pre", [], "\n$log")
+    end(move b)
+}
+
+/// Says what went wrong, and keeps what was typed.
+fn trouble_page(f: Frame, what: str, typed: str) -> html.Html {
+    let b = html.Buffer.new()
+    begin(mut b, f)
+    b.element("h1", [], "That didn't work")
+    b.element("p", [], what)
+    if !typed.is_empty() {
+        b.element("p", [], "You had written:")
+        b.element("pre", [], "\n$typed")
+    }
+    b.open("p", [])
+    node_link(mut b, f.at, "Back to ${if f.at.is_empty() { "the model" } else { f.at.clone() }}")
+    b.close("p")
+    end(move b)
+}

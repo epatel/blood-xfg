@@ -1,0 +1,197 @@
+namespace xfg.web
+
+// Every change goes through xfg's own functions in one transaction, so names, kinds and the log are
+// treated as they are by the xfg command.
+
+/// Only pages of this server may change anything, and it only answers to its own names: otherwise any
+/// web page open in the same browser could send forms here.
+fn is_ours(req: http.Request, port: u16) -> bool {
+    let host = req.header("Host") ?? ""
+    if host != "localhost:$port" && host != "127.0.0.1:$port" {
+        return false
+    }
+    req.method() != .Post || (req.header("Origin") ?? "") == "http://$host"
+}
+
+/// The browser sends newlines as CR LF.
+fn text_in(form: Vec<(str, str)>, name: str) -> str {
+    (http.Form.get_cloned(form, name) ?? "").replace("\r\n", "\n")
+}
+
+fn frame(title: str, query: str, at: str) -> Frame needs { sql.Db } fails { sql.Error } {
+    Frame { title: title.clone(), query: query.clone(), undo: xfg.next_undo()?, redo: xfg.next_redo()?, at: at.clone() }
+}
+
+fn show_node(path: str) -> http.Response needs { sql.Db } fails { sql.Error, xfg.Error } {
+    let t = xfg.load()?
+    if xfg.sources(t, xfg.split_path(path)?).is_empty() {
+        fail xfg.error(.NotFound, "'$path'")
+    }
+    http.Response.html(200, node_page(t, frame(if path.is_empty() { "Model" } else { path }, "", path)?, path)?)
+}
+
+fn show(id: u32, query: Vec<(str, str)>) -> http.Response needs { sql.Db } fails { sql.Error, xfg.Error } {
+    match id {
+        1 => http.Response.html(200, find_page(xfg.load()?, frame("Find", text_in(query, "q"), "")?))
+        2 => {
+            let path = text_in(query, "path")
+            http.Response.html(200, log_page(frame("History", "", path)?, path, xfg.show_log(path)?))
+        }
+        _ => show_node(text_in(query, "path"))?
+    }
+}
+
+/// Fails unless `place` is still as the page showed it.
+fn check_seen(t: xfg.Tree, form: Vec<(str, str)>, r: xfg.Ref) -> () fails { xfg.Error } {
+    let now = xfg.lookup(t, xfg.split_path(r.path)?, r.attr)
+    if now is .Some(f) {
+        if f.value.replace("\r\n", "\n") == text_in(form, "was") && xfg.path_of(t, f.node) == text_in(form, "from") {
+            return
+        }
+        fail xfg.error(.Refused, "${r.path} was changed by someone else meanwhile, to '${f.value}'")
+    }
+    fail xfg.error(.Refused, "${r.path} was removed by someone else meanwhile")
+}
+
+fn check_change(next: Option<xfg.Change>, form: Vec<(str, str)>) -> () fails { xfg.Error } {
+    let id = if next is .Some(c) { "${c.id}" } else { "" }
+    if id != text_in(form, "id") {
+        fail xfg.error(.Refused, "something else was changed meanwhile; look at the history first")
+    }
+}
+
+/// Makes one change. Gives the place on the page to go back to.
+fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error } {
+    let place = text_in(form, "place")
+    let value = text_in(form, "value")
+    let r = xfg.parse_ref(place)
+    match id {
+        10 => {
+            check_seen(xfg.load()?, form, r)?
+            if value != text_in(form, "was") {
+                xfg.open_change("web: set $place $value")?
+                xfg.set(r, value)?
+                let _ = xfg.close_change()?
+            }
+        }
+        11 => {
+            check_seen(xfg.load()?, form, r)?
+            xfg.open_change("web: reset $place")?
+            xfg.reset(r)?
+            let _ = xfg.close_change()?
+        }
+        12 => {
+            let name = text_in(form, "name").trim().clone()
+            let path = join(text_in(form, "at"), name)
+            let parts = xfg.split_path(path)?
+            let t = xfg.load()?
+            if name.is_empty() {
+                fail xfg.error(.Refused, "a new place needs a name")
+            }
+            if !xfg.sources(t, parts).is_empty() {
+                fail xfg.error(.Refused, "'$path' is already there")
+            }
+            xfg.open_change("web: add $path $value")?
+            if value.is_empty() {
+                let _ = xfg.ensure_path(path)?
+            } else {
+                xfg.set(xfg.Ref { path, attr: "value" }, value)?
+            }
+            let _ = xfg.close_change()?
+        }
+        13 => {
+            check_change(xfg.next_undo()?, form)?
+            let _ = xfg.undo()?
+        }
+        _ => {
+            check_change(xfg.next_redo()?, form)?
+            let _ = xfg.redo()?
+        }
+    }
+    if id > 11 {
+        return ""
+    }
+    let last = r.path.split(".")
+    let label = if r.attr != "value" { "#${r.attr}" } else if r.path == text_in(form, "at") { "value" } else { last[last.len() - 1].clone() }
+    "v-$label"
+}
+
+fn change(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error } {
+    let mark = sql.tx_write { mut tx =>
+        provide { sql.InTx(tx.id()) } { apply(id, form)? }
+    }?
+    // An undo can take away the node the page was about; go to the nearest one that is left.
+    let at = text_in(form, "at")
+    let t = xfg.load()?
+    while !at.is_empty() && xfg.sources(t, xfg.split_path(at)?).is_empty() {
+        let parts = at.split(".")
+        at = std.text.join([parts[i].clone() for i in 0..parts.len() - 1], ".")
+    }
+    let to = link(at)
+    if !mark.is_empty() {
+        to.push("#")
+        std.url.encode_component(mut to, mark)
+    }
+    http.Response.empty(303).with_header("Location", to)
+}
+
+/// A page that says what went wrong. It must not fail itself.
+fn trouble(status: u16, what: str, form: Vec<(str, str)>) -> http.Response needs { sql.Db } {
+    let bare = Frame { title: "Trouble", query: "", undo: .None, redo: .None, at: text_in(form, "at") }
+    let f = frame("Trouble", "", text_in(form, "at")) ?? bare
+    http.Response.html(status, trouble_page(f, what, text_in(form, "value")))
+}
+
+fn answer(req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock } {
+    let post = req.method() == .Post
+    let form = http.Form.parse(std.text.from_utf8_slice(if post { req.body_bytes() } else { req.query() }) ?? "")
+    try {
+        if post {
+            change(req.route_id(), form)?
+        } else {
+            sql.tx { mut tx => provide { sql.InTx(tx.id()) } { show(req.route_id(), form)? } }?
+        }
+    } catch {
+        xfg.Error { kind, what, at } => {
+            let status: u16 = match kind {
+                .NotFound => 404
+                .Refused => 409
+                _ => 400
+            }
+            // What was refused already says so in words.
+            let text = if kind == .Refused { what.clone() } else { xfg.describe(xfg.Error { kind, what: what.clone(), at: at.clone() }) }
+            trouble(status, text, form)
+        }
+        e => trouble(500, "The database said: $e", form)
+    }
+}
+
+/// The editor as an app. `port` is the one it is reached at.
+pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/", 0)?
+        b.add(.Get, "/node", 4)?
+        b.add(.Get, "/find", 1)?
+        b.add(.Get, "/log", 2)?
+        b.add(.Get, "/style.css", 3)?
+        b.add(.Post, "/set", 10)?
+        b.add(.Post, "/reset", 11)?
+        b.add(.Post, "/add", 12)?
+        b.add(.Post, "/undo", 13)?
+        b.add(.Post, "/redo", 14)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        if !is_ours(req, port) {
+            return http.Response.text(403, "This request didn't come from the editor's own page.\n")
+        }
+        if http.unmatched_response(req) is .Some(other) {
+            return other
+        }
+        if req.route_id() == 3 {
+            return http.Response.text(200, STYLE.clone()).with_content_type("text/css; charset=utf-8")
+        }
+        // Not `no-referrer`: with that, browsers hide the Origin that is checked above.
+        answer(req).with_header("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'").with_header("Referrer-Policy", "same-origin").with_header("X-Content-Type-Options", "nosniff").with_header("Cache-Control", "no-store")
+    }
+}
