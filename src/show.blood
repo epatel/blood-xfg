@@ -180,7 +180,7 @@ fn told_value(t: Tree, path: str, attr: str, noted: bool = true) -> str fails { 
         let now = try { shown(typed_value_of(t, r)?) } catch {
             Error { kind, what, at } => {
                 // In a kind that is as it should be: it is worked out where the kind is used.
-                if !in_kind(t, path)? {
+                if !in_kind(t, path)? && !is_new_kind(t, split_path(path)?) {
                     about.push("WRONG: can't be worked out, ${describe(Error { kind, what: what.clone(), at: at.clone() })}")
                 }
                 raw.clone()
@@ -219,6 +219,76 @@ fn told_value(t: Tree, path: str, attr: str, noted: bool = true) -> str fails { 
         }
     }
     if about.is_empty() { out } else { "$out  (${std.text.join(about, "; ")})" }
+}
+
+/// Whether a node is a kind that nothing may be of yet: it is of a kind that it stands beside.
+fn is_new_kind(t: Tree, parts: Vec<str>) -> bool {
+    let up = parts.clone()
+    while !up.is_empty() {
+        let base = split_path(kind_at(t, up)) ?? []
+        let own = path_of(t, (sources(t, up))[0]) == std.text.join(up, ".")
+        let _ = up.pop() ?? ""
+        if own && !base.is_empty() {
+            let _ = base.pop() ?? ""
+            if base == up {
+                return true
+            }
+        }
+    }
+    false
+}
+
+/// The place where things of a kind are: where the first is that isn't a kind itself, also for a kind that
+/// this one is of.
+fn usual_place(t: Tree, kind: str) -> str fails { Error } {
+    let from = kind.clone()
+    let seen: Vec<str> = []
+    while !from.is_empty() && !seen.contains(from) {
+        seen.push(from.clone())
+        let next = members(t, from)
+        let k: u64 = 0
+        while k < next.len() && k < t.nodes.len() {
+            let parts = split_path(next[k])?
+            let deeper = members(t, next[k])
+            if deeper.is_empty() && !is_new_kind(t, parts) {
+                let _ = parts.pop() ?? ""
+                return std.text.join(parts, ".")
+            }
+            for x in deeper {
+                if !next.contains(x) { next.push(x.clone()) }
+            }
+            k += 1
+        }
+        from = kind_at(t, split_path(from)?)
+    }
+    ""
+}
+
+/// The same place in what is of a kind, for a place in the kind.
+fn in_members(t: Tree, path: str) -> Vec<str> {
+    let parts = path.split(".")
+    for k in 0..parts.len() {
+        let top = std.text.join([parts[i].clone() for i in 0..parts.len() - k], ".")
+        let of = members(t, top)
+        if of.is_empty() {
+            continue
+        }
+        // Through the kinds that are of it, to what is made of them.
+        let out: Vec<str> = []
+        let i: u64 = 0
+        while i < of.len() {
+            let deeper = members(t, of[i])
+            if deeper.is_empty() && !is_new_kind(t, split_path(of[i]) ?? []) {
+                out.push("${of[i]}${path[top.len()..path.len()]}")
+            }
+            for x in deeper {
+                if !of.contains(x) { of.push(x.clone()) }
+            }
+            i += 1
+        }
+        return out
+    }
+    []
 }
 
 /// What one of a kind can be given, because the kind says something about it and has no value for it:
@@ -312,15 +382,18 @@ pub fn show_node(t: Tree, path: str) -> str fails { Error } {
     if !values.is_empty() || !nodes.is_empty() {
         next.push(("xfg show $path.NAME", "one of the above"))
     }
-    let one = if users.is_empty() { kind } else { path.clone() }
+    let is_kind = !users.is_empty() || is_new_kind(t, parts)
+    let one = if is_kind { path.clone() } else { kind }
     if !one.is_empty() {
         let needs = asked_for(t, one, true)?
         let more = asked_for(t, one, false)?
-        // Beside this one, or where the first of the kind is.
-        let near = split_path(if users.is_empty() { path } else { users[0] })?
-        let _ = near.pop() ?? ""
-        near.push("NEW")
-        next.push(("xfg isa ${std.text.join(near, ".")} $one", "makes another of this kind${if needs.is_empty() { "" } else { "; then set its ${std.text.join(needs, ", ")}" }}${if more.is_empty() { "" } else { "; it can also have ${std.text.join(more, ", ")}" }}"))
+        let near = usual_place(t, one)?
+        next.push(("xfg isa ${if near.is_empty() { "NEW" } else { "$near.NEW" }} $one", "makes another of this kind${if needs.is_empty() { "" } else { "; then set its ${std.text.join(needs, ", ")}" }}${if more.is_empty() { "" } else { "; it can also have ${std.text.join(more, ", ")}" }}"))
+    }
+    if is_kind {
+        let _ = parts.pop() ?? ""
+        parts.push("NEW")
+        next.push(("xfg isa ${std.text.join(parts, ".")} $path", "makes a new sort of it; then set what those of it have in common, a #note, and #form- rules for what is new"))
     }
     table(next, mut out)
     out
@@ -390,6 +463,16 @@ pub fn endings(files: Vec<OutFile>, of: str) -> Vec<Ending> {
     out
 }
 
+/// Where to ask instead, when what is of a kind has its own of something.
+fn hidden_by(t: Tree, r: Ref) -> str {
+    let own = [x.clone() for x in in_members(t, r.path) if !(sources(t, split_path(x) ?? [])).is_empty()]
+    if own.is_empty() {
+        return ""
+    }
+    let some = [own[i].clone() for i in 0..std.num.min(own.len(), 3)]
+    "It is in a kind, and what is of the kind can have its own: xfg uses ${std.text.join(some, ", or ")}\n"
+}
+
 /// The lines of the files that a place ends up in, each with the line of the template that wrote it.
 pub fn show_uses(t: Tree, lib: Vec<Template>, text: str) -> str fails { Error } {
     let r = parse_ref(text)
@@ -397,7 +480,7 @@ pub fn show_uses(t: Tree, lib: Vec<Template>, text: str) -> str fails { Error } 
     let files = generate_traced(t, lib)?
     let all = endings(files, text)
     if all.is_empty() {
-        return "$text ends up in none of the files, as the model is now.\nIt can still matter as a rule, or where a condition leaves something out.\n"
+        return "$text ends up in none of the files, as the model is now.\nIt can still matter as a rule, or where a condition leaves something out.\n${hidden_by(t, r)}"
     }
     let count: u64 = 0
     let around: u64 = 0

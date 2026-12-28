@@ -36,12 +36,31 @@ test "a model is told a little at a time" {
     }
 }
 
+test "a kind that is new is told of as a kind" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["k { base { url { value = \"$$(host)/\" } host { form-required = \"yes\" } } web { isa = \"k.base\" } } sites { a { isa = \"k.web\" host { value = \"x\" } } }"])?
+        set_isa("k.new", "k.base")?
+        let new = show_node(load()?, "k.new")?
+        assert !new.contains("WRONG") && new.contains("xfg isa sites.NEW k.new ") && new.contains("xfg isa k.NEW k.new ")
+        assert show_node(load()?, "k.base")?.contains("xfg isa sites.NEW k.base ") && !show_node(load()?, "sites.a")?.contains("new sort")
+        // What isn't a kind has to have it.
+        set_isa("sites.b", "k.new")?
+        assert show_node(load()?, "sites.b")?.contains("WRONG: can't be worked out")
+        assert show_uses(load()?, templates()?, "k.web.host")?.contains("xfg uses sites.a.host\n")
+        assert show_uses(load()?, templates()?, "k.base.host")?.contains("xfg uses sites.a.host, or sites.b.host\n")
+        for name in rule_names() {
+            assert card().contains("#$name")
+        }
+    }
+}
+
 test "the card has every command and is short" {
     let text = card()
     for want in ["| `xfg set <path> <value> [--type …]` | ", "| `xfg template put <name> <file> [--entry]` | ", "| `xfg gen [dir]` | ", "| `xfg card` | ", "|---|---|\n| `xfg init` | ", " |\n\n`<…>`", "`$$(path#attr)`", "A `\\` at the end"] {
         assert text.contains(want)
     }
-    assert text.starts_with("# xfg\n") && !text.contains("xfg template` |") && text.lines().len() < 110
+    assert text.starts_with("# xfg\n") && !text.contains("xfg template` |") && text.lines().len() < 120
 }
 
 test "the lines that something ends up in are told" {

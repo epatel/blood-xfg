@@ -108,7 +108,7 @@ fn run_command(c: Xfg) -> () needs { Home, sql.Db, std.sys.Clock, std.sys.Env, s
                 std.sys.Stdio.write_out("${p.path}: ${p.what}\n")?
             }
             if !found.is_empty() {
-                fail error(.Refused, "${found.len()} to fix")
+                fail error(.Wrong, "${found.len()} to fix")
             }
         }
         .Gen { dir } => {

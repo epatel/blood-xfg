@@ -14,8 +14,8 @@ setup files. One value can end up in many files, so change the description, not 
 - A model is a tree of nodes. A path such as `screens.people.title` names one, and it can have a value.
 - A node can be a kind of another (`isa`). It then has everything that one has, until it sets its own.
 - Values can refer to other values: `$$(host):$$(port)`.
-- `PATH#NAME` is another attribute than the value. `#note` says why something is as it is. `#form-help`,
-  `#form-type`, `#form-choices`, `#form-required` and other `#form-` rules say what a value can be.
+- `PATH#NAME` is another attribute than the value. `#note` says why something is as it is, and `#form-…`
+  are rules for what a value can be.
 - Templates, in the same database, write the files.
 
 ## How to work
@@ -25,15 +25,18 @@ setup files. One value can end up in many files, so change the description, not 
 3. `xfg uses PATH`: the lines of the files that it ends up in. Look before you change something.
 4. Change it with `set`, `isa`, `rename`, `rm` or `template put`. Each is one change, and `xfg undo` takes back the last.
 5. `xfg check` lists the values that break their rules. `xfg gen DIR` makes the files. It replaces all of DIR,
-   but only if xfg made it. A project can have a script of its own for this, so look for one.
+   but only if xfg made it. If the project has a script for this, use that.
 6. When you find out why something is as it is, write it: `xfg set 'PATH#note' '…'`.
 
 The database is `$$XFG_DB`, or `xfg.db` in the current folder. Use the commands, not SQL: they keep the history.
 Quote what has `$$(` or `#` in it with `'…'`, or the shell changes it.
 
 To add one more of something, make it a kind of what the others are a kind of, not of one of them:
-`xfg isa screens.crew kinds.list_screen`. To add a new sort of something, make a kind, `xfg isa kinds.new
-kinds.base`, set what it has and its rules, and see with `xfg template show NAME` how the templates use such kinds.
+`xfg isa screens.crew kinds.list_screen`.
+
+To add a new sort of something, find the kind that is closest, and make a kind of that beside it: `xfg isa kinds.NEW
+CLOSEST`. Set what those of it have in common, and give what is new a rule. `xfg set 'kinds.NEW.columns#form-help'
+'…'` is enough to say that there is a `columns`. See with `xfg template show NAME` how templates use such kinds.
 
 ## Commands
 
@@ -44,6 +47,20 @@ kinds.base`, set what it has and its rules, and see with `xfg template show NAME
 const CARD_END: str = """
 
 `<…>` has to be there, and `[…]` can be left out.
+
+## Rules
+
+| Rule | Says |
+|---|---|
+| `#form-help` `#form-label` | what it is for, and what to call it |
+| `#form-type` | `int`, `number`, `node` (a path), `lines`, `color` or `file` |
+| `#form-min` `#form-max` `#form-step` | the limits of a number, and how far a slider moves |
+| `#form-choices` | a list, or separated by commas; `$$(databases#subitems)` is the names in a node |
+| `#form-kind` | it names a node of this kind |
+| `#form-required` `#form-readonly` | `yes` |
+| `#form-look` | `slider` or `knob`, in the browser |
+
+`xfg set` doesn't refuse what breaks a rule, so run `xfg check` afterwards.
 
 ## References
 

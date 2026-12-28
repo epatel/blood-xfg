@@ -7,6 +7,8 @@ pub enum ErrorKind {
     Cycle
     Syntax
     Refused
+    /// What was asked about has something to fix.
+    Wrong
 }
 
 /// A failure, what it was about, and the template line it came from (empty outside templates).
@@ -28,6 +30,10 @@ pub fn describe(e: Error) -> str {
         .Cycle => "refers to itself",
         .Syntax => "syntax error",
         .Refused => "refused",
+        .Wrong => "",
+    }
+    if e.kind == .Wrong {
+        return e.what.clone()
     }
     if e.at.is_empty() { "$label: ${e.what}" } else { "${e.at}: $label: ${e.what}" }
 }
