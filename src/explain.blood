@@ -20,6 +20,9 @@ pub fn explain(t: Tree, text: str) -> str fails { Error } {
 
 fn tree_lines(t: Tree, id: u64, indent: str, mut out: str) -> () {
     for c in t.nodes[id].children {
+        if t.nodes[c].given {
+            continue
+        }
         out.push("$indent${t.nodes[c].name}")
         if t.nodes[c].attrs.get_view("value") is .Some(v) {
             out.push(" = ${v.text}")

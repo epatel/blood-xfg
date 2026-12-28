@@ -76,6 +76,13 @@ fn sibling_name(path: str, given: str) -> str {
 
 /// Reads the whole model and checks that no `isa` goes in a circle.
 pub fn load() -> Tree needs { sql.Db } fails { sql.Error, Error } {
+    let t = load_stored()?
+    fill(mut t)?
+    t
+}
+
+/// As [[xfg.load]], without what a rule adds: only what is written.
+pub fn load_stored() -> Tree needs { sql.Db } fails { sql.Error, Error } {
     let rows = sql"SELECT id, parent, name, isa FROM node ORDER BY pos, id".query_as<NodeRow>()?
     let index = Map.new<i64, u64>()
     for i in 0..rows.len() {

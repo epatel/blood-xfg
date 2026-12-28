@@ -317,7 +317,7 @@ fn is_stored(t: Tree, scope: Vec<str>, text: str) -> bool fails { Error } {
     }
     let name = std.text.join(path, ".")
     for id in sources(t, path) {
-        if path_of(t, id) == name {
+        if path_of(t, id) == name && !t.nodes[id].given {
             return !text.contains("#") || t.nodes[id].attrs.contains(r.attr)
         }
     }

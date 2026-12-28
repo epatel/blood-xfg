@@ -1,0 +1,129 @@
+namespace xfg
+
+// The rule `form-each`, which says that all that is in a node is of a kind. It is not only looked at, but
+// followed: when the model is read, what is in there gets that kind if it says none itself. If the node has
+// `form-names` too, there is something by each of those names. None of that is stored.
+
+const EACH: str = "form-each"
+
+/// The kind that all that is in a place has to be of: its path, or nothing if no rule says.
+fn each_kind(t: Tree, path: Vec<str>) -> Option<str> {
+    let .Some(f) = lookup(t, path, EACH) else {
+        return .None
+    }
+    let kind = f.value.trim().clone()
+    if kind.is_empty() { .None } else { .Some(kind) }
+}
+
+/// The node that is stored at a path.
+fn stored_at(t: Tree, path: str) -> Option<u64> {
+    let parts: Option<Vec<str>> = try split_path(path)
+    let from = sources(t, parts ?? [])
+    if from.is_empty() || from[0] == 0 || path_of(t, from[0]) != path { .None } else { .Some(from[0]) }
+}
+
+/// Makes what is in a node with `form-each` of that kind.
+fn fill(mut t: Tree) -> () fails { Error } {
+    let count = t.nodes.len()
+    let any = false
+    for n in t.nodes {
+        any = any || n.attrs.contains(EACH)
+    }
+    if !any {
+        return
+    }
+    for i in 0..count {
+        if t.nodes[i].attrs.contains(EACH) || t.nodes[i].attrs.contains(NAMES) {
+            add_named(mut t, i)?
+        }
+    }
+    for i in 1..count {
+        if t.nodes[i].isa.is_some() || t.nodes[i].given {
+            continue
+        }
+        let up = split_path(path_of(t, t.nodes[i].parent))?
+        let .Some(kind) = each_kind(t, up) else {
+            continue
+        }
+        // One that is there by way of the kind of what it is in has its kind from there.
+        if sources(t, split_path(path_of(t, i))?).len() > 1 {
+            continue
+        }
+        if stored_at(t, kind) is .Some(base) {
+            if base != i && !is_kind_of(t, base, i) {
+                t.nodes[i].isa = .Some(base)
+            }
+        }
+    }
+}
+
+/// Adds what isn't in the node yet of what its rule says that there can be, all in that order.
+fn add_named(mut t: Tree, at: u64) -> () fails { Error } {
+    let path = path_of(t, at)
+    let parts = split_path(path)?
+    let .Some(kind) = each_kind(t, parts) else {
+        return
+    }
+    let .Some(base) = stored_at(t, kind) else {
+        return
+    }
+    // What is wrong with them is told by [[xfg.problems]].
+    let said: Option<Option<Vec<str>>> = try allowed_names(t, path)
+    let .Some(names) = said ?? .None else {
+        return
+    }
+    let order: Vec<u64> = []
+    for name in names {
+        let good: Option<()> = try check_name(name)
+        let inner = parts.clone()
+        inner.push(name.clone())
+        if own_child(t, at, name) is .Some(c) {
+            order.push(c)
+        } else if good.is_some() && sources(t, inner).is_empty() {
+            order.push(t.nodes.len())
+            let id = t.nodes.len()
+            t.nodes.push(Node { name: name.clone(), parent: at, isa: .Some(base), children: [], attrs: Map.new<str, Value>(), given: true })
+            t.nodes[at].children.push(id)
+        }
+    }
+    for c in t.nodes[at].children {
+        if !order.contains(c) {
+            order.push(c)
+        }
+    }
+    t.nodes[at].children = order
+}
+
+/// What is wrong with the kind of what is at `path`, by the rule of what it is in.
+pub fn wrong_kind(t: Tree, path: str) -> Option<str> fails { Error } {
+    let up = split_path(path)?
+    let from = sources(t, up)
+    let _ = up.pop() ?? ""
+    let .Some(kind) = each_kind(t, up) else {
+        return .None
+    }
+    let .Some(base) = stored_at(t, kind) else {
+        return .None
+    }
+    if from.is_empty() || from[0] == base {
+        return .None
+    }
+    // What it is of itself comes before what it is by way of the kind of what it is in.
+    for id in from {
+        if t.nodes[id].isa is .Some(first) {
+            if first == base || is_kind_of(t, first, base) {
+                return .None
+            }
+            break
+        }
+    }
+    .Some("it is not a $kind, as all in ${std.text.join(up, ".")} has to be")
+}
+
+/// What is wrong with the rule itself.
+fn wrong_each(t: Tree, path: Vec<str>) -> Option<str> {
+    let .Some(kind) = each_kind(t, path) else {
+        return .None
+    }
+    if stored_at(t, kind).is_some() { .None } else { .Some("its $EACH '$kind' is not there") }
+}

@@ -152,7 +152,7 @@ fn text_copy() -> TextCopy needs { sql.Db, std.sys.Clock, std.sys.Fs, Target } f
         xfg.Error { kind, what, at } => fail xfg.Error { kind, what: what.clone(), at: at.clone() }
     }
     // What is in files that values point at is not a part of the model.
-    let c = TextCopy { there, last: xfg.last_text()?, next: xfg.text_files(xfg.load()?, xfg.templates()?), lost: false, merge: .None, trouble: "" }
+    let c = TextCopy { there, last: xfg.last_text()?, next: xfg.text_files(xfg.load_stored()?, xfg.templates()?), lost: false, merge: .None, trouble: "" }
     c.lost = !xfg.text_lost(c.last, c.there, c.next).is_empty()
     if c.lost && !c.last.is_empty() {
         try {

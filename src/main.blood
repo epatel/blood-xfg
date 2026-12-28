@@ -118,7 +118,7 @@ fn run_command(c: Xfg) -> () needs { Home, sql.Db, std.sys.Clock, std.sys.Env, s
             must_have(t, parse_ref(path))?
             std.sys.Stdio.write_out(explain(t, path)?)?
         }
-        .Tree { path } => std.sys.Stdio.write_out(show_tree(load()?, path ?? "")?)?
+        .Tree { path } => std.sys.Stdio.write_out(show_tree(load_stored()?, path ?? "")?)?
         .Rm { path } => remove(path)?
         .Rename { path, name } => tell_renaming(rename(load_with_files()?, path, name)?)?
         .Move { path, before } => move_node(path, before)?
@@ -143,7 +143,7 @@ fn run_command(c: Xfg) -> () needs { Home, sql.Db, std.sys.Clock, std.sys.Env, s
             write_out(files, dir)?
             std.sys.Stdio.write_out("${files.len()} files in $dir\n")?
         }
-        .Export { dir } => export_to(load()?, templates()?, dir)?
+        .Export { dir } => export_to(load_stored()?, templates()?, dir)?
         .Import { dir } => {
             if load()?.nodes.len() > 1 || !templates()?.is_empty() {
                 fail error(.Refused, "import needs an empty database")
@@ -216,11 +216,15 @@ fn wrong_sets(t: Tree, c: Xfg, steps: Vec<Step>) -> Vec<str> fails { Error } {
         if wrong_name(t, path)? is .Some(what) {
             out.push("$path: $what")
         }
+        if wrong_kind(t, path)? is .Some(what) {
+            out.push("$path: $what")
+        }
     }
     for path in paths {
         let r = parse_ref(path)
         if wrong_with(t, r)? is .Some(what) {
-            out.push("${ref_text(r)}: $what")
+            // As `xfg check` says it.
+            out.push("${if r.attr == EACH { r.path.clone() } else { ref_text(r) }}: $what")
         }
     }
     out

@@ -243,6 +243,9 @@ pub fn wrong_with(t: Tree, r: Ref) -> Option<str> fails { Error } {
         }
         return complaint(t, r, rule_at(t, r)?)?
     }
+    if r.attr == EACH {
+        return wrong_each(t, split_path(r.path)?)
+    }
     if r.attr == "form-pattern" {
         let why = wrong_pattern(found.value)
         if !why.is_empty() && !found.value.contains("$(") {

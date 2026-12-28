@@ -63,7 +63,7 @@ fn facts_in(files: Vec<OutFile>) -> Facts needs { std.sys.Clock } fails { sql.Er
         for x in lib {
             put_template(x)?
         }
-        facts_of(load()?, templates()?)
+        facts_of(load_stored()?, templates()?)
     }
 }
 
@@ -114,7 +114,7 @@ pub fn merge_text(last: Vec<OutFile>, there: Vec<OutFile>) -> Merge needs { sql.
     }
     let base = facts_in(last)?
     let theirs = facts_in(there)?
-    let mine = facts_of(load()?, templates()?)
+    let mine = facts_of(load_stored()?, templates()?)
     let names: Vec<str> = []
     for name in theirs.all.keys_view() {
         names.push(name.clone())
@@ -269,7 +269,7 @@ pub fn take_text(m: Merge, pick: Vec<str>) -> () needs { sql.Db } fails { sql.Er
         set_order(path, names)?
     }
     // Checks that what is stored is what was asked for, and that no kind goes in a circle.
-    let now = facts_of(load()?, templates()?)
+    let now = facts_of(load_stored()?, templates()?)
     for name in want.keys_view() {
         if now.all.get_cloned(name) != want.get_cloned(name) {
             fail error(.Refused, "'$name' didn't come out as it should; nothing was taken")

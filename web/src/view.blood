@@ -132,7 +132,7 @@ fn inner_nodes(t: xfg.Tree, path: str) -> Vec<Inner> fails { xfg.Error } {
         let parts = xfg.split_path(at)?
         let count = xfg.child_names(t, parts).len()
         if count > 0 || (xfg.lookup(t, parts, "value").is_none() && !xfg.rule_of(t, at)?.any) {
-            let own = xfg.path_of(t, xfg.sources(t, parts)[0]) == at
+            let own = node_at(t, at)?.is_some()
             out.push(Inner { name: name.clone(), path: at, own, kind: kind_of(t, parts), count, note: note_text(t, parts).split("\n\n")[0].replace("\n", " ") })
         }
     }
@@ -152,7 +152,7 @@ fn kind_of(t: xfg.Tree, path: Vec<str>) -> str {
 /// The node stored at `path` itself, if there is one.
 fn node_at(t: xfg.Tree, path: str) -> Option<u64> fails { xfg.Error } {
     let from = xfg.sources(t, xfg.split_path(path)?)
-    if !from.is_empty() && xfg.path_of(t, from[0]) == path { .Some(from[0]) } else { .None }
+    if !from.is_empty() && xfg.path_of(t, from[0]) == path && !t.nodes[from[0]].given { .Some(from[0]) } else { .None }
 }
 
 /// What the node at `path` itself says it is a kind of, or nothing.
@@ -200,7 +200,7 @@ fn order_of(t: xfg.Tree, id: u64) -> Order {
     for c in t.nodes[up].children {
         if c == id {
             passed = true
-        } else {
+        } else if !t.nodes[c].given {
             if passed && out.next.is_empty() {
                 out.next = t.nodes[c].name.clone()
             }

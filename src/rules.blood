@@ -12,6 +12,7 @@ namespace xfg
 //   form-choices   what it can be, a list, or separated by commas or lines; $(path#subitems) gives the names below a node
 //   form-pattern   what a text has to look like as a whole, as a regular expression
 //   form-names     on a node: what those in it can be called, given like form-choices
+//   form-each      on a node: the kind that all in it are of; see each.blood
 //   form-kind      it has to be the path of a node that is a kind of this one
 //   form-required  yes or true: it has to be set
 //   form-readonly  yes or true: it can't be changed in a form
@@ -51,10 +52,11 @@ pub fn rule_names() -> Vec<str> {
     ["form-help", "form-label", "form-type", "form-min", "form-max", "form-step", "form-look", "form-choices", "form-pattern", "form-kind", "form-required", "form-readonly"]
 }
 
-/// Those above, and the one that is about what is in a node.
+/// Those above, and those that are about what is in a node.
 pub fn all_rule_names() -> Vec<str> {
     let out = rule_names()
     out.push(NAMES.clone())
+    out.push(EACH.clone())
     out
 }
 
@@ -477,7 +479,7 @@ pub struct Problem {
 /// Adds the kinds that are offered for something new, or asked for by a rule. They may have no nodes yet.
 fn offered(t: Tree, mut out: Set<u64>) -> () fails { Error } {
     for i in 1..t.nodes.len() {
-        let named = if t.nodes[i].name == "new" && path_of(t, i).starts_with("ui.") { text_at(t, i, "value") ?? "" } else { text_at(t, i, "form-kind") ?? "" }
+        let named = if t.nodes[i].name == "new" && path_of(t, i).starts_with("ui.") { text_at(t, i, "value") ?? "" } else { text_at(t, i, "form-kind") ?? text_at(t, i, EACH) ?? "" }
         if named.is_empty() {
             continue
         }
@@ -629,7 +631,11 @@ fn visit(t: Tree, bases: Set<u64>, path: str, from: Vec<u64>, own: bool, around:
             let known = allowed_names(t, path)? ?? names
             for name in names {
                 let inner = if path.is_empty() { name.clone() } else { "$path.$name" }
-                let first = path_of(t, (below.get_cloned(name) ?? [0])[0])
+                let node = (below.get_cloned(name) ?? [0])[0]
+                let first = path_of(t, node)
+                if t.nodes[node].given && first != inner {
+                    continue
+                }
                 // One that is inherited is listed where it is, if it can't be called that there either.
                 let there: Option<Option<Vec<str>>> = if first == inner { .None } else { try allowed_names(t, above_of(first)) }
                 let elsewhere = if there is .Some(.Some(list)) { !list.contains(name) } else { false }
@@ -639,6 +645,22 @@ fn visit(t: Tree, bases: Set<u64>, path: str, from: Vec<u64>, own: bool, around:
             }
         } catch {
             e => if base != .Only { out.push(Problem { path: path.clone(), what: "its $NAMES can't be worked out: ${describe(e)}", name: true }) }
+        }
+    }
+    if wrong_each(t, split_path(path)?) is .Some(what) {
+        if own && t.nodes[from[0]].attrs.contains(EACH) {
+            out.push(Problem { path: path.clone(), what: what.clone(), name: true })
+        }
+    } else if each_kind(t, split_path(path)?).is_some() {
+        for name in names {
+            let inner = if path.is_empty() { name.clone() } else { "$path.$name" }
+            let first = path_of(t, (below.get_cloned(name) ?? [0])[0])
+            // One that is inherited is listed where it is, if that is wrong too.
+            if wrong_kind(t, inner)? is .Some(what) {
+                if first == inner || wrong_kind(t, first)?.is_none() {
+                    out.push(Problem { path: inner, what: what.clone(), name: true })
+                }
+            }
         }
     }
     for name in names {

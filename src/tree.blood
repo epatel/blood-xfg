@@ -7,6 +7,8 @@ pub struct Node {
     pub isa: Option<u64>
     pub children: Vec<u64>
     pub attrs: Map<str, Value>
+    /// It isn't stored, but there by the rule `form-each`; see [[xfg.fill]].
+    pub given: bool = false
 }
 
 /// The whole model in memory, by index. The root is 0 and has no name.
@@ -203,6 +205,7 @@ pub fn with_node(t: Tree, path: str, kind: str, values: Vec<(str, Value)>) -> Tr
         let at = grow(mut out, "$path${if x.0.is_empty() { "" } else { "." }}${x.0}")?
         out.nodes[at].attrs.insert("value", x.1.clone())
     }
+    fill(mut out)?
     out
 }
 

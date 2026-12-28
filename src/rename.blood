@@ -459,6 +459,9 @@ fn any_named(t: Tree, name: str) -> bool {
 pub fn plan_rename(t: Tree, lib: Vec<Template>, path: str, new: str) -> Renaming fails { Error } {
     check_name(new)?
     let from = sources(t, split_path(path)?)
+    if !from.is_empty() && t.nodes[from[0]].given {
+        fail error(.Refused, "'$path' is not stored; it is there because $NAMES names it")
+    }
     if from.is_empty() || path_of(t, from[0]) != path {
         fail error(.NotFound, "no stored node '$path'")
     }

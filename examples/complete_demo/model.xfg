@@ -89,23 +89,8 @@ kinds {
   line {
     isa = "kinds.part_of"
     notes {
+      form-each = "kinds.note"
       form-names = "$(machine.grid)"
-      1 { isa = "kinds.note" }
-      2 { isa = "kinds.note" }
-      3 { isa = "kinds.note" }
-      4 { isa = "kinds.note" }
-      5 { isa = "kinds.note" }
-      6 { isa = "kinds.note" }
-      7 { isa = "kinds.note" }
-      8 { isa = "kinds.note" }
-      9 { isa = "kinds.note" }
-      10 { isa = "kinds.note" }
-      11 { isa = "kinds.note" }
-      12 { isa = "kinds.note" }
-      13 { isa = "kinds.note" }
-      14 { isa = "kinds.note" }
-      15 { isa = "kinds.note" }
-      16 { isa = "kinds.note" }
     }
   }
   note { value = "-" form-pattern = "-|[A-G][#b]?[0-8]" form-help = "Such as E1 or G#1; - is silence." }

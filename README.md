@@ -333,6 +333,7 @@ rule on a kind covers every node of that kind:
 | `form-choices` | what it can be, as a list, or separated by commas or lines; `$(databases#subitems)` offers the names below a node |
 | `form-pattern` | what all of a text has to look like, as a regular expression, such as `[a-z][a-z0-9-]*`. Say in `form-help` what that means. An empty value has to match too, but one that isn't set doesn't |
 | `form-names` | on a node and not on a value: what the nodes in it can be called, given like `form-choices` |
+| `form-each` | on a node: the path of the kind that everything in it is, so that none of them needs an `isa`. What has another kind has to be a kind of that one. If the node has `form-names` too, there is something by each of those names from the start, and nothing of that is stored |
 | `form-kind` | the path of a kind: it has to name a node of that kind, and forms offer those there are |
 | `form-label` | what to call it, instead of its name |
 | `form-required` | `yes` or `true`: it has to be set |
