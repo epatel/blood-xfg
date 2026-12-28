@@ -45,6 +45,10 @@ enums {
       Explain { help = "Say where a value comes from" args { path { isa = "kinds.arg" } } }
       Tree { help = "Show the stored nodes" args { path { isa = "kinds.optional" } } }
       Rm { help = "Remove a node and everything below it" args { path { isa = "kinds.arg" } } }
+      Rename {
+        help = "Give PATH another NAME, and change what refers to it"
+        args { path { isa = "kinds.arg" } name { isa = "kinds.arg" } }
+      }
       Move {
         help = "Move PATH before its sibling BEFORE; without BEFORE, last"
         args { path { isa = "kinds.arg" } before { isa = "kinds.optional" } }

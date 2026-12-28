@@ -18,7 +18,7 @@ blood build xfg.main -o xfg
 ./xfg explain site.sthlm.comp.shop.port      # which node it comes from, and what that hides
 ```
 
-`xfg --help` lists the rest: `unset`, `tree`, `rm`, `move`, `template`, `undo`, `redo`, `log`,
+`xfg --help` lists the rest: `unset`, `tree`, `rm`, `rename`, `move`, `template`, `undo`, `redo`, `log`,
 `gen`, `export`, `import`.
 
 ## References
@@ -35,6 +35,13 @@ printf (`d`, `x`, `s`), and `$(substr:0,2,$(name))` cuts out characters. These t
 
 In a parameter's value, `this` is the node that has the parameter, even when the value is
 inherited: `$(port)` in `shop.url` is the shop's port.
+
+## Renaming
+
+`xfg rename PATH NAME` gives a node another name and changes what refers to it: nodes that override it, `$(..)` in
+values and templates, tags, and values that hold its path or were chosen by its name. A reference is only changed
+if it means that node wherever it is read, so another `port` stays as it is. What can't be decided, such as a name
+that is put together or that picks a template, is left and listed as `look at:`. `xfg undo` takes all of it back.
 
 ## Order
 
@@ -81,8 +88,8 @@ and what the files become is shown while you type. "Preview" next to a value doe
 makes the change, generates everything, shows the lines that differ, and takes the change back. Nothing is
 saved until "Save", and the browser never writes the files themselves; that is for `xfg gen`.
 
-"Change this node" on a node's page sets its kind, moves it among the nodes beside it, or deletes it with all
-that is in it. Deleting always shows first what goes away and which files change.
+"Change this node" on a node's page renames it, sets its kind, moves it among the nodes beside it, or
+deletes it with all that is in it. Renaming and deleting always show first what follows and which files change.
 
 ### Rules for values
 

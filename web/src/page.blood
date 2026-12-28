@@ -249,10 +249,19 @@ fn change_forms(mut b: html.Buffer, t: xfg.Tree, f: Frame, path: str) -> () fail
     b.close("form")
     let here = node_at(t, path)?
     let .Some(id) = here else {
-        b.element("p", [], "It is only inherited here, so it can't be moved or deleted here.")
+        b.element("p", [], "It is only inherited here, so it can't be renamed, moved or deleted here.")
         b.close("details")
         return
     }
+    b.open("form", [("method", "post"), ("action", "/preview/rename"), ("class", "add")])
+    hidden(mut b, "place", path)
+    hidden(mut b, "at", path)
+    hidden(mut b, "id", if f.undo is .Some(c) { "${c.id}" } else { "" })
+    b.element("label", [("for", "called")], "Is called")
+    b.void_element("input", [("id", "called"), ("name", "value"), ("value", t.nodes[id].name.clone()), ("required", ""), ("autocomplete", "off"), ("spellcheck", "false")])
+    b.element("button", [], "Rename…")
+    b.element("span", [], "Shows what follows first.")
+    b.close("form")
     let order = order_of(t, id)
     if !order.others.is_empty() && !order.fixed {
         b.open("form", [("method", "post"), ("action", "/move"), ("class", "add")])

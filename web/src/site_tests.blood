@@ -299,3 +299,25 @@ test "a node is deleted only after showing what goes away" {
         assert value("site.old.port")? == "9"
     }
 }
+
+test "a node is renamed after showing what follows" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, Site(8391) } {
+        with_files()?
+        assert send("/add", [("at", "site"), ("name", "x"), ("value", "9")]).starts_with("303 ")
+        let was = stored()?
+        let form = [("place", "kinds.web.port"), ("at", "kinds.web.port"), ("id", "1"), ("value", "listen")]
+        let page = send("/preview/rename", form)
+        assert page.contains("Not renamed yet")
+        assert page.contains("+ kinds.web.listen")
+        assert page.contains("+ kinds.web.url = http://$$(^.host):$$(listen)/")
+        assert page.contains("+ template ports:1: port $$(site.shop.listen)")
+        assert page.contains("No file would change")
+        assert !page.contains("Look at these")
+        assert stored()? == was
+        assert send("/rename", form) == "303 /node?path=kinds.web.listen"
+        assert get("/file?name=hosts.txt").contains("port 80")
+        assert xfg.template("ports")?.body == "port $$(site.shop.listen)\r\n"
+        assert send("/rename", form).starts_with("409 ")
+        assert send("/preview/rename", [("place", "site.shop"), ("at", "site.shop"), ("id", "2"), ("value", "host")]).contains("there is a &#39;site.host&#39; already")
+    }
+}

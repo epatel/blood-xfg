@@ -76,6 +76,13 @@ pub enum Xfg {
         @cli.Command(positional: true)
         path: str
     }
+    @cli.Command(help: "Give PATH another NAME, and change what refers to it")
+    Rename {
+        @cli.Command(positional: true)
+        path: str
+        @cli.Command(positional: true)
+        name: str
+    }
     @cli.Command(help: "Move PATH before its sibling BEFORE; without BEFORE, last")
     Move {
         @cli.Command(positional: true)

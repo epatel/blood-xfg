@@ -27,6 +27,8 @@ struct Render {
     files: Vec<OutFile>
     open: Vec<u64>
     depth: u64
+    /// For [[xfg.plan_rename]]; off otherwise.
+    watch: Watch
 }
 
 /// Where in a template a stretch of lines is, and what `this` is there.
@@ -239,6 +241,7 @@ fn place_key(t: Tree, p: Place, name: str) -> str fails { Error } {
 
 /// Handles the line at `i` and returns the next line to do.
 fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i: u64, to: u64) -> u64 fails { Error } {
+    watch_line(t, r.vars, p.scope, p.name, lines[i], i, mut r.watch)
     let found = parse_tag(lines[i])?
     let .Some(tag) = found else {
         put_line(mut r, p.name, expand(t, r.vars, p.scope, lines[i])?)
@@ -327,7 +330,24 @@ fn run(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, fr
 
 /// Runs every entry template and returns the files. Nothing is written, so a failure costs nothing.
 pub fn generate(t: Tree, lib: Vec<Template>) -> Vec<OutFile> fails { Error } {
-    let r = Render { vars: Map.new<str, str>(), files: [], open: [], depth: 0 }
+    let r = Render { vars: Map.new<str, str>(), files: [], open: [], depth: 0, watch: no_watch() }
+    run_entries(t, lib, mut r)?
+    move r.files
+}
+
+/// Runs the templates only to see how they use a name. It gets as far as they do.
+fn watch_generate(t: Tree, lib: Vec<Template>, move w: Watch) -> Watch {
+    let r = Render { vars: Map.new<str, str>(), files: [], open: [], depth: 0, watch: move w }
+    try { run_entries(t, lib, mut r)? } catch {
+        Error { kind, what, at } => {
+            let why = describe(Error { kind, what: what.clone(), at: at.clone() })
+            r.watch.look.push("the files can't be made now, so some templates were read but not run: $why")
+        }
+    }
+    move r.watch
+}
+
+fn run_entries(t: Tree, lib: Vec<Template>, mut r: Render) -> () fails { Error } {
     for i in 0..lib.len() {
         if lib[i].entry {
             r.vars = Map.new<str, str>()
@@ -335,5 +355,4 @@ pub fn generate(t: Tree, lib: Vec<Template>) -> Vec<OutFile> fails { Error } {
             run(t, lib, mut r, Place { name: lib[i].name.clone(), scope: [], last: false }, lines, 0, lines.len())?
         }
     }
-    move r.files
 }

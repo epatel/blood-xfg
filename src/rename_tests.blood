@@ -1,0 +1,146 @@
+namespace xfg
+
+fn shop() -> () needs { sql.Db } fails { sql.Error, Error } {
+    create()?
+    set(parse_ref("kinds.web.port"), "80")?
+    set(parse_ref("kinds.web.url"), "http://$$(^.host):$$(port)/$$(this#name)")?
+    set(parse_ref("kinds.web.db#form-choices"), "$$(dbs#subitems)")?
+    set(parse_ref("dbs.main.port"), "5432")?
+    set(parse_ref("dbs.spare.port"), "5433")?
+    set(parse_ref("site.host"), "example.org")?
+    set_isa("site.shop", "kinds.web")?
+    set_isa("site.blog", "kinds.web")?
+    set(parse_ref("site.blog.port"), "8080")?
+    set(parse_ref("site.shop.db"), "main")?
+    set(parse_ref("site.blog.db"), "spare")?
+    set(parse_ref("site.shop.next"), "site.blog")?
+    set(parse_ref("site.shop.beside"), "$$($$(next).port) \\$$(port) port")?
+    put_template(Template { name: "a", entry: true, body: "%file:out%\n%block:site%\n%ifdef:port%\n$$(this#name) port $$(port) $$(url) $$(calc:$$(port)+1) $$(dbs.$$(db).port)\r\n%endif%\n%endblock%\n%include:b%\n%endfile%\n" })?
+    put_template(Template { name: "b", entry: false, body: "$$(site.shop.beside)\n%local:site.shop%\n%ifeq:port=80%\n%set:this.port#seen=yes%\n$$(port#seen)\n%endif%\n%endlocal%\n" })?
+}
+
+fn files() -> str needs { sql.Db } fails { sql.Error, Error } {
+    std.text.join([f.text.clone() for f in generate(load()?, templates()?)?], "")
+}
+
+fn raw(path: str) -> str needs { sql.Db } fails { sql.Error, Error } {
+    let r = parse_ref(path)
+    let found = lookup(load()?, split_path(r.path)?, r.attr)
+    if found is .Some(f) { f.value.clone() } else { "" }
+}
+
+fn refused(path: str, name: str) -> str needs { sql.Db } fails { sql.Error } {
+    try {
+        let _ = rename(path, name)?
+        "renamed"
+    } catch {
+        Error { what, .. } => what.clone()
+        e => fail e
+    }
+}
+
+test "what means the node follows its new name, and nothing else" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        shop()?
+        let was = files()?
+        let r = rename("kinds.web.port", "listen")?
+        assert std.text.join(r.nodes, " ") == "kinds.web.port site.blog.port"
+        assert r.look.is_empty()
+        assert files()? == was
+        assert raw("kinds.web.url")? == "http://$$(^.host):$$(listen)/$$(this#name)"
+        // The plain texts, and the ports of the databases, are something else.
+        assert raw("site.shop.beside")? == "$$($$(next).listen) \\$$(port) port"
+        assert raw("dbs.main.port")? == "5432"
+        assert template("a")?.body.contains("%ifdef:listen%\n$$(this#name) port $$(listen) $$(url) $$(calc:$$(listen)+1) $$(dbs.$$(db).port)\r\n")
+        assert template("b")?.body.contains("%ifeq:listen=80%\n%set:this.listen#seen=yes%\n$$(listen#seen)")
+    }
+}
+
+test "values that name a node follow it" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        shop()?
+        let was = files()?
+        let _ = rename("dbs.main", "primary")?
+        assert raw("site.shop.db")? == "primary"
+        assert files()? == was
+        let _ = rename("dbs", "stores")?
+        assert raw("kinds.web.db#form-choices")? == "$$(stores#subitems)"
+        assert template("a")?.body.contains("$$(stores.$$(db).port)")
+        assert files()? == was
+        let _ = rename("site.blog", "news")?
+        assert raw("site.shop.next")? == "site.news"
+        assert files()? == was.replace("blog", "news")
+        let _ = rename("kinds", "types")?
+        assert files()? == was.replace("blog", "news")
+        assert problems(load()?)?.is_empty()
+    }
+}
+
+test "what can't be decided is left and listed" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        shop()?
+        set(parse_ref("site.other.port"), "1")?
+        set(parse_ref("site.other.url"), "x")?
+        set(parse_ref("site.other.db"), "main")?
+        put_template(Template { name: "c", entry: false, body: "$$(port)\n%ifeq:this#name=port%\n%endif%\n" })?
+        put_template(Template { name: "d", entry: true, body: "%file:d%\n%block:site%\n%ifdef:port%\n$$(port)\n%endif%\n%endblock%\n%endfile%\n" })?
+        let r = rename("kinds.web.port", "listen")?
+        // Among the sites is one whose port is its own.
+        assert std.text.join(r.look, "|") == "template a:3: %ifdef:port%|template a:4: $$(this#name) port $$(port) $$(url) $$(calc:$$(port)+1) $$(dbs.$$(db).port)|template c:1: $$(port)|template c:2: %ifeq:this#name=port%|template d:3: %ifdef:port%|template d:4: $$(port)"
+        assert template("d")?.body.contains("$$(port)")
+    }
+}
+
+test "a variable called like a node keeps the same name" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        set(parse_ref("temp.who"), "nobody")?
+        set(parse_ref("greet"), "hello $$(temp.who)")?
+        put_template(Template { name: "a", entry: true, body: "%file:out%\n$$(greet)\n%set:temp.who=you%\n$$(greet)\n%ifdef:temp.who%\n$$(temp.who)\n%endif%\n%endfile%\n" })?
+        let was = files()?
+        assert was == "hello nobody\nhello you\nyou\n"
+        assert rename("temp.who", "whom")?.look.is_empty()
+        assert files()? == was
+        assert rename("temp", "vars")?.look.is_empty()
+        assert files()? == was
+        assert template("a")?.body.contains("%set:vars.whom=you%")
+    }
+}
+
+test "a name that picks a template is pointed out" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        set(parse_ref("parts.one.x"), "1")?
+        put_template(Template { name: "all", entry: true, body: "%file:out%\n%block:parts%\n%include:$$(this#name)%\n%endblock%\n%endfile%\n" })?
+        put_template(Template { name: "one", entry: false, body: "$$(x)\n" })?
+        assert std.text.join(rename("parts.one", "two")?.look, "") == "the files can't be made with the new name: all:3: not found: template 'two'"
+    }
+}
+
+test "a name that would clash or come apart is refused" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        shop()?
+        assert refused("site.blog.port", "listen")? == "'site.blog.port' sets the inherited 'kinds.web.port'; rename that one, and this follows"
+        assert refused("kinds.web.port", "next")? == "there is a 'site.shop.next' already"
+        assert refused("site.blog", "shop")? == "there is a 'site.shop' already"
+        assert refused("site.shop.port", "x")? == "no stored node 'site.shop.port'"
+        assert refused("site", "site")? == "'site' is called that already"
+        assert refused("site", "a.b")? != "renamed"
+    }
+}
+
+test "a rename is one change" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        shop()?
+        let was = to_text(load()?)
+        open_change("rename")?
+        let _ = rename("dbs.main", "primary")?
+        let _ = close_change()?
+        let now = to_text(load()?)
+        let back = outcome(undo()?)?
+        assert to_text(load()?) == was
+        assert std.text.join(back, "; ") == "site.shop.db is \"main\" again; dbs.primary is called main again"
+        assert std.text.join(outcome(redo()?)?, "; ") == "site.shop.db: \"main\" -> \"primary\"; dbs.main is now called primary"
+        assert to_text(load()?) == now
+    }
+}

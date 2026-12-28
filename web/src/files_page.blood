@@ -109,6 +109,8 @@ struct Plan {
     /// Where the form goes to make it, and what the button says.
     action: str
     button: str
+    /// What the change may break and can't mend.
+    look: Vec<str> = []
 }
 
 /// What a change does, with a button to go through with it.
@@ -116,7 +118,7 @@ fn preview_page(f: Frame, plan: Plan, form: Vec<(str, str)>, before: Made, after
     let b = html.Buffer.new()
     begin(mut b, f)
     crumbs(mut b, plan.path)
-    b.element("h1", [], if plan.action == "/remove" { "Not deleted yet" } else { "Not saved yet" })
+    b.element("h1", [], if plan.action == "/remove" { "Not deleted yet" } else if plan.action == "/rename" { "Not renamed yet" } else { "Not saved yet" })
     b.element("p", [("class", "kind")], text_in(form, "place"))
     show_lines(mut b, plan.lines)
     b.open("form", [("method", "post"), ("action", plan.action.clone()), ("class", "add")])
@@ -124,8 +126,19 @@ fn preview_page(f: Frame, plan: Plan, form: Vec<(str, str)>, before: Made, after
         hidden(mut b, name, text_in(form, name))
     }
     b.element("button", [], plan.button)
-    b.element("a", [("href", link(f.at))], if plan.action == "/remove" { "Keep it" } else { "Don't save" })
+    b.element("a", [("href", link(f.at))], if plan.action == "/remove" { "Keep it" } else if plan.action == "/rename" { "Keep the old name" } else { "Don't save" })
     b.close("form")
+    if !plan.look.is_empty() {
+        b.element("h2", [], "Look at these yourself")
+        b.element("p", [], "They use the old name in a way that can't be followed, so they stay as they are.")
+        b.open("ul", [("class", "nodes")])
+        for l in plan.look {
+            b.open("li", [])
+            b.element("code", [], l)
+            b.close("li")
+        }
+        b.close("ul")
+    }
     effect(mut b, before, after, "", "")
     end(move b)?
 }

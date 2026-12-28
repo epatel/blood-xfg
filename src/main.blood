@@ -29,6 +29,22 @@ fn edit(name: str) -> () needs { sql.Db, std.sys.Clock, std.sys.Env, std.sys.Fs,
     }?
 }
 
+/// Says what followed the new name, and what may still have to.
+fn tell_renaming(r: Renaming) -> () needs { std.sys.Stdio } fails { std.sys.IoError } {
+    for i in 1..r.nodes.len() {
+        std.sys.Stdio.write_out("renamed too: ${r.nodes[i]}\n")?
+    }
+    for e in r.values {
+        std.sys.Stdio.write_out("changed: ${e.path}${if e.attr == "value" { "" } else { "#${e.attr}" }}\n")?
+    }
+    for e in r.lines {
+        std.sys.Stdio.write_out("changed: template ${e.name}:${e.line}\n")?
+    }
+    for l in r.look {
+        std.sys.Stdio.write_out("look at: $l\n")?
+    }
+}
+
 /// Says what was undone or redone, and how things are now.
 fn tell(c: Change) -> () needs { sql.Db, std.sys.Stdio } fails { sql.Error, std.sys.IoError } {
     std.sys.Stdio.write_out("${if c.state == "undone" { "undone" } else { "redone" }}: ${brief_command(c.what)}\n")?
@@ -64,6 +80,7 @@ fn run_command(c: Xfg) -> () needs { sql.Db, std.sys.Clock, std.sys.Env, std.sys
         .Explain { path } => std.sys.Stdio.write_out(explain(load()?, path)?)?
         .Tree { path } => std.sys.Stdio.write_out(show_tree(load()?, path ?? "")?)?
         .Rm { path } => remove(path)?
+        .Rename { path, name } => tell_renaming(rename(path, name)?)?
         .Move { path, before } => move_node(path, before)?
         .Template { command } => run_template(command)?
         .Undo => tell(undo()?)?
@@ -100,6 +117,7 @@ fn writes(c: Xfg) -> bool {
         .Isa { .. } => true
         .Rm { .. } => true
         .Move { .. } => true
+        .Rename { .. } => true
         .Import { .. } => true
         .Template { command: .Put { .. } } => true
         .Template { command: .Rm { .. } } => true

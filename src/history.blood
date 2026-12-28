@@ -141,6 +141,9 @@ fn describe_edit(known: Map<i64, NodeState>, e: Edit, at: str) -> str needs { sq
             if before.isa != after.isa {
                 return if after.isa.is_some() { "$at is a ${named(known, after.isa)}" } else { "$at is no longer a ${named(known, before.isa)}" }
             }
+            if before.name != after.name {
+                return "${if above_of(at).is_empty() { "" } else { "${above_of(at)}." }}${before.name} is now called ${after.name}"
+            }
             return "$at moved"
         }
         return "$at removed"
@@ -303,8 +306,13 @@ pub fn change_of(id: i64) -> Option<Change> needs { sql.Db } fails { sql.Error }
     sql"SELECT id, at, what, state FROM change WHERE id = $id AND state IN ('done', 'undone')".query_opt<Change>()?
 }
 
+fn node_name(state: Option<str>) -> str needs { sql.Db } {
+    let read: Option<NodeState> = try node_state(state ?? "")
+    if read is .Some(n) { n.name.clone() } else { "" }
+}
+
 /// What an edit that was taken back left behind.
-fn describe_back(e: Told) -> str {
+fn describe_back(e: Told) -> str needs { sql.Db } {
     let name = e.name.clone() ?? ""
     if e.tab == "attr" {
         let what = if name == "value" { e.place.clone() } else { "${e.place}#$name" }
@@ -317,6 +325,9 @@ fn describe_back(e: Told) -> str {
     }
     if e.new.is_none() {
         return "$what is back"
+    }
+    if e.tab == "node" && node_name(e.old) != node_name(e.new) {
+        return "${e.place} is called ${node_name(e.old)} again"
     }
     if e.tab == "template" { "$what is as it was before" } else { "no longer: ${e.note}" }
 }

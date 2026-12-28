@@ -106,20 +106,49 @@ struct Tried {
 
 /// Always fails, with the files before and after when the change itself can be made.
 fn try_change(id: u32, form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error, Tried } {
-    let lib = xfg.templates()?
-    let before = make(xfg.load()?, lib)
+    let before = make(xfg.load()?, xfg.templates()?)
     let _ = apply(id, form)?
-    fail Tried { before, after: make(xfg.load()?, lib) }
+    fail Tried { before, after: make(xfg.load()?, xfg.templates()?) }
 }
 
 /// How a change is told before it is made.
-fn plan_of(t: xfg.Tree, id: u32, form: Vec<(str, str)>) -> Plan fails { xfg.Error } {
+fn told_renaming(r: xfg.Renaming, name: str) -> Vec<Line> {
+    let out: Vec<Line> = []
+    for path in r.nodes {
+        out.push(Line { mark: "-", text: path.clone() })
+        out.push(Line { mark: "+", text: with_name(path, name) })
+    }
+    for e in r.values {
+        let what = if e.attr == "value" { e.path.clone() } else { "${e.path}#${e.attr}" }
+        out.push(Line { mark: "-", text: "$what = ${e.old}" })
+        out.push(Line { mark: "+", text: "$what = ${e.new}" })
+    }
+    for e in r.lines {
+        out.push(Line { mark: "-", text: "template ${e.name}:${e.line}: ${e.old.trim()}" })
+        out.push(Line { mark: "+", text: "template ${e.name}:${e.line}: ${e.new.trim()}" })
+    }
+    out
+}
+
+/// The path of a node after it is given another name.
+fn with_name(path: str, name: str) -> str {
+    let parts = path.split(".")
+    let _ = parts.pop() ?? ""
+    parts.push(name.clone())
+    std.text.join(parts, ".")
+}
+
+fn plan_of(t: xfg.Tree, lib: Vec<xfg.Template>, id: u32, form: Vec<(str, str)>) -> Plan fails { xfg.Error } {
     let place = text_in(form, "place")
     let was = text_in(form, "was")
     let value = text_in(form, "value")
     match id {
         18 => Plan { path: place, lines: compare(if was.is_empty() { "" } else { "is a $was\n" }, if value.is_empty() { "" } else { "is a $value\n" }), action: "/kind", button: "Save" }
         19 => Plan { path: place, lines: compare(if was.is_empty() { "is last\n" } else { "comes before $was\n" }, if value.is_empty() { "is last\n" } else { "comes before $value\n" }), action: "/move", button: "Save" }
+        26 => {
+            let r = xfg.plan_rename(t, lib, place, value.trim())?
+            Plan { path: place, lines: told_renaming(r, value.trim()), action: "/rename", button: "Rename", look: r.look.clone() }
+        }
         22 => Plan { path: place, lines: compare("$place\n${xfg.show_tree(t, place)?}", ""), action: "/remove", button: "Delete" }
         _ => Plan { path: xfg.parse_ref(place).path, lines: compare("$was\n", "$value\n"), action: "/set", button: "Save" }
     }
@@ -137,7 +166,7 @@ fn preview(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.
         }
         e => fail e
     }
-    let plan = plan_of(xfg.load()?, id, form)?
+    let plan = plan_of(xfg.load()?, xfg.templates()?, id, form)?
     http.Response.html(200, preview_page(frame("Preview", "", text_in(form, "at"))?, plan, form, before, after)?)
 }
 
@@ -312,6 +341,13 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock } 
                 let _ = xfg.close_change()?
             }
         }
+        26 => {
+            check_change(xfg.next_undo()?, form)?
+            let name = value.trim().clone()
+            xfg.open_change("web: rename $place $name")?
+            let _ = xfg.rename(place, name)?
+            let _ = xfg.close_change()?
+        }
         22 => {
             check_change(xfg.next_undo()?, form)?
             xfg.open_change("web: rm $place")?
@@ -353,6 +389,9 @@ fn change(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.s
     }
     // An undo can take away the node the page was about; go to the nearest one that is left.
     let at = text_in(form, "at")
+    if id == 26 {
+        at = with_name(text_in(form, "place"), text_in(form, "value").trim())
+    }
     let did = if id == 13 || id == 14 { text_in(form, "id") } else { "" }
     if link(at) == at {
         return http.Response.empty(303).with_header("Location", with_did(at, did))
@@ -393,6 +432,8 @@ fn answer(req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock } {
             preview(19, form)?
         } else if req.route_id() == 25 {
             preview(22, form)?
+        } else if req.route_id() == 27 {
+            preview(26, form)?
         } else if req.route_id() == 21 {
             sql.tx { mut tx => provide { sql.InTx(tx.id()) } { preview_template(form)? } }?
         } else if post {
@@ -442,6 +483,8 @@ pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock } {
         b.add(.Post, "/preview/kind", 23)?
         b.add(.Post, "/preview/move", 24)?
         b.add(.Post, "/preview/remove", 25)?
+        b.add(.Post, "/rename", 26)?
+        b.add(.Post, "/preview/rename", 27)?
         b.add(.Post, "/undo", 13)?
         b.add(.Post, "/redo", 14)?
     }
