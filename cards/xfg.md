@@ -31,7 +31,7 @@ To add one more of something, make it a kind of what the others are a kind of, n
 
 What takes several commands can be one change, which is made in full or not at all. Write them in a file, one on each
 line, without `xfg` and quoted as in a shell. See what they do with `xfg try do FILE`, and make it so with `xfg do FILE`.
-They can also be piped in:
+A `template put NAME FILE` can be one of them, with FILE from the folder you are in. They can also be piped in:
 
 ```sh
 xfg try do <<'END'
@@ -41,8 +41,12 @@ set 'screens.crew#note' 'Only those on duty.'
 END
 ```
 
-To add a new sort of something, find the kind that is closest, and make a kind of that beside it: `xfg isa kinds.NEW
-CLOSEST`. Set what those of it have in common, and give what is new a rule. `xfg set 'kinds.NEW.columns#form-help'
+Every command ends with 0 when it did what it says, 1 when it failed, and 2 when it was written wrong. `check` ends with 1
+when there is something to fix, and `try` when the files couldn't be made or something new would break a rule, so
+`xfg try do FILE && xfg do FILE` only saves what does well. `set` warns, but ends with 0.
+
+To add a new sort of something, find the kind that is closest. Make the new one a kind of it if it is a special case of
+it, and otherwise a kind of what the closest is a kind of: `xfg isa kinds.NEW BASE`. Set what those of it have in common, and give what is new a rule. `xfg set 'kinds.NEW.columns#form-help'
 '…'` is enough to say that there is a `columns`. See with `xfg template show NAME` how templates use such kinds.
 
 ## Commands
@@ -119,4 +123,5 @@ A tag has a line to itself. `gen` runs the templates that are stored with `--ent
 | `%set:NAME=VALUE%` | a variable, read as `$(NAME)` |
 | `%ifdef:PATH%` `%ifndef:PATH%` `%ifeq:PATH=VALUE%` `%ifneq:PATH=VALUE%` `%iflast%` `%ifnlast%` | chooses, with `%else%` and `%endif%` |
 
+`%ifdef:this.icon#value%` asks if `icon` has a value. Without `#value`, a rule for `icon` in its kind is enough.
 A `\` at the end of a line joins it to the next.

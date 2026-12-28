@@ -8,7 +8,7 @@ fn made_now() -> (Made, Vec<str>) needs { sql.Db } fails { sql.Error, Error } {
 
 fn effect_since(was: (Made, Vec<str>)) -> str needs { sql.Db } fails { sql.Error, Error } {
     let now = made_now()?
-    tell_effect(was.0, now.0, was.1, now.1)
+    "${if does_well(now.0, was.1, now.1) { "" } else { "BAD " }}${tell_effect(was.0, now.0, was.1, now.1)}"
 }
 
 test "what a change does is told, for the files and for the rules" {
@@ -19,16 +19,16 @@ test "what a change does is told, for the files and for the rules" {
         let start = made_now()?
         assert effect_since(start)? == "No file would change.\n"
         set(parse_ref("sites.a.port"), "x")?
-        assert effect_since(start)? == "1 of 2 files would change.\n\na.conf\n  name\n- port 80\n+ port x\n\nThis would then be wrong:\n  sites.a.port: 'x' is not a whole number\n"
+        assert effect_since(start)? == "BAD 1 of 2 files would change.\n\na.conf\n  name\n- port 80\n+ port x\n\nThis would then be wrong:\n  sites.a.port: 'x' is not a whole number\n"
         let bad = made_now()?
         set(parse_ref("sites.a.port"), "80")?
         assert effect_since(bad)?.contains("This would no longer be wrong:\n  sites.a.port: ")
         remove("sites.b")?
         assert effect_since(start)? == "1 of 2 files would change.\n\nb.conf, no longer made\n- name\n- port 81\n"
         set_isa("sites.c", "k")?
-        assert effect_since(start)?.starts_with("The files can't be made then: ")
+        assert effect_since(start)?.starts_with("BAD The files can't be made then: ")
         let broken = made_now()?
-        assert effect_since(broken)?.starts_with("The files can't be made, with or without this: ")
+        assert effect_since(broken)?.starts_with("BAD The files can't be made, with or without this: ")
         set(parse_ref("sites.c.port"), "82")?
         assert effect_since(broken)?.starts_with("The files can be made again: 2 files. Without this they can't: ")
     }

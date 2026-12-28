@@ -70,8 +70,16 @@ fn run_template(c: TemplateCommand) -> () needs { sql.Db, std.sys.Clock, std.sys
 
 fn found_value(path: str) -> str needs { Home, sql.Db, std.sys.Fs } fails { sql.Error, Error } {
     let t = load_with_files()?
-    must_have(t, parse_ref(path))?
-    value_of(t, parse_ref(path))?
+    let r = parse_ref(path)
+    must_have(t, r)?
+    try {
+        value_of(t, r)?
+    } catch {
+        Error { kind, what, at } => {
+            let more = if in_kind(t, r.path)? || is_new_kind(t, split_path(r.path)?) { "; in a kind it may only be possible to work out for what is of the kind, but xfg show ${r.path} tells how it is written" } else { "" }
+            fail Error { kind, what: "$what$more", at: at.clone() }
+        }
+    }
 }
 
 fn run_command(c: Xfg) -> () needs { Home, sql.Db, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { sql.Error, std.sys.IoError, std.Malformed, Error } {
@@ -196,6 +204,7 @@ fn wrong_sets(t: Tree, c: Xfg, steps: Vec<Step>) -> Vec<str> fails { Error } {
 /// Carries what a change would do out of the transaction that is rolled back by failing with it.
 struct Tried {
     told: str
+    good: bool
 }
 
 /// Makes the change, sees what it did, and always fails.
@@ -213,7 +222,8 @@ fn try_command(c: Xfg, steps: Vec<Step>) -> () needs { Home, sql.Db, std.sys.Clo
     for line in wrong_sets(next, c, steps)? {
         if !now.contains(line) { now.push(line.clone()) }
     }
-    fail Tried { told: tell_effect(before, make_files(next, templates()?), was, now) }
+    let after = make_files(next, templates()?)
+    fail Tried { told: tell_effect(before, after, was, now), good: does_well(after, was, now) }
 }
 
 fn ref_text(r: Ref) -> str {
@@ -271,7 +281,13 @@ fn run_in(db: str, c: Xfg, what: str, trying: bool) -> () needs { std.sys.Clock,
             try {
                 sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { try_command(c, steps)? } }?
             } catch {
-                Tried { told } => std.sys.Stdio.write_out(told)?
+                Tried { told, good } => {
+                    std.sys.Stdio.write_out(told)?
+                    // So that `xfg try do FILE && xfg do FILE` only saves what does well.
+                    if !good {
+                        fail error(.Wrong, "with this there is something to fix")
+                    }
+                }
                 e => fail e
             }
         } else if c is .Init {

@@ -154,11 +154,21 @@ pub fn differences(before: Vec<OutFile>, after: Vec<OutFile>) -> Vec<Difference>
 
 /// How many files, and lines of each, `xfg try` shows before it only counts the rest.
 const TRY_FILES: u64 = 20
-const TRY_LINES: u64 = 60
+const TRY_LINES: u64 = 200
 
 /// What breaks its rule, each on a line.
 pub fn wrong_values(t: Tree) -> Vec<str> fails { Error } {
     ["${p.path}: ${p.what}" for p in problems(t)?]
+}
+
+/// Whether the files can be made after a change, and nothing breaks a rule that didn't before.
+pub fn does_well(after: Made, wrong_before: Vec<str>, wrong_after: Vec<str>) -> bool {
+    for w in wrong_after {
+        if !wrong_before.contains(w) {
+            return false
+        }
+    }
+    after.wrong.is_empty()
 }
 
 /// What a change does to the files and to what breaks a rule, as text.

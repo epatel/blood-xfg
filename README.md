@@ -53,6 +53,10 @@ END
 They are quoted as in a shell, with `#` for comments, but nothing is expanded: `$(host)` needs no quotes to stay as it
 is. If one fails, xfg tells its line and saves nothing.
 
+For scripts, every command ends with 0 when it did what it says, 1 when it failed, and 2 when it was written wrong.
+`xfg check` ends with 1 when there is something to fix, and `xfg try` when the files couldn't be made or something new
+would break a rule. `xfg try do FILE && xfg do FILE` therefore only saves what does well.
+
 What they say is taken from the model: [notes](#notes), and the [rules](#rules-for-values) such as `form-help`. Where a
 note is missing that would have helped, they say so.
 

@@ -62,8 +62,11 @@ everything() { # DIR
 "$work/xfg2" undo > /dev/null
 everything "$work/text1" > "$work/before.txt"
 "$work/xfg2" try set 'enums.Xfg.commands.Fly#help' 'Not handled anywhere' > "$work/try.txt"
-"$work/xfg2" try unset 'enums.Xfg#about' >> "$work/try.txt"
 "$work/xfg2" try redo >> "$work/try.txt"
+if "$work/xfg2" try unset 'enums.Xfg#about' >> "$work/try.txt" 2>&1; then
+    echo "FAILED: xfg try has to fail when the files can't be made"
+    exit 1
+fi
 if "$work/xfg2" try gen "$work/not-made" 2> /dev/null || [ -e "$work/not-made" ]; then
     echo "FAILED: xfg try gen did something"
     exit 1
