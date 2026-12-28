@@ -63,7 +63,16 @@ fn run_template(c: TemplateCommand) -> () needs { sql.Db, std.sys.Clock, std.sys
             }
         }
         .Show { name } => std.sys.Stdio.write_out(template(name)?.body)?
-        .Put { name, file, entry } => put_template(Template { name: name.clone(), body: std.sys.Fs.read_text(file)?, entry })?
+        .Put { name, file, entry, part } => {
+            if entry && part {
+                fail error(.Refused, "a template is either --entry or --part")
+            }
+            let had = false
+            for x in templates()? {
+                had = had || (x.name == name && x.entry)
+            }
+            put_template(Template { name: name.clone(), body: std.sys.Fs.read_text(file)?, entry: entry || (had && !part) })?
+        }
         .Edit { name } => edit(name)?
         .Rm { name } => remove_template(name)?
     }

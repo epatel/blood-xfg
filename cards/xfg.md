@@ -80,7 +80,7 @@ it, and otherwise a kind of what the closest is a kind of: `xfg isa kinds.NEW BA
 | `xfg import <dir>` | Fill an empty database from text files |
 | `xfg template list` | List the templates; * marks the ones that gen runs |
 | `xfg template show <name>` | Print a template |
-| `xfg template put <name> <file> [--entry]` | Store a file as a template |
+| `xfg template put <name> <file> [--entry] [--part]` | Store a file as a template; one that is there already stays run by gen, or only included, as it was |
 | `xfg template edit <name>` | Edit a template with $EDITOR |
 | `xfg template rm <name>` | Remove a template |
 

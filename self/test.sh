@@ -79,6 +79,16 @@ if ! grep -q '^+     Fly$' "$work/try.txt" || ! cmp "$work/before.txt" "$work/af
 fi
 echo "ok: xfg try tells what would change, and changes nothing"
 
+# A template that is stored again stays an entry, unless it is said not to be.
+echo x > "$work/x.txt"
+"$work/xfg2" template put x "$work/x.txt" --entry
+"$work/xfg2" template put x "$work/x.txt"
+"$work/xfg2" template list | grep -q '^\* x$'
+"$work/xfg2" template put x "$work/x.txt" --part
+"$work/xfg2" template list | grep -q '^  x$'
+"$work/xfg2" template rm x
+echo "ok: a template stays an entry when it is stored again"
+
 # Several commands are one change, made in full or not at all.
 everything "$work/text3" > "$work/before.txt"
 printf '%s\n' "set 'enums.Xfg#about' Other" "unset 'enums.Nope#about'" > "$work/bad.txt"

@@ -23,11 +23,12 @@ enums {
       List { help = "List the templates; * marks the ones that gen runs" }
       Show { help = "Print a template" args { name { isa = "kinds.arg" } } }
       Put {
-        help = "Store a file as a template"
+        help = "Store a file as a template; one that is there already stays run by gen, or only included, as it was"
         args {
           name { isa = "kinds.arg" }
           file { isa = "kinds.arg" }
           entry { isa = "kinds.flag" help = "gen runs it, rather than only including it" }
+          part { isa = "kinds.flag" help = "It is only included by others, as a new one is without --entry" }
         }
       }
       Edit { help = "Edit a template with $EDITOR" args { name { isa = "kinds.arg" } } }

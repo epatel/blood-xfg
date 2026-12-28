@@ -11,7 +11,7 @@ pub enum TemplateCommand {
         @cli.Command(positional: true)
         name: str
     }
-    @cli.Command(help: "Store a file as a template")
+    @cli.Command(help: "Store a file as a template; one that is there already stays run by gen, or only included, as it was")
     Put {
         @cli.Command(positional: true)
         name: str
@@ -19,6 +19,8 @@ pub enum TemplateCommand {
         file: str
         @cli.Command(help: "gen runs it, rather than only including it")
         entry: bool
+        @cli.Command(help: "It is only included by others, as a new one is without --entry")
+        part: bool
     }
     @cli.Command(help: "Edit a template with $$EDITOR")
     Edit {
@@ -156,7 +158,7 @@ fn card_commands() -> Vec<(str, str, str, str)> {
     [
         ("template ", "List", "", "List the templates; * marks the ones that gen runs"),
         ("template ", "Show", " <name>", "Print a template"),
-        ("template ", "Put", " <name> <file> [--entry]", "Store a file as a template"),
+        ("template ", "Put", " <name> <file> [--entry] [--part]", "Store a file as a template; one that is there already stays run by gen, or only included, as it was"),
         ("template ", "Edit", " <name>", "Edit a template with $$EDITOR"),
         ("template ", "Rm", " <name>", "Remove a template"),
         ("", "Init", "", "Make a new database"),

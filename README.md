@@ -38,7 +38,8 @@ says how to go on, and none needs to know the paths beforehand:
 
 An agent can know this from the start. `xfg card` prints a page with the idea, a way to work, all commands, and how
 references and templates are written. It needs no database. Put it where the agents of a project read, such as
-`xfg card > cards/xfg.md` with a line in `CARDS.md`, or add it to `AGENTS.md`. Here it is [`cards/xfg.md`](cards/xfg.md).
+`xfg card > cards/xfg.md` with a line in `CARDS.md`, or add it to `AGENTS.md`. Say there which folders are generated too, for those who
+only come to change a file in them. Here it is [`cards/xfg.md`](cards/xfg.md).
 
 Several commands can be one change, which is made in full or not at all, and which one `xfg undo` takes back. They are
 in a file, one on each line, or piped in:

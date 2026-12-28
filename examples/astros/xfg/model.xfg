@@ -1,4 +1,4 @@
-# An app that shows who is in space. `sh examples/astros/generate.sh` turns this into lib/.
+# An app that shows who is in space. `generate.sh` turns this into lib/.
 
 # How each type of field is written in Dart, read from JSON, and turned into text to show. Seen
 # from a field, `this` is that field.
