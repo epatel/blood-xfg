@@ -109,6 +109,11 @@ pre { overflow-x: auto; padding: 12px; background: var(--raised); border: 1px so
 .hljs-title, .hljs-type, .hljs-built_in, .hljs-name { color: var(--type); }
 .hljs-number, .hljs-attr, .hljs-attribute, .hljs-property, .hljs-variable, .hljs-template-variable { color: var(--number); }
 .hljs-subst { color: var(--ink); }
+.note { max-width: 70ch; margin: 8px 0 0; padding-left: 10px; border-left: 2px solid var(--line); white-space: pre-line; overflow-wrap: anywhere; }
+.below .note, .nodes .note { margin: 2px 0 0; font-size: 13px; }
+.noting { margin-top: 6px; }
+.noting button { align-self: start; }
+.noting textarea { flex: 1 1 100%; max-width: 70ch; }
 .lead { max-width: 70ch; margin: 8px 0 0; color: var(--soft); }
 .notice { margin-bottom: 20px; padding: 10px 14px; background: var(--raised); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 5px; overflow-wrap: anywhere; }
 .notice li { font: 13.5px/1.5 var(--mono); }

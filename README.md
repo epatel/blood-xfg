@@ -75,6 +75,29 @@ printf (`d`, `x`, `s`), and `$(substr:0,2,$(name))` cuts out characters. These t
 In a parameter's value, `this` is the node that has the parameter, even when the value is
 inherited: `$(port)` in `shop.url` is the shop's port.
 
+## Notes
+
+A node can have a note that says why it is the way it is. It is an attribute, so it is in the history, and undo
+takes back a change of it:
+
+```sh
+xfg set screens#note "Tabs come in this order."
+```
+
+In a model file it is a comment right above the node:
+
+```
+# Tabs come in this order.
+screens {
+```
+
+Comments elsewhere aren't lost when a file is imported. They become part of the note of the node that they are
+in, and those at the top, with an empty line after them, of the note of the whole model. Only what is said inside
+of a list is left out. What is of a kind has the kind's note, unless it has its own.
+
+In the browser, notes are written on the page of a node, shown beside the values they are about, and found by
+searching. Next to a file, they tell about the part that is chosen.
+
 ## Renaming
 
 `xfg rename PATH NAME` gives a node another name and changes what refers to it: nodes that override it, `$(..)` in
@@ -273,6 +296,8 @@ the tests start from every version there has been.
 name of a template; `import` reads them into an
 empty database. The database is the original, and the text a copy. `import` also reads the model
 files of the original xfg, once they are UTF-8 (`iconv -f ISO-8859-1 -t UTF-8`).
+
+Comments in a model file become [notes](#notes), and notes are written as comments.
 
 ## Generating xfg
 

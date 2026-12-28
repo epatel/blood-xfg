@@ -1,0 +1,98 @@
+namespace xfg
+
+fn note_at(path: str) -> str needs { sql.Db } fails { sql.Error, Error } {
+    let t = load()?
+    if note_of(t, split_path(path)?) is .Some(n) { "${n.0}: ${n.1}" } else { "" }
+}
+
+test "comments become notes, and none is lost" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        let text = """
+# The whole model.
+# In two lines.
+
+# Above a.
+#
+#   Indented, å.
+a {
+  # Above a value.
+  size = 1
+  # Apart.
+
+  # Above b.
+  b { value = 2 } # Behind b.
+  c { # Inside c.
+  }
+  # At the end.
+}
+#No blank.
+d { isa = "a" }
+# Last.
+"""
+        read_texts([text])?
+        assert note_at("")? == ": The whole model.\nIn two lines.\n\nLast."
+        assert note_at("a")? == "a: Above a.\n\n  Indented, å.\n\nAbove a value.\n\nApart.\n\nBehind b.\n\nAt the end."
+        assert note_at("a.b")? == "a.b: Above b."
+        assert note_at("a.c")? == "a.c: Inside c."
+        assert note_at("d")? == "d: No blank."
+        // What is written is read back as the same.
+        let once = to_text(load()?)
+        assert once.starts_with("# The whole model.\n# In two lines.\n#\n# Last.\n\n# Above a.\n#\n#   Indented, å.\n#\n# Above a value.\n")
+        assert once.contains("  # Above b.\n  b {\n    value = 2\n  }\n")
+        remove("d")?
+        remove("a")?
+        unset(parse_ref("#note"))?
+        read_texts([once.clone()])?
+        assert to_text(load()?) == once
+    }
+}
+
+test "any note comes back from the text as it was" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        for note in ["one", "", " ", "\n", "a\n", "\na", " a ", "# a", "a\n\n\nb", "a } b = \"c\" {", "tab\there", "a\r\nb", "$$(x", "å\n#"] {
+            for path in ["", "x", "x.y"] {
+                set(parse_ref("x.y.z"), "1")?
+                set(parse_ref("x.first"), "1")?
+                set(parse_ref("$path#note"), note)?
+                let text = to_text(load()?)
+                remove("x")?
+                if path.is_empty() {
+                    unset(parse_ref("#note"))?
+                }
+                read_texts([text.clone()])?
+                assert text_at(load()?, if path.is_empty() { 0 } else { node_of(path)? }, "note") == .Some(note.clone())
+                assert to_text(load()?) == text
+                remove("x")?
+                if path.is_empty() {
+                    unset(parse_ref("#note"))?
+                }
+            }
+        }
+        // Nothing is said by a bare one.
+        read_texts(["#\n\nq {\n#\n}"])?
+        assert to_text(load()?) == "q {\n}\n"
+        // A note can be something else than text.
+        read_texts(["n { note = 80 } m { note = \"two\" }\n# More.\nm { }"])?
+        assert to_text(load()?).ends_with("n {\n  note = 80\n}\n# two\n#\n# More.\nm {\n}\n")
+    }
+}
+
+fn node_of(path: str) -> u64 needs { sql.Db } fails { sql.Error, Error } {
+    let t = load()?
+    let at: u64 = 0
+    for part in split_path(path)? {
+        at = own_child(t, at, part) ?? 0
+    }
+    at
+}
+
+test "a note is found through the kind, and a rename leaves it readable" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["# See $$(broken and $$(k.a).\nk { a { value = 1 } }\nu { isa = \"k\" }"])?
+        assert note_at("u")? == "k: See $$(broken and $$(k.a)."
+        assert problems(load()?)?.is_empty()
+    }
+}

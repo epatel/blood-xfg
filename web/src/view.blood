@@ -18,6 +18,8 @@ struct Row {
     /// The stored node the value comes from, or nothing when it isn't set, and the one it hides.
     from: str
     hides: Option<str>
+    /// What is written about it, there or on what it is a kind of.
+    note: str
 }
 
 /// A node inside the one the page is about.
@@ -27,6 +29,13 @@ struct Inner {
     own: bool
     kind: str
     count: u64
+    /// The first paragraph of what is written about it.
+    note: str
+}
+
+/// The own note of a place, or of what it is a kind of.
+fn note_text(t: xfg.Tree, parts: Vec<str>) -> str {
+    if xfg.note_of(t, parts) is .Some(n) { n.1.clone() } else { "" }
 }
 
 fn join(path: str, name: str) -> str {
@@ -45,8 +54,9 @@ fn row(t: xfg.Tree, label: str, path: str, attr: str) -> Option<Row> fails { xfg
     let rule = xfg.rule_at(t, r)?
     let complaint = if has.is_empty() && xfg.in_kind(t, path)? { "" } else { xfg.complaint(t, r, rule)? ?? "" }
     let place = if attr == "value" { path.clone() } else { "$path#$attr" }
+    let note = if attr == "value" { note_text(t, xfg.split_path(path)?) } else { "" }
     if has.is_empty() {
-        return if rule.any { .Some(Row { label: label.clone(), place, raw: "", result: "", broken: false, rule, complaint, own: false, from: "", hides: .None }) } else { .None }
+        return if rule.any { .Some(Row { label: label.clone(), place, raw: "", result: "", broken: false, rule, complaint, own: false, from: "", hides: .None, note }) } else { .None }
     }
     let from = xfg.path_of(t, has[0])
     let own = from == path
@@ -61,10 +71,10 @@ fn row(t: xfg.Tree, label: str, path: str, attr: str) -> Option<Row> fails { xfg
             xfg.describe(e)
         }
     }
-    .Some(Row { label: label.clone(), place, raw, result, broken, rule, complaint, own, from, hides })
+    .Some(Row { label: label.clone(), place, raw, result, broken, rule, complaint, own, from, hides, note })
 }
 
-/// What the node itself says: its own value and its notes.
+/// What the node itself says: its own value and its other attributes.
 fn own_rows(t: xfg.Tree, path: str) -> Vec<Row> fails { xfg.Error } {
     let names: Vec<str> = []
     for id in xfg.sources(t, xfg.split_path(path)?) {
@@ -80,11 +90,14 @@ fn own_rows(t: xfg.Tree, path: str) -> Vec<Row> fails { xfg.Error } {
     for name in ["value"] {
         let found = row(t, name, path, name)?
         if found is .Some(r) {
-            out.push(r.clone())
+            // The page has the note already.
+            let bare = r.clone()
+            bare.note = ""
+            out.push(bare)
         }
     }
     for name in names {
-        if name == "value" {
+        if name == "value" || name == xfg.NOTE {
             continue
         }
         let found = row(t, "#$name", path, name)?
@@ -116,7 +129,7 @@ fn inner_nodes(t: xfg.Tree, path: str) -> Vec<Inner> fails { xfg.Error } {
         let count = xfg.child_names(t, parts).len()
         if count > 0 || (xfg.lookup(t, parts, "value").is_none() && !xfg.rule_of(t, at)?.any) {
             let own = xfg.path_of(t, xfg.sources(t, parts)[0]) == at
-            out.push(Inner { name: name.clone(), path: at, own, kind: kind_of(t, parts), count })
+            out.push(Inner { name: name.clone(), path: at, own, kind: kind_of(t, parts), count, note: note_text(t, parts).split("\n\n")[0].replace("\n", " ") })
         }
     }
     out
@@ -225,6 +238,7 @@ fn search(t: xfg.Tree, text: str) -> Vec<Hit> {
     let first: Vec<Hit> = []
     let paths: Vec<Hit> = []
     let values: Vec<Hit> = []
+    let notes: Vec<Hit> = []
     for i in 1..t.nodes.len() {
         let path = xfg.path_of(t, i)
         let value = xfg.text_at(t, i, "value") ?? ""
@@ -235,9 +249,15 @@ fn search(t: xfg.Tree, text: str) -> Vec<Hit> {
             paths.push(hit)
         } else if std.text.ascii_lower_str(value).contains(want) {
             values.push(hit)
+        } else {
+            let note = xfg.text_at(t, i, xfg.NOTE) ?? ""
+            if std.text.ascii_lower_str(note).contains(want) {
+                notes.push(Hit { path: path.clone(), value: note })
+            }
         }
     }
     for h in paths { first.push(h.clone()) }
     for h in values { first.push(h.clone()) }
+    for h in notes { first.push(h.clone()) }
     first
 }

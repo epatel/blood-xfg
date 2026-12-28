@@ -438,6 +438,32 @@ fn left_panel(mut b: html.Buffer, undo: Option<xfg.Change>, t: xfg.Tree, x: xfg.
     }
 }
 
+/// What is written about places, or about the nearest around each that has a note. The model's own note
+/// is about all of it, so it isn't told here.
+fn notes_near(mut b: html.Buffer, t: xfg.Tree, places: Vec<str>) -> () {
+    let told: Vec<str> = []
+    for place in places {
+        let parts = place.split(".")
+        while !parts.is_empty() {
+            if xfg.note_of(t, parts) is .Some(n) {
+                if !told.contains(n.0) {
+                    if told.is_empty() {
+                        b.element("h2", [], "Notes")
+                    }
+                    told.push(n.0.clone())
+                    b.element("p", [("class", "note")], n.1)
+                    b.open("p", [("class", "help")])
+                    b.text("On ")
+                    node_link(mut b, n.0, n.0)
+                    b.close("p")
+                }
+                break
+            }
+            let _ = parts.pop() ?? ""
+        }
+    }
+}
+
 /// The node that a line is for, with a way to remove it if it is stored itself.
 fn made_for_node(mut b: html.Buffer, t: xfg.Tree, of: str, undo: Option<xfg.Change>, at: str) -> () fails { xfg.Error } {
     let scope = of.clone()
@@ -594,6 +620,7 @@ fn panel(mut b: html.Buffer, undo: Option<xfg.Change>, t: xfg.Tree, files: Vec<x
             origins(mut b, "By way of", [m.by[i].clone() for i in 1..m.by.len()])
         }
     }
+    notes_near(mut b, t, if m.by.is_empty() { [m.scope.clone()] } else { [xfg.parse_ref(m.by[0].place).path.clone(), m.scope.clone()] })
     made_for_node(mut b, t, m.scope, undo, at)?
     around_it(mut b, t, m, lib, at, .None)?
     b.element("h2", [], "Written in")

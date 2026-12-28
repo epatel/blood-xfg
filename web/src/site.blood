@@ -448,6 +448,29 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock, s
             set_checked(rule, value)?
             let _ = xfg.close_change()?
         }
+        44 => {
+            let path = text_in(form, "at")
+            let t = xfg.load_with_files()?
+            let found: Option<u64> = if path.is_empty() { .Some(0) } else { node_at(t, path)? }
+            let .Some(n) = found else {
+                fail xfg.error(.NotFound, "there is no '$path' to write about any more")
+            }
+            let now = if t.nodes[n].attrs.get_view(xfg.NOTE) is .Some(v) { xfg.shown(v) } else { "" }
+            let next = value.replace("\r\n", "\n").trim().clone()
+            if now.replace("\r\n", "\n") != text_in(form, "was").replace("\r\n", "\n") {
+                fail xfg.error(.Refused, "the note was changed by someone else meanwhile, to '$now'")
+            }
+            if next != now {
+                let r = xfg.Ref { path: path.clone(), attr: xfg.NOTE }
+                xfg.open_change("web: note ${if path.is_empty() { "on the model" } else { path }}")?
+                if next.is_empty() {
+                    xfg.unset(r)?
+                } else {
+                    xfg.set(r, next)?
+                }
+                let _ = xfg.close_change()?
+            }
+        }
         16 => {
             let lib = xfg.templates()?
             let typed = typed_template(lib, form)?
@@ -739,6 +762,7 @@ pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock, std.sys.Fs, x
         b.add(.Post, "/reset", 11)?
         b.add(.Post, "/add", 12)?
         b.add(.Post, "/rule", 15)?
+        b.add(.Post, "/note", 44)?
         b.add(.Get, "/files", 6)?
         b.add(.Get, "/file", 7)?
         b.add(.Get, "/reach", 35)?

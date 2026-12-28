@@ -268,10 +268,42 @@ fn rows(mut b: html.Buffer, list: Vec<Row>, at: str) -> () {
         if !r.rule.help.is_empty() {
             b.element("div", [("class", "help")], r.rule.help)
         }
+        if !r.note.is_empty() {
+            b.element("div", [("class", "note")], r.note)
+        }
         b.close("div")
         b.close("li")
     }
     b.close("ul")
+}
+
+/// What is written about the node, and a way to write it. A note is of a stored node.
+fn note_form(mut b: html.Buffer, t: xfg.Tree, path: str) -> () fails { xfg.Error } {
+    let own = ""
+    if xfg.note_of(t, xfg.split_path(path)?) is .Some(n) {
+        b.element("p", [("class", "note")], n.1)
+        if n.0 == path {
+            own = n.1.clone()
+        } else {
+            b.open("p", [("class", "help")])
+            b.text("Written on ")
+            node_link(mut b, n.0, n.0)
+            b.text(".")
+            b.close("p")
+        }
+    }
+    if !path.is_empty() && node_at(t, path)?.is_none() {
+        return
+    }
+    b.open("details", [("class", "noting")])
+    b.element("summary", [], if own.is_empty() { "Write a note" } else { "Change the note" })
+    b.open("form", [("method", "post"), ("action", "/note"), ("class", "add")])
+    hidden(mut b, "at", path)
+    hidden(mut b, "was", own)
+    b.element("textarea", [("name", "value"), ("aria-label", "Note"), ("rows", "4")], "\n$own")
+    b.element("button", [], "Save")
+    b.close("form")
+    b.close("details")
 }
 
 fn add_form(mut b: html.Buffer, at: str) -> () {
@@ -449,6 +481,7 @@ fn node_page(t: xfg.Tree, f: Frame, path: str, lib: Vec<xfg.Template>) -> html.H
         node_link(mut b, kind, kind)
         b.close("p")
     }
+    note_form(mut b, t, path)?
     let own = own_rows(t, path)?
     if !own.is_empty() {
         b.element("h2", [], "The node itself")
@@ -471,6 +504,9 @@ fn node_page(t: xfg.Tree, f: Frame, path: str, lib: Vec<xfg.Template>) -> html.H
             about.push(if n.count == 0 { "empty" } else { "${n.count} inside" })
             if !n.own { about.push("inherited") }
             b.element("span", [], std.text.join(about, ", "))
+            if !n.note.is_empty() {
+                b.element("span", [("class", "note")], n.note)
+            }
             b.close("li")
         }
         b.close("ul")

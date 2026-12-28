@@ -988,3 +988,31 @@ test "what is wrong is fixed in the list" {
         assert value("site.host")? == "oslo" && value("site.shop.port")? == "82"
     }
 }
+
+test "notes are written on nodes and shown where they matter" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), NoTarget, Site(8391) } {
+        sample()?
+        assert get("/node?path=kinds.web").contains("Write a note")
+        assert send("/note", [("at", "kinds.web"), ("was", ""), ("value", "A <server>.\r\nTwo lines. ")]) == "303 /node?path=kinds.web"
+        assert xfg.text_at(xfg.load()?, 2, "note") == .Some("A <server>.\nTwo lines.")
+        let page = get("/node?path=kinds.web")
+        assert page.contains("<p class=\"note\">A &lt;server&gt;.\nTwo lines.</p>") && page.contains("Change the note") && !page.contains("#note")
+        // What is of the kind has it too, and it is told in the list of its place.
+        assert get("/node?path=site.shop").contains("Written on <a href=\"/node?path=kinds.web\">")
+        assert get("/node?path=site").contains("<span class=\"note\">A &lt;server&gt;. Two lines.</span>")
+        assert get("/find?q=two+lines").contains(">kinds.web</a>")
+        // An inherited place has nothing stored to write on.
+        assert !get("/node?path=site.shop.port").contains("Write a note") && send("/note", [("at", "site.shop.port"), ("was", ""), ("value", "x")]).starts_with("404 ")
+        assert send("/note", [("at", "kinds.web.port"), ("was", ""), ("value", "The port.")]).starts_with("303 ")
+        assert get("/node?path=site.shop").contains("<div class=\"note\">The port.</div>")
+        xfg.put_template(xfg.Template { name: "f", body: "%file:f%\nport $$(site.shop.port) $$(site.host)\n%endfile%\n", entry: true })?
+        let part = get("/file?name=f&part=1")
+        assert part.contains("<h2>Notes</h2><p class=\"note\">The port.</p>")
+        assert send("/note", [("at", ""), ("was", ""), ("value", "All of it.")]).starts_with("303 ") && get("/node?path=").contains("All of it.")
+        // Someone else's isn't overwritten, and an empty one is none.
+        assert send("/note", [("at", "kinds.web"), ("was", ""), ("value", "Mine")]).starts_with("409 ")
+        assert send("/note", [("at", "kinds.web"), ("was", "A <server>.\r\nTwo lines."), ("value", " ")]).starts_with("303 ")
+        assert !get("/node?path=site.shop").contains("Two lines.")
+        assert send("/undo", [("id", undo_id()?), ("at", "kinds.web")]).starts_with("303 ") && get("/node?path=site.shop").contains("Two lines.")
+    }
+}

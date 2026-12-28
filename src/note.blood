@@ -1,0 +1,109 @@
+namespace xfg
+
+/// What a node's note is stored as.
+pub const NOTE: str = "note"
+
+/// The note a place has, and the stored node that it is written on: the place itself or what it is a kind of.
+pub fn note_of(t: Tree, path: Vec<str>) -> Option<(str, str)> {
+    for id in sources(t, path) {
+        if t.nodes[id].attrs.get_view(NOTE) is .Some(v) {
+            if !v.text.is_empty() {
+                return .Some((path_of(t, id), shown(v)))
+            }
+        }
+    }
+    .None
+}
+
+/// A note as `#` comments, or nothing if it wouldn't be read back as it is.
+fn as_comment(v: Value, indent: str) -> Option<str> {
+    if v.kind != .Text || v.text.is_empty() || v.text.contains("\r") {
+        return .None
+    }
+    let out = ""
+    for line in v.text.split("\n") {
+        out.push(if line.is_empty() { "$indent#\n" } else { "$indent# $line\n" })
+    }
+    .Some(out)
+}
+
+/// A `#` comment, from its `#` to the end of its line.
+@derive(Copy)
+struct Comment {
+    from: u64
+    to: u64
+}
+
+/// Skips blanks and `#` comments, and tells which comments there were.
+fn skip_noting(text: str, from: u64, mut found: Vec<Comment>) -> u64 {
+    let i = from
+    while i < text.len() && (text.byte(i) <= ' ' || text.byte(i) == '#') {
+        if text.byte(i) == '#' {
+            let start = i
+            while i < text.len() && text.byte(i) != '\n' {
+                i += 1
+            }
+            found.push(Comment { from: start, to: i })
+        } else {
+            i += 1
+        }
+    }
+    i
+}
+
+/// Whether nothing but one line end and indentation is between two places.
+fn is_next_line(text: str, from: u64, to: u64) -> bool {
+    let ends: u64 = 0
+    for i in from..to {
+        if text.byte(i) == '\n' {
+            ends += 1
+        } else if text.byte(i) > ' ' {
+            return false
+        }
+    }
+    ends == 1
+}
+
+/// Whether a comment has its line to itself.
+fn is_alone(text: str, c: Comment) -> bool {
+    let i = c.from
+    while i > 0 && text.byte(i - 1) != '\n' {
+        if text.byte(i - 1) > ' ' {
+            return false
+        }
+        i -= 1
+    }
+    true
+}
+
+/// Where the comments begin that are right above what is at `at`; those before are about something else.
+fn first_above(text: str, list: Vec<Comment>, at: u64) -> u64 {
+    let below = at
+    let k = list.len()
+    while k > 0 && is_alone(text, list[k - 1]) && is_next_line(text, list[k - 1].to, below) {
+        k -= 1
+        below = list[k].from
+    }
+    k
+}
+
+/// What comments say, with an empty line between those that are apart.
+fn said(text: str, list: Vec<Comment>, from: u64, to: u64) -> str {
+    let out = ""
+    for k in from..to {
+        let c = list[k]
+        if k > from {
+            out.push(if is_next_line(text, list[k - 1].to, c.from) { "\n" } else { "\n\n" })
+        }
+        let start = if c.from + 1 < c.to && text.byte(c.from + 1) == ' ' { c.from + 2 } else { c.from + 1 }
+        let end = if c.to > start && text.byte(c.to - 1) == '\r' { c.to - 1 } else { c.to }
+        out.push(text[start..end])
+    }
+    out
+}
+
+/// Adds to what is said of a node.
+fn note_more(mut notes: Map<i64, str>, node: i64, what: str) -> () {
+    let had = notes.remove(node) ?? ""
+    notes.insert(node, if had.is_empty() { what.clone() } else { "$had\n\n$what" })
+}

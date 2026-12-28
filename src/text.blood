@@ -5,6 +5,8 @@ enum Event {
     Open { name: str }
     Close
     Attr { name: str, value: Value }
+    /// Comments about the node that is open.
+    Note { text: str }
 }
 
 fn quote(value: str) -> str {
@@ -21,10 +23,16 @@ fn write_node(t: Tree, id: u64, indent: str, mut out: str) -> () {
     names.sort()
     for name in names {
         if t.nodes[id].attrs.get_view(name) is .Some(v) {
+            if name == NOTE && as_comment(v, "").is_some() {
+                continue
+            }
             out.push("$indent$name = ${if v.kind == .Text { quote(v.text) } else { v.text.clone() }}\n")
         }
     }
     for c in t.nodes[id].children {
+        if t.nodes[c].attrs.get_view(NOTE) is .Some(v) {
+            out.push(as_comment(v, indent) ?? "")
+        }
         out.push("$indent${t.nodes[c].name} {\n")
         write_node(t, c, inner, mut out)
         out.push("$indent}\n")
@@ -32,9 +40,15 @@ fn write_node(t: Tree, id: u64, indent: str, mut out: str) -> () {
 }
 
 /// The stored model in the text form that the original xfg used. Nodes keep their
-/// order and attributes are sorted, so that it diffs well. Only text is in quotes.
+/// order and attributes are sorted, so that it diffs well. Only text is in quotes. A note is a comment
+/// above its node, and that of the model itself comes first, with an empty line after it.
 pub fn to_text(t: Tree) -> str {
     let out = ""
+    if t.nodes[0].attrs.get_view(NOTE) is .Some(v) {
+        if as_comment(v, "") is .Some(text) {
+            out.push("$text\n")
+        }
+    }
     write_node(t, 0, "", mut out)
     out
 }
@@ -72,18 +86,32 @@ fn bad(text: str, at: u64, what: str) -> Error {
     error(.Syntax, "line ${line_of(text, at)}: $what")
 }
 
+/// Gives what comments say to the node that is open.
+fn put_note(what: str, mut out: Vec<Event>) -> () {
+    if !what.is_empty() {
+        out.push(Event.Note { text: what.clone() })
+    }
+}
+
+fn take_notes(text: str, mut notes: Vec<Comment>, mut out: Vec<Event>) -> () {
+    put_note(said(text, notes, 0, notes.len()), mut out)
+    notes.clear()
+}
+
 fn parse_text(text: str) -> Vec<Event> fails { Error } {
     let out: Vec<Event> = []
     let depth: u64 = 0
-    let i = skip(text, 0)
+    let notes: Vec<Comment> = []
+    let i = skip_noting(text, 0, mut notes)
     while i < text.len() {
         if text.byte(i) == '}' {
             if depth == 0 {
                 fail bad(text, i, "stray '}'")
             }
             depth -= 1
+            take_notes(text, mut notes, mut out)
             out.push(Event.Close)
-            i = skip(text, i + 1)
+            i = skip_noting(text, i + 1, mut notes)
             continue
         }
         let start = i
@@ -94,22 +122,29 @@ fn parse_text(text: str) -> Vec<Event> fails { Error } {
             fail bad(text, i, "expected a name")
         }
         let name = text[start..i].clone()
-        i = skip(text, i)
+        let before = notes.len()
+        let above = first_above(text, notes, start)
+        i = skip_noting(text, i, mut notes)
         if i < text.len() && text.byte(i) == '{' {
             depth += 1
+            // What is right above a node is about it, and the rest about the one it is in.
+            let own = said(text, notes, above, before)
+            put_note(said(text, notes, 0, above), mut out)
             out.push(Event.Open { name })
-            i = skip(text, i + 1)
+            put_note(own, mut out)
+            notes = [notes[k] for k in before..notes.len()]
+            i = skip_noting(text, i + 1, mut notes)
             continue
         }
         if i == text.len() || text.byte(i) != '=' {
             fail bad(text, i, "expected '{' or '=' after '$name'")
         }
-        i = skip(text, i + 1)
+        i = skip_noting(text, i + 1, mut notes)
         if i == text.len() || text.byte(i) != '"' {
             if i < text.len() && text.byte(i) == '[' {
                 let read = read_list(text, i)?
                 out.push(Event.Attr { name, value: list_value(read.0) })
-                i = skip(text, read.1)
+                i = skip_noting(text, read.1, mut notes)
                 continue
             }
             let from = i
@@ -121,23 +156,25 @@ fn parse_text(text: str) -> Vec<Event> fails { Error } {
                 fail bad(text, from, "expected a value in quotes, a number, true, false or a list for '$name'")
             }
             out.push(Event.Attr { name, value: Value { text: v.text.clone(), kind: v.kind } })
-            i = skip(text, i)
+            i = skip_noting(text, i, mut notes)
             continue
         }
         let read = read_quoted(text, i)?
         out.push(Event.Attr { name, value: text_value(read.0) })
-        i = skip(text, read.1)
+        i = skip_noting(text, read.1, mut notes)
     }
     if depth > 0 {
         fail bad(text, text.len(), "missing '}'")
     }
+    take_notes(text, mut notes, mut out)
     out
 }
 
 /// Adds `.xfg` texts to the model. `isa` may point at anything in any of them. The original's
-/// `filename` attributes are dropped, since nothing is saved per file any more.
+/// `filename` attributes are dropped, since nothing is saved per file any more. Comments become notes.
 pub fn read_texts(texts: Vec<str>) -> () needs { sql.Db } fails { sql.Error, Error } {
     let kinds: Vec<Ref> = []
+    let notes = Map.new<i64, str>()
     for text in texts {
         let ids: Vec<i64> = [0]
         let names: Vec<str> = []
@@ -152,6 +189,9 @@ pub fn read_texts(texts: Vec<str>) -> () needs { sql.Db } fails { sql.Error, Err
                     let _ = ids.pop() ?? 0
                     let _ = names.pop() ?? ""
                 }
+                .Note { text } => {
+                    note_more(mut notes, here, text)
+                }
                 .Attr { name, value } => {
                     if name == "isa" {
                         let base = value.text.clone()
@@ -161,12 +201,17 @@ pub fn read_texts(texts: Vec<str>) -> () needs { sql.Db } fails { sql.Error, Err
                             base = std.text.join(relative_path(up, value.text[2..value.text.len()].clone())?, ".")
                         }
                         kinds.push(Ref { path: std.text.join(names, "."), attr: base })
+                    } else if name == NOTE && value.kind == .Text {
+                        note_more(mut notes, here, value.text)
                     } else if name != "filename" {
                         set_value(here, name, value)?
                     }
                 }
             }
         }
+    }
+    for node in notes.keys_view() {
+        set_value(node, NOTE, text_value(notes.get_cloned(node) ?? ""))?
     }
     for k in kinds {
         let node = stored_id(k.path)?
