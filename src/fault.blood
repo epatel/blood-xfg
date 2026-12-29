@@ -15,7 +15,13 @@ pub fn complaint(t: Tree, r: Ref, rule: Rule) -> Option<str> fails { Error } {
 struct Fault {
     what: str
     from: str
+    /// The path that it is wrong for, if that wasn't found.
+    missing: str = ""
+    /// It is what the value is worked out to that is wrong, and not how it is written or its rule.
+    fits_not: bool = false
 }
+
+const NOT_SET: str = "it has to be set"
 
 fn told_fault(f: Fault) -> str {
     if f.from.is_empty() { f.what.clone() } else { "${f.what}: ${f.from}" }
@@ -29,10 +35,10 @@ fn complaint_in(t: Tree, r: Ref, rule: Rule, base: Base, mut known: Known) -> Op
         return .None
     }
     if rule.waits && raw.is_empty() {
-        return if rule.required { fault("it has to be set") } else { .None }
+        return if rule.required { fault(NOT_SET) } else { .None }
     }
     if !rule.broken.is_empty() {
-        return fault(rule.broken)
+        return .Some(Fault { what: rule.broken.clone(), from: "", missing: rule.missing.clone() })
     }
     if wrong_place(t, r, rule)? is .Some(what) {
         return fault(what)
@@ -59,7 +65,7 @@ fn complaint_in(t: Tree, r: Ref, rule: Rule, base: Base, mut known: Known) -> Op
 /// What is wrong with having no value, or an empty one if it is `there`.
 fn without(rule: Rule, there: bool) -> Option<Fault> {
     if rule.required {
-        return fault("it has to be set")
+        return fault(NOT_SET)
     }
     let suits = !there || rule.list || rule.pattern.is_empty() || looks_like(rule.pattern, "")
     if suits { .None } else { fault("it is empty, which is not of the form ${rule.pattern}") }
@@ -89,13 +95,13 @@ fn fault_of(t: Tree, r: Ref, rule: Rule, base: Base, mut known: Known) -> Option
     }
     if unfit(t, rule, value)? is .Some(bad) {
         let from: Option<str> = try because_of(t, r, rule, value, bad.0)
-        return .Some(Fault { what: bad.1.clone(), from: from ?? "" })
+        return .Some(Fault { what: bad.1.clone(), from: from ?? "", fits_not: true })
     }
     if rule.apart.is_empty() || base == .Only {
         return .None
     }
     let shared = shared_with(t, r, rule, value, mut known)?
-    if shared is .Some(what) { fault(what) } else { .None }
+    if shared is .Some(what) { .Some(Fault { what: what.clone(), from: "", fits_not: true }) } else { .None }
 }
 
 fn fault(what: str) -> Option<Fault> {

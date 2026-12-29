@@ -52,7 +52,7 @@ END
 
 Every command ends with 0 when it did what it says, 1 when it failed, and 2 when it was written wrong. `check` ends with 1
 when there is something to fix, and `try` when the files couldn't be made or something new would break a rule, so
-`xfg try do FILE && xfg do FILE` only saves what does well. `set` warns, but ends with 0.
+`xfg try do FILE && xfg do FILE` only saves what does well. `set` and the others also tell what they break elsewhere, but end with 0.
 
 To add a new sort of something, find the kind that is closest. Make the new one a kind of it if it is a special case of
 it, and otherwise a kind of what the closest is a kind of: `xfg isa kinds.NEW BASE`. Set what those of it have in common, and give what is new a rule. `xfg set 'kinds.NEW.columns#form-help'
@@ -86,7 +86,7 @@ This makes `out/shop/port.conf` with `listen 80;`, and one for the blog with 808
 
 `xfg set services.api.on '["hosts.web1", "hosts.web2"]' --type list` makes a list. Without `--type list` it is text, unless
 the value is a list already, also in its kind: an empty one there, `[]`, saves everyone from saying it. Commas alone don't
-make a list. `--type` can also be `text`, `number` or `bool`. A rule such as `#form-kind` goes for each of the items.
+make a list. `--type` can also be `text`, `number` or `bool`. A rule such as `#form-kind` goes for each of the items. In a list, a reference to another list, as in `'["$$(ssh_port)", "$$(all:port,runs)"]'`, stands for all that is in it: there are no lists in lists.
 
 ## Commands
 
@@ -103,7 +103,7 @@ const CARD_END: str = """
 | Rule | Says |
 |---|---|
 | `#form-help` `#form-label` | what it is for, and what to call it |
-| `#form-type` | `int`, `number`, `node` (a path), `lines`, `color` or `file` |
+| `#form-type` | `int`, `number` (so `$$(json:..)` of it has no quotes), `node` (a path), `lines`, `color` or `file` |
 | `#form-min` `#form-max` `#form-step` | the limits of a number, and how far a slider moves |
 | `#form-choices` | a list, or separated by commas; `$$(databases#subitems)` is the names in a node |
 | `#form-pattern` | what all of a text has to look like, as a regular expression: `[a-z][a-z0-9-]*` |
@@ -131,7 +131,7 @@ as "perhaps a mistake", and so is a rule that is written wrong, such as `form-mn
 | `#name` `#path` `#isa` `#num` `#subitems` | worked out for every node |
 | `$$(dart:path)` | quoted for that language; also `c`, `json`, `blood`, `sh`, `sql` and `xml` |
 | `$$(where:services,on=this)` | a list of the nodes in `services` whose `on` is or lists this node, or a kind of it |
-| `$$(all:port,runs)` `$$(sum:memory,runs)` | the `port` of each node that `runs` lists, or that is in it; their `memory` added up |
+| `$$(all:port,runs)` `$$(sum:memory,runs)` | the `port` of each node that `runs` lists, or that is in it; their `memory` added up. `$$(all:#name,runs)` is their names |
 | `$$(calc:$$(n)+1)` `$$(format:04d,$$(n))` `$$(substr:0,2,$$(s))` | work on text, see below |
 
 `calc` has whole numbers only: `+ - *`, `/` which drops the rest, and `!` for that rest, so 7!4 is 3. Parentheses work as

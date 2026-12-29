@@ -414,6 +414,22 @@ fn rule_form(mut b: html.Buffer, at: str) -> () {
     b.close("form")
 }
 
+/// A list of what is told of but stops nothing, if there is any.
+fn write_told(mut b: html.Buffer, title: str, help: str, list: Vec<xfg.Problem>) -> () {
+    if list.is_empty() {
+        return
+    }
+    b.element("h2", [], title)
+    b.element("p", [("class", "help")], help)
+    for i in 0..std.num.min(list.len(), MAX_HITS) {
+        b.open("p", [])
+        node_link(mut b, list[i].path, list[i].path)
+        b.text(": ")
+        b.element("span", [("class", "wrong")], list[i].what)
+        b.close("p")
+    }
+}
+
 /// What is to be fixed, each with its field. `typed` are the places that are being changed on the page, which
 /// stay on it when nothing is wrong with them any more.
 fn problems_page(f: Frame, t: xfg.Tree, x: ToFix, typed: Vec<str>) -> html.Html fails { xfg.Error } {
@@ -455,18 +471,8 @@ fn problems_page(f: Frame, t: xfg.Tree, x: ToFix, typed: Vec<str>) -> html.Html 
     if x.list.len() > MAX_HITS {
         b.element("p", [], "Only the first $MAX_HITS are shown.")
     }
-    if !x.unworked.is_empty() {
-        b.element("h2", [], "Can't be worked out")
-        b.element("p", [("class", "help")], "These stop nothing as long as no template reads them.")
-        for i in 0..std.num.min(x.unworked.len(), MAX_HITS) {
-            let p = x.unworked[i]
-            b.open("p", [])
-            node_link(mut b, p.path, p.path)
-            b.text(": ")
-            b.element("span", [("class", "wrong")], p.what)
-            b.close("p")
-        }
-    }
+    write_told(mut b, "Can't be worked out", "These stop nothing as long as no template reads them.", x.unworked)
+    write_told(mut b, "Only wrong in what others are of", "What is of these nodes is fine, so this stops nothing.", x.aside)
     if !x.doubts.is_empty() {
         b.element("h2", [], "Perhaps a mistake")
         b.element("p", [("class", "help")], "These stop nothing. A name can be more than its kind has, but nothing reads these. A rule that is written wrong does nothing.")

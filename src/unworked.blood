@@ -58,6 +58,10 @@ fn may_be_set(t: Tree, r: Ref, e: Error, names: Set<str>) -> bool fails { Error 
 
 /// Why a value can't be worked out, unless a template may set what it needs.
 pub fn unworked(t: Tree, lib: Vec<Template>, r: Ref) -> Option<str> fails { Error } {
+    if why_unworked(t, lib, r)? is .Some(p) { .Some(p.what.clone()) } else { .None }
+}
+
+fn why_unworked(t: Tree, lib: Vec<Template>, r: Ref) -> Option<Problem> fails { Error } {
     try {
         let _ = typed_value_of(t, r)?
         .None
@@ -65,7 +69,8 @@ pub fn unworked(t: Tree, lib: Vec<Template>, r: Ref) -> Option<str> fails { Erro
         e => {
             let sets = names_set(lib)
             let let_through = if sets is .Some(names) { may_be_set(t, r, e, names)? } else { true }
-            if let_through { .None } else { .Some("it can't be worked out: ${describe(e)}") }
+            let missing = if e.kind == .NotFound { missing_name(e) } else { "" }
+            if let_through { .None } else { .Some(Problem { path: r.path.clone(), what: "it can't be worked out: ${describe(e)}", missing }) }
         }
     }
 }
@@ -74,10 +79,31 @@ pub fn unworked(t: Tree, lib: Vec<Template>, r: Ref) -> Option<str> fails { Erro
 /// files, since those that are made may not need them.
 pub fn all_unworked(t: Tree, lib: Vec<Template>) -> Vec<Problem> fails { Error } {
     let out: Vec<Problem> = []
-    for path in look_over(t, "")?.loose {
-        if unworked(t, lib, Ref { path: path.clone(), attr: "value" })? is .Some(what) {
-            out.push(Problem { path: path.clone(), what: what.clone() })
+    let seen = look_over(t, "")?
+    for path in seen.loose {
+        if why_unworked(t, lib, Ref { path: path.clone(), attr: "value" })? is .Some(p) {
+            out.push(p.clone())
         }
     }
-    only_written(t, out)?
+    without_followers(only_written(t, out)?, seen.problems)
+}
+
+/// Leaves out what is only wrong because of a value that has to be set, which is among `all` itself.
+fn without_followers(list: Vec<Problem>, all: Vec<Problem>) -> Vec<Problem> {
+    let empty: Vec<str> = [p.path.clone() for p in all if p.what == NOT_SET]
+    [p.clone() for p in list if p.missing.is_empty() || !is_for(p, empty)]
+}
+
+/// Whether what wasn't found is one of these places, by its whole path or as seen from a node that the value is in.
+fn is_for(p: Problem, places: Vec<str>) -> bool {
+    let name = parse_ref(p.missing).path
+    while name.starts_with("^.") || name.starts_with("this.") {
+        name = name[(name.find(".") ?? 0) + 1..name.len()].clone()
+    }
+    for place in places {
+        if place == name || place.ends_with(".$name") && p.path.starts_with(place[0..place.len() - name.len()]) {
+            return true
+        }
+    }
+    false
 }

@@ -27,7 +27,8 @@ debug { value = true }
 title { value = "Who is in space" }
 ```
 
-That shows when a value is written for a language: `$(json:port)` gives `8080`, and `"8080"` if it is text.
+That shows when a value is written for a language: `$(json:port)` gives `8080`, and `"8080"` if it is text. A number that is stored as
+text counts as one if its rule asks for that, with `form-type` `int` or `number` or with a limit.
 `$(port)` is the same for both. A value that is one reference and nothing else is what it refers to; with
 anything around it, it is text. A number is kept as it was written, such as `-5` or `0.50`; one like `007` needs quotes.
 
@@ -83,7 +84,7 @@ A service says which hosts it runs on. These let the host say what runs on it, s
 | Reference | Gives |
 |---|---|
 | `$(where:services,on=this)` | a list of the nodes in `services` whose `on` is this node or names it in a list, or names a kind of it such as `roles.web` |
-| `$(all:port,runs)` | a list of the `port` of each node that `runs` lists |
+| `$(all:port,runs)` | a list of the `port` of each node that `runs` lists; `$(all:#name,runs)` has their names |
 | `$(sum:memory,runs)` | their `memory` added up, exactly also with decimals; 0 if there are none |
 
 ```
@@ -259,10 +260,15 @@ A reference in a rule is seen from the value that has the rule, so `^` is the no
 `memory` beside it.
 
 The browser makes a fitting field of it, refuses a value that breaks its rule, and lists what is left under
-"To fix". `xfg set` says so when the value breaks its rule or can't be worked out, but saves it all the same, and `xfg gen`
+"To fix". `xfg set` says so when the value breaks its rule or can't be worked out, but saves it all the same, and so does any
+command that makes something wrong elsewhere, such as a service that no longer fits on its host. `xfg gen`
 writes nothing until it is put right. `xfg check` also tells when the files can't be made for another reason, such as a `%fail`. What a
 kind itself lacks is not listed, since that is for the nodes of the kind to fill in. The same goes for a rule that can't be worked
 out in a kind or a role because of that, and for what is worked out there and is empty.
+
+A role is there for others to be of. When a value that is worked out in it breaks a rule, but none does in what is of the role,
+`check` and `gen` tell of it, and it stops nothing. When it breaks the rule there too, it is only listed there.
+What is wrong only because another value has to be set isn't listed: it is right, or listed, once that is set.
 
 `xfg check` also lists each value that can't be worked out, and ends with 1 then, but `xfg gen` still makes the files if no template reads
 it. When a template sets something that the value refers to, with `%set` or `%include:..|NAME=..%`, it isn't listed.

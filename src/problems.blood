@@ -11,6 +11,10 @@ pub struct Problem {
     pub name: bool = false
     /// `what` without the values that it is because of, which differ where it is inherited. Empty if it names none.
     pub short: str = ""
+    /// The path that it is wrong for, if that wasn't found.
+    missing: str = ""
+    /// The node that others elsewhere are of, such as a role, that it is in and is worked out in, or empty.
+    role: str = ""
 }
 
 /// Every place whose value breaks its rule. What a node that others are a kind of lacks is left out, since
@@ -25,11 +29,19 @@ pub fn problems_in(t: Tree, path: str) -> Vec<Problem> fails { Error } {
     look_over(t, path)?.problems
 }
 
+/// What a value that is worked out breaks only in something that others elsewhere are of, such as a role, while it
+/// is fine in those. It may be there just for them, so this is told of but stops nothing.
+pub fn only_in_roles(t: Tree) -> Vec<Problem> fails { Error } {
+    look_over(t, "")?.aside
+}
+
 /// What there is to say of the values in a place.
 struct Seen {
     problems: Vec<Problem>
     /// The places, not in a kind, with a value that refers to others and that no rule complains about.
     loose: Vec<str>
+    /// See [[xfg.only_in_roles]].
+    aside: Vec<Problem>
     known: Known
 }
 
@@ -42,14 +54,29 @@ fn look_over(t: Tree, path: str) -> Seen fails { Error } {
     }
     offered(t, mut bases)?
     unused(t, mut bases)
-    let seen = Seen { problems: [], loose: [], known: nothing_known() }
+    let seen = Seen { problems: [], loose: [], aside: [], known: nothing_known() }
     let above: Vec<u64> = []
     let from: Vec<u64> = if path.is_empty() { [0] } else { sources(t, split_path(path)?) }
     if !from.is_empty() {
         let base = base_from(t, bases, from[0], true, .Free)
-        visit(t, bases, Looked { path: path.clone(), from, own: true, base }, mut above, mut seen)?
+        visit(t, bases, Looked { path: path.clone(), from, own: true, base, role: "" }, mut above, mut seen)?
     }
-    Seen { problems: only_written(t, seen.problems)?, loose: seen.loose.clone(), known: nothing_known() }
+    let list = without_followers(only_written(t, seen.problems)?, seen.problems)
+    let aside = [p.clone() for p in seen.aside if !is_wrong_below(t, p, seen.problems)]
+    Seen { problems: list, loose: seen.loose.clone(), aside, known: nothing_known() }
+}
+
+/// Whether what is wrong in a role is wrong at the same place in something of it too, where it is listed then.
+fn is_wrong_below(t: Tree, p: Problem, all: Vec<Problem>) -> bool {
+    let rest = p.path[p.role.len()..p.path.len()].clone()
+    let role = sources(t, split_path(p.role) ?? [])[0]
+    let same = [x.path[0..x.path.len() - rest.len()].clone() for x in all if x.path.ends_with(rest)]
+    for node in same {
+        if node != p.role && sources(t, split_path(node) ?? []).contains(role) {
+            return true
+        }
+    }
+    false
 }
 
 fn short_of(p: Problem) -> str {
@@ -80,6 +107,8 @@ struct Looked {
     from: Vec<u64>
     own: bool
     base: Base
+    /// The path of the node around it that something elsewhere is of, or empty.
+    role: str
 }
 
 /// What is in a place, by name: what [[xfg.sources]] gives for each, in the order of the model.
@@ -102,9 +131,16 @@ fn visit(t: Tree, bases: Set<u64>, s: Looked, mut above: Vec<u64>, mut seen: See
         let from = inside.from.get_cloned(name) ?? []
         let own = s.own && t.nodes[from[0]].parent == s.from[0]
         let base = base_from(t, bases, from[0], own, s.base)
-        visit(t, bases, Looked { path: path_in(s.path, name), from, own, base }, mut above, mut seen)?
+        let path = path_in(s.path, name)
+        let role = if s.role.is_empty() && is_role(t, from[0], own, base) { path.clone() } else { s.role.clone() }
+        visit(t, bases, Looked { path, from, own, base, role }, mut above, mut seen)?
     }
     let _ = above.pop() ?? 0
+}
+
+/// Whether a node is of something, and there for something elsewhere to be of.
+fn is_role(t: Tree, node: u64, own: bool, base: Base) -> bool {
+    own && base == .Also && is_used_elsewhere(t, node)
 }
 
 /// What a place is, given what it is in.
@@ -151,6 +187,11 @@ fn has_rule(t: Tree, from: Vec<u64>) -> bool {
     false
 }
 
+fn add_fault(s: Looked, f: Fault, refers: bool, mut seen: Seen) -> () {
+    let p = Problem { path: s.path.clone(), what: told_fault(f), short: f.what.clone(), missing: f.missing.clone(), role: s.role.clone() }
+    if refers && f.fits_not && !s.role.is_empty() { seen.aside.push(p) } else { seen.problems.push(p) }
+}
+
 fn look_at_value(t: Tree, s: Looked, mut seen: Seen) -> () fails { Error } {
     let found = lookup(t, split_path(s.path)?, "value")
     let raw = if found is .Some(f) { f.value.clone() } else { "" }
@@ -158,7 +199,7 @@ fn look_at_value(t: Tree, s: Looked, mut seen: Seen) -> () fails { Error } {
     let bare = (raw.is_empty() || raw == "[]") && !(s.base == .Also && s.own && takes_away(t, s.from))
     if has_rule(t, s.from) && (s.base == .Free || !bare) {
         if complaint_in(t, Ref { path: s.path.clone(), attr: "value" }, rule_of(t, s.path)?, s.base, mut seen.known)? is .Some(f) {
-            seen.problems.push(Problem { path: s.path.clone(), what: told_fault(f), short: f.what.clone() })
+            add_fault(s, f, raw.contains("$("), mut seen)
             return
         }
     }

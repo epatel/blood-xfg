@@ -236,6 +236,11 @@ struct Tried {
     good: bool
 }
 
+/// What is wrong only in what others are of, which stops nothing.
+fn role_lines(t: Tree) -> Vec<str> fails { Error } {
+    ["${p.path}: ${p.what}. What is of ${p.role} is fine, so this stops nothing" for p in only_in_roles(t)?]
+}
+
 /// Lists what is to be fixed, and fails if anything is.
 fn tell_wrong() -> () needs { Home, sql.Db, std.sys.Fs, std.sys.Stdio } fails { sql.Error, std.sys.IoError, Error } {
     let t = load_with_files()?
@@ -246,6 +251,9 @@ fn tell_wrong() -> () needs { Home, sql.Db, std.sys.Fs, std.sys.Stdio } fails { 
         out.push("the files can't be made: ${made.wrong}")
     }
     for line in out {
+        std.sys.Stdio.write_out("$line\n")?
+    }
+    for line in role_lines(t)? {
         std.sys.Stdio.write_out("$line\n")?
     }
     // They are only told of: what breaks no rule doesn't make it fail.
@@ -266,6 +274,9 @@ fn make_into(dir: str) -> () needs { Home, sql.Db, std.sys.Fs, std.sys.Stdio } f
     }
     if !wrong.is_empty() {
         fail error(.Wrong, "${wrong.len()} to fix, so nothing was written")
+    }
+    for line in role_lines(t)? {
+        std.sys.Stdio.eprintln(line)
     }
     let files = generate(t, templates()?)?
     write_out(files, dir)?
@@ -299,12 +310,50 @@ fn ref_text(r: Ref) -> str {
     if r.attr == "value" { r.path.clone() } else { "${r.path}#${r.attr}" }
 }
 
-/// Says so when a value that was just set is wrong. It is saved all the same, since what it needs may come next.
-fn warn(c: Xfg, steps: Vec<Step>, before: Made) -> () needs { Home, sql.Db, std.sys.Fs, std.sys.Stdio } fails { sql.Error, Error } {
-    if c is .Set { .. } || c is .Isa { .. } || !steps.is_empty() {
-        for line in wrong_sets(load_with_files()?, templates()?, c, steps)? {
-            std.sys.Stdio.eprintln("xfg: saved, but $line")
+/// How many things that are wrong a change tells of before it only counts the rest.
+const WARN_MAX: u64 = 8
+
+/// Whether nodes get other names, or a whole model comes in, so that what was wrong before is told differently now.
+fn gives_names(c: Xfg, steps: Vec<Step>) -> bool {
+    let out = c is .Rename { .. } || c is .Import { .. }
+    for s in steps {
+        out = out || s.command is .Rename { .. }
+    }
+    out
+}
+
+/// Adds what is wrong now and wasn't before, unless that is said already.
+fn add_new(was: Vec<str>, now: Vec<str>, mut said: Vec<str>) -> () {
+    for line in now {
+        let known = was.contains(line)
+        for s in said {
+            known = known || s.starts_with(line)
         }
+        if !known {
+            said.push(line.clone())
+        }
+    }
+}
+
+fn tell_saved(said: Vec<str>) -> () needs { std.sys.Stdio } {
+    for i in 0..std.num.min(said.len(), WARN_MAX) {
+        std.sys.Stdio.eprintln("xfg: saved, but ${said[i]}")
+    }
+    if said.len() > WARN_MAX {
+        std.sys.Stdio.eprintln("xfg: and ${said.len() - WARN_MAX} more; xfg check lists them all")
+    }
+}
+
+/// Says so when something is wrong after a change that wasn't before, there or elsewhere. It is saved all the same, since
+/// what it needs may come next.
+fn warn(c: Xfg, steps: Vec<Step>, before: Made, was: Vec<str>) -> () needs { Home, sql.Db, std.sys.Fs, std.sys.Stdio } fails { sql.Error, Error } {
+    let sets = c is .Set { .. } || c is .Isa { .. } || !steps.is_empty()
+    let said = if sets { wrong_sets(load_with_files()?, templates()?, c, steps)? } else { [] }
+    if !gives_names(c, steps) {
+        add_new(was, all_wrong(load_with_files()?, templates()?)?, mut said)
+    }
+    tell_saved(said)
+    if sets {
         for d in doubts_about(load_with_files()?, templates()?, set_paths(c, steps))? {
             std.sys.Stdio.eprintln("xfg: saved, but ${d.path}: ${d.what}")
         }
@@ -376,9 +425,10 @@ fn run_in(db: str, c: Xfg, what: str, trying: bool) -> () needs { std.sys.Clock,
                 provide { sql.InTx(tx.id()) } {
                     if writes(c) {
                         let before = make_files(load_with_files()?, templates()?)
+                        let was = all_wrong(load_with_files()?, templates()?)?
                         open_change(what)?
                         run_steps(c, steps)?
-                        warn(c, steps, before)?
+                        warn(c, steps, before, was)?
                         let changed = close_change()?
                         if !steps.is_empty() {
                             std.sys.Stdio.write_out("${number_of(steps.len(), "command", "commands")}, ${if changed { "saved as one change" } else { "and nothing changed" }}\n")?

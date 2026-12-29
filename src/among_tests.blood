@@ -146,7 +146,7 @@ test "rules across several nodes" {
         set(parse_ref("services.mail.port"), "80")?
         assert [("${p.path}: ${p.what}") for p in problems(load()?)?] == ["hosts.w1.ports: '80' is there twice: the list itself and services.mail.port"]
         set(parse_ref("services.api.port"), "80")?
-        assert [("${p.path}: ${p.what}") for p in problems(load()?)?] == ["roles.web.ports: '80' is there twice: the list itself and services.api.port", "hosts.w1.ports: '80' is there 3 times: the list itself, services.api.port and services.mail.port"]
+        assert [("${p.path}: ${p.what}") for p in problems(load()?)?] == ["hosts.w1.ports: '80' is there 3 times: the list itself, services.api.port and services.mail.port", "hosts.w2.ports: '80' is there twice: the list itself and services.api.port"]
         set(parse_ref("kinds.host.ports#form-unique"), "no")?
         assert problems(load()?)?.is_empty()
         // What can't be added up isn't passed over.

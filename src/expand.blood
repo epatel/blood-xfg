@@ -11,6 +11,8 @@ pub struct Scoped {
     pub done: bool
     /// The `path#attr` where it is written, when it isn't done.
     pub from: str
+    /// The place that has it.
+    place: Vec<str>
 }
 
 /// The key in `vars` of an attribute that a template has set. Plain variables have no `#`.
@@ -75,7 +77,7 @@ pub fn fetch(t: Tree, vars: Map<str, Value>, scope: Vec<str>, r: Ref) -> Option<
 
 /// Something that needs no working out any more.
 fn as_is(text: str, kind: Kind, path: Vec<str>) -> Option<Scoped> {
-    .Some(Scoped { text: text.clone(), kind, scope: path.clone(), done: true, from: "" })
+    .Some(Scoped { text: text.clone(), kind, scope: path.clone(), done: true, from: "", place: path.clone() })
 }
 
 /// The attribute of one place, if it is there.
@@ -103,7 +105,7 @@ fn fetch_at(t: Tree, vars: Map<str, Value>, path: Vec<str>, attr: str) -> Option
     if attr == "value" && !owner.is_empty() {
         let _ = owner.pop() ?? ""
     }
-    .Some(Scoped { text: found.value.clone(), kind: found.kind, scope: owner, done: false, from: "${path_of(t, found.node)}#$attr" })
+    .Some(Scoped { text: found.value.clone(), kind: found.kind, scope: owner, done: false, from: "${path_of(t, found.node)}#$attr", place: path.clone() })
 }
 
 fn is_sum(text: str, at: u64) -> bool {
@@ -151,6 +153,12 @@ fn refer(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, depth: u64)
             return n.clone()
         }
     }
+    let v = seen_through(t, vars, s, depth)?
+    if r.attr == "value" { as_ruled(t, s.place, v)? } else { v }
+}
+
+/// What was found, with the references in it worked out.
+fn seen_through(t: Tree, vars: Map<str, Value>, s: Scoped, depth: u64) -> Value fails { Error } {
     if s.done || (s.kind != .Text && s.kind != .List) {
         return Value { text: s.text.clone(), kind: s.kind }
     }

@@ -81,6 +81,16 @@ fn is_something(t: Tree, node: u64) -> bool {
     false
 }
 
+/// Whether something that doesn't stand beside a node is of it.
+fn is_used_elsewhere(t: Tree, node: u64) -> bool {
+    for i in 1..t.nodes.len() {
+        if t.nodes[i].parent != t.nodes[node].parent && is_kind_of(t, i, node) {
+            return true
+        }
+    }
+    false
+}
+
 /// Whether a place is in something that others are of, by what is stored alone.
 fn base_at(t: Tree, parts: Vec<str>) -> Base {
     let at: u64 = 0

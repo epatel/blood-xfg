@@ -143,6 +143,22 @@ fn watch_variable(t: Tree, r: Traced, from: u64, to: u64, key: str, mut w: Watch
     }
 }
 
+/// `text` without the references in it, which are looked at by themselves.
+fn outside(text: str) -> str {
+    let out = ""
+    let from: u64 = 0
+    loop {
+        let open = text.find_from("$(", from) ?? text.len()
+        out.push(text[from..open])
+        let end: Option<u64> = if open == text.len() { .None } else { try closing(text, open) }
+        let .Some(close) = end else {
+            return out
+        }
+        out.push(".")
+        from = close + 1
+    }
+}
+
 /// Looks at one reference, written as `text` at `base`, and at the values it leads to.
 fn watch_ref(t: Tree, vars: Map<str, Value>, at: Reading, text: str, base: u64, use: Use, mut w: Watch) -> () {
     if at.depth > MAX_DEPTH {
@@ -152,7 +168,7 @@ fn watch_ref(t: Tree, vars: Map<str, Value>, at: Reading, text: str, base: u64, 
     let whole = trace(t, vars, at.scope, text, base)
     let .Some(r) = whole else {
         // The inner part depends on something that isn't there; say so if the name is written after it.
-        if text.contains("$(") && text.replace("(", ".").replace(")", ".").replace("#", ".").replace(":", ".").split(".").contains(w.old) {
+        if text.contains("$(") && outside(text).replace("(", ".").replace(")", ".").replace("#", ".").replace(":", ".").split(".").contains(w.old) {
             note_use(mut w, at.key, NOWHERE, .None)
         }
         return

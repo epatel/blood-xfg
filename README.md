@@ -55,10 +55,10 @@ Values come from both. This goes on in the same database:
 
 ```sh
 ./xfg set kinds.service.port 80
-./xfg isa kinds.web kinds.service            # a kind can be of a kind too
+./xfg isa kinds.api kinds.service            # a kind can be of a kind too
 ./xfg set kinds.service.url 'http://$(^.^.host):$(port)/'
 ./xfg set site.sthlm.host sthlm1
-./xfg isa site.sthlm.comp.shop kinds.web
+./xfg isa site.sthlm.comp.shop kinds.api
 ./xfg get site.sthlm.comp.shop.url           # http://sthlm1:80/
 ./xfg explain site.sthlm.comp.shop.port      # which node it comes from, and what that hides
 ```

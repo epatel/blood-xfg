@@ -55,6 +55,8 @@ pub struct Rule {
     pub broken: str
     /// It is only broken because something isn't there that other nodes have, as a kind may lack it.
     pub lacks: bool = false
+    /// The path that it is broken for, if that wasn't found.
+    missing: str = ""
 }
 
 pub fn rule_names() -> Vec<str> {
@@ -93,9 +95,11 @@ pub fn rule_of(t: Tree, path: str) -> Rule fails { Error } {
             typed_value_of(t, Ref { path: path.clone(), attr: name.clone() })?
         } catch {
             e => {
-                let lacks = e.kind == .NotFound && (rule.lacks || rule.broken.is_empty()) && is_known(t, missing_name(e))
-                breaks(mut rule, "its $name can't be worked out: ${describe(e)}${beside(t, parts, e)}")
+                let missing = if e.kind == .NotFound { missing_name(e) } else { "" }
+                let lacks = !missing.is_empty() && (rule.lacks || rule.broken.is_empty()) && is_known(t, missing)
+                breaks(mut rule, "its $name can't be worked out: ${describe(e)}${beside(t, parts, name, e)}")
                 rule.lacks = lacks
+                rule.missing = missing
                 rule.waits = rule.waits || name == "form-choices"
                 continue
             }
@@ -114,6 +118,7 @@ fn breaks(mut rule: Rule, why: str) -> () {
     if !why.is_empty() {
         rule.broken = why.clone()
         rule.lacks = false
+        rule.missing = ""
     }
 }
 
@@ -304,8 +309,12 @@ fn missing_name(e: Error) -> str {
     e.what[0..e.what.find(",") ?? e.what.len()].clone()
 }
 
-/// A rule sees paths from its own value, so one that is only beside that isn't found. Says how to write it.
-fn beside(t: Tree, parts: Vec<str>, e: Error) -> str {
+/// A rule sees paths from its own value, so one that is only beside that isn't found. Says how to write it, if
+/// it is in the rule `attr` that it is written so, and not in a value that the rule refers to.
+fn beside(t: Tree, parts: Vec<str>, attr: str, e: Error) -> str {
+    if e.what.contains(IN_VALUE) && !e.what.ends_with("#$attr") {
+        return ""
+    }
     let name = missing_name(e)
     let there: Option<Option<Vec<str>>> = if e.kind == .NotFound && !name.starts_with("^") && !name.contains(" ") { try resolve(t, parts, "^.$name") } else { .None }
     if there is .Some(.Some(_)) { ". Did you mean '$$(^.$name)'?" } else { "" }

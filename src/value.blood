@@ -81,6 +81,30 @@ pub fn value_as(text: str, kind: Kind) -> Value fails { Error } {
     Value { text: text.clone(), kind }
 }
 
+/// Whether the rule for a place asks for a number, by what is written there. One that is worked out isn't
+/// followed: it could refer to the value itself.
+fn is_for_number(t: Tree, place: Vec<str>) -> bool {
+    if lookup(t, place, "form-type") is .Some(said) {
+        return said.value.trim() == "int" || said.value.trim() == "number"
+    }
+    let limits = lookup(t, place, "form-min").is_some() || lookup(t, place, "form-max").is_some()
+    limits && lookup(t, place, "form-choices").is_none() && lookup(t, place, "form-kind").is_none()
+}
+
+/// A number that is text as a number, and anything else as it is.
+fn number_if_one(v: Value) -> Value {
+    Value { text: v.text.clone(), kind: if v.kind == .Text && is_number(v.text) { .Number } else { v.kind } }
+}
+
+/// A value as the rule for its place has it: a number that is stored as text is one all the same, also in a list.
+fn as_ruled(t: Tree, place: Vec<str>, v: Value) -> Value fails { Error } {
+    let can_be = v.kind == .List || v.kind == .Text && is_number(v.text)
+    if !can_be || !is_for_number(t, place) {
+        return Value { text: v.text.clone(), kind: v.kind }
+    }
+    if v.kind == .List { list_value([number_if_one(x) for x in items_of(v)?]) } else { number_if_one(v) }
+}
+
 /// Whether a setting is on: `yes`, or the value `true`.
 pub fn is_yes(text: str) -> bool {
     text.trim() == "yes" || text.trim() == "true"

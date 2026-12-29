@@ -1,0 +1,68 @@
+namespace xfg
+
+test "a number that is stored as text is one if its rule says so" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["kinds { db { port { value = \"5432\" form-type = \"int\" } } } dbs { a { isa = \"kinds.db\" } b { isa = \"kinds.db\" port { value = \"$$(plain)\" } } } plain { value = \"80\" } top { value = \"9\" form-max = 10 } pick { value = \"1\" form-min = 0 form-choices = \"1, 2\" } many { value = [\"1\", \"$$(plain)\", \"x\"] form-type = \"int\" }"])?
+        let t = load()?
+        for x in [("dbs.a.port", "5432"), ("dbs.b.port", "80"), ("plain", "\"80\""), ("top", "9"), ("pick", "\"1\""), ("many", "[1, 80, \"x\"]"), ("many#num", "3")] {
+            assert expand(t, Map.new<str, Value>(), [], "$$(json:${x.0})")? == x.1
+        }
+        let body = "%file:f%\n%set:dbs.a.port=81%\n%set:plain#value=82%\n$$(json:dbs.b.port)\n%endfile%\n"
+        assert generate(t, [Template { name: "t", body, entry: true }])?[0].text == "82\n"
+    }
+}
+
+fn hosts_model() -> () needs { sql.Db } fails { sql.Error, Error } {
+    create()?
+    read_texts(["kinds { host { address { form-required = \"yes\" } memory { form-type = \"int\" form-required = \"yes\" } runs { value = \"$$(where:services,on=this)\" } room { value = \"$$(calc:$$(memory)-10)\" } needed { value = \"$$(sum:memory,runs)\" form-max = \"$$(^.room)\" } } } roles { web { isa = \"kinds.host\" memory { value = 60 } } } hosts { w1 { isa = \"roles.web\" address { value = \"a\" } } } services { api { on { value = [\"roles.web\"] } memory { value = 50 } } }"])?
+}
+
+test "what follows from a value that has to be set isn't listed besides" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        hosts_model()?
+        set_isa("hosts.w2", "kinds.host")?
+        set(parse_ref("other"), "$$(hosts.w2.room)")?
+        assert all_wrong(load()?, [])? == ["hosts.w2.address: it has to be set", "hosts.w2.memory: it has to be set", "other: it can't be worked out: not found: memory, in the value of kinds.host.room"]
+        // Without a rule that says so, what follows is all that tells of it.
+        set(parse_ref("kinds.host.memory#form-required"), "no")?
+        let said = all_wrong(load()?, [])?
+        assert said.len() == 4 && said[1] == "hosts.w2.needed: its form-max can't be worked out: not found: memory, in the value of kinds.host.room"
+        // The hint is for a rule that is written so itself.
+        set(parse_ref("hosts.w2.memory"), "9")?
+        set(parse_ref("kinds.host.needed#form-max"), "$$(memory)")?
+        assert std.text.join(all_wrong(load()?, [])?, " ").contains("Did you mean '$$(^.memory)'?")
+    }
+}
+
+test "a role only stops something when what is of it is wrong too" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        hosts_model()?
+        set(parse_ref("hosts.w1.memory"), "100")?
+        set(parse_ref("roles.web.memory"), "20")?
+        assert problems(load()?)?.is_empty()
+        assert ["${p.role} ${p.path}: ${p.short}" for p in only_in_roles(load()?)?] == ["roles.web roles.web.needed: '50' is above 10"]
+        set(parse_ref("hosts.w1.memory"), "30")?
+        assert [p.path.clone() for p in problems(load()?)?] == ["hosts.w1.needed"] && only_in_roles(load()?)?.is_empty()
+        // What the role says itself is always looked at, and so is one that only something beside it is of.
+        set(parse_ref("roles.web.memory"), "x")?
+        assert problems(load()?)?[0].path == "roles.web.memory"
+        set(parse_ref("roles.web.memory"), "100")?
+        set_isa("hosts.w3", "hosts.w1")?
+        set(parse_ref("hosts.w3.memory"), "100")?
+        assert [p.path.clone() for p in problems(load()?)?] == ["hosts.w1.needed"]
+    }
+}
+
+test "renaming doesn't ask to look at what it has changed, or what is another one" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        hosts_model()?
+        unset(parse_ref("roles.web.memory"))?
+        set(parse_ref("hosts.w1.memory"), "100")?
+        let r = rename(load()?, "kinds.host.memory", "ram")?
+        assert r.look.is_empty() && [e.new.clone() for e in r.values] == ["$$(calc:$$(ram)-10)"]
+        // The name after a part that isn't there can't be decided.
+        set(parse_ref("odd"), "$$($$(gone).ram)")?
+        assert rename(load()?, "kinds.host.ram", "mem")?.look == ["odd: $$($$(gone).ram)"]
+    }
+}
