@@ -96,28 +96,15 @@ fn calc(text: str) -> i64 fails { Error } {
     n
 }
 
-/// What `$(calc:..)` gives: a number, or `true` or `false` when it compares two with `<`, `>`, `<=` or `>=`.
-fn calculated(text: str) -> str fails { Error } {
-    let at: u64 = 0
-    while at < text.len() && text.byte(at) != '<' && text.byte(at) != '>' {
-        at += 1
-    }
+/// What `$(calc:..)` gives: a number, or true or false when it compares two with `<`, `>`, `<=` or `>=`.
+fn calculated(text: str) -> Value fails { Error } {
+    let at = sign_at(text)
     if at == text.len() {
-        return "${calc(text)?}"
+        return Value { text: "${calc(text)?}", kind: .Number }
     }
-    let end = if at + 1 < text.len() && text.byte(at + 1) == '=' { at + 2 } else { at + 1 }
+    let end = sign_end(text, at)
     let yes = in_order(side(text, text[0..at])?, text[at..end], side(text, text[end..text.len()])?)
-    if yes { "true" } else { "false" }
-}
-
-/// Whether two numbers are as `sign` says: `<`, `>`, `<=` or `>=`.
-fn in_order(a: str, sign: str, b: str) -> bool {
-    match sign {
-        "<" => below(a, b)
-        ">" => below(b, a)
-        "<=" => !below(b, a)
-        _ => !below(a, b)
-    }
+    Value { text: if yes { "true" } else { "false" }, kind: .Bool }
 }
 
 /// One side of a comparison in `whole`: a number, which can have decimals, or a sum.
@@ -227,7 +214,7 @@ fn substr(text: str, first: i64, last: i64) -> str {
 }
 
 /// The functions that work on text, as in `$(calc:$(n)+1)`. `.None` for any other name.
-pub fn call_text(name: str, arg: str) -> Option<str> fails { Error } {
+pub fn call_text(name: str, arg: str) -> Option<Value> fails { Error } {
     if name == "calc" {
         return .Some(calculated(arg)?)
     }
@@ -240,11 +227,11 @@ pub fn call_text(name: str, arg: str) -> Option<str> fails { Error } {
     }
     let rest = arg[one + 1..arg.len()].clone()
     if name == "format" {
-        return .Some(format(arg[0..one].clone(), rest)?)
+        return .Some(text_value(format(arg[0..one].clone(), rest)?))
     }
     let two = rest.find(",") ?? rest.len()
     if two == rest.len() {
         fail error(.Syntax, "'substr:' needs a first, a last and a text")
     }
-    .Some(substr(rest[two + 1..rest.len()].clone(), calc(arg[0..one].clone())?, calc(rest[0..two].clone())?))
+    .Some(text_value(substr(rest[two + 1..rest.len()].clone(), calc(arg[0..one].clone())?, calc(rest[0..two].clone())?)))
 }

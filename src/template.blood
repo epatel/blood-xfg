@@ -326,6 +326,28 @@ fn is_stored(t: Tree, scope: Vec<str>, text: str) -> bool fails { Error } {
     false
 }
 
+/// Whether there is such a place, attribute or variable.
+fn is_there(t: Tree, r: Render, p: Place, text: str) -> bool fails { Error } {
+    if r.vars.contains(text) {
+        return true
+    }
+    if text.contains("#") { fetch(t, r.vars, p.scope, parse_ref(text))?.is_some() } else { resolve(t, p.scope, text)?.is_some() }
+}
+
+/// Whether the list at `place` has an item with this text.
+fn is_in_list(t: Tree, r: Render, p: Place, text: str, place: str) -> bool fails { Error } {
+    let held = list_at(t, r, p, place)?
+    let .Some(list) = held else {
+        fail not_a_list(t, p, place)?
+    }
+    for x in list.items {
+        if x.text == text {
+            return true
+        }
+    }
+    false
+}
+
 fn holds(t: Tree, r: Render, p: Place, tag: Tag) -> bool fails { Error } {
     if tag.word == "iflast" {
         return p.last
@@ -338,12 +360,7 @@ fn holds(t: Tree, r: Render, p: Place, tag: Tag) -> bool fails { Error } {
         return is_stored(t, p.scope, text)? == (tag.word == "ifreal")
     }
     if tag.word == "ifdef" || tag.word == "ifndef" {
-        let text = expand(t, r.vars, p.scope, tag.arg)?
-        let there = r.vars.contains(text)
-        if !there {
-            there = if text.contains("#") { fetch(t, r.vars, p.scope, parse_ref(text))?.is_some() } else { resolve(t, p.scope, text)?.is_some() }
-        }
-        return there == (tag.word == "ifdef")
+        return is_there(t, r, p, expand(t, r.vars, p.scope, tag.arg)?)? == (tag.word == "ifdef")
     }
     if tag.word == "if" {
         let o = order_in(tag.arg)?
@@ -361,76 +378,9 @@ fn holds(t: Tree, r: Render, p: Place, tag: Tag) -> bool fails { Error } {
     let left = expand(t, r.vars, p.scope, "$(${tag.arg[0..eq]})")?
     let right = expand(t, r.vars, p.scope, tag.arg[eq + 1..tag.arg.len()].clone())?
     if tag.word == "ifin" || tag.word == "ifnin" {
-        let held = list_at(t, r, p, right)?
-        let .Some(list) = held else {
-            fail not_a_list(t, p, right)?
-        }
-        let there = false
-        for x in list.items {
-            there = there || x.text == left
-        }
-        return there == (tag.word == "ifin")
+        return is_in_list(t, r, p, left, right)? == (tag.word == "ifin")
     }
     (left == right) == (tag.word == "ifeq")
-}
-
-/// What `%if:A<B%` compares, and where in it both are.
-struct Order {
-    left: str
-    left_at: u64
-    /// `<`, `>`, `<=` or `>=`.
-    sign: str
-    right: str
-    right_at: u64
-}
-
-/// Reads what `%if:..%` says. A sign inside of a `$(..)` belongs to that.
-fn order_in(arg: str) -> Order fails { Error } {
-    let at: u64 = 0
-    let depth: u64 = 0
-    while at < arg.len() && (depth > 0 || (arg.byte(at) != '<' && arg.byte(at) != '>')) {
-        if arg.byte(at) == '(' {
-            depth += 1
-        } else if arg.byte(at) == ')' && depth > 0 {
-            depth -= 1
-        }
-        at += 1
-    }
-    let after = if at + 1 < arg.len() && arg.byte(at + 1) == '=' { at + 2 } else { std.num.min(at + 1, arg.len()) }
-    let left = arg[0..at].trim().clone()
-    let right = arg[after..arg.len()].trim().clone()
-    if left.is_empty() || right.is_empty() {
-        fail error(.Syntax, "expected %if:a<b%, with <, >, <= or >=; %ifeq:path=value% asks if two are the same")
-    }
-    let right_at = after
-    while arg.byte(right_at) == ' ' || arg.byte(right_at) == '\t' {
-        right_at += 1
-    }
-    let left_at: u64 = 0
-    while arg.byte(left_at) == ' ' || arg.byte(left_at) == '\t' {
-        left_at += 1
-    }
-    Order { left, left_at, sign: arg[at..after].clone(), right, right_at }
-}
-
-/// Whether one side of `%if:A<B%` is a number as it is, or with its references worked out. Otherwise it is a path.
-fn is_plain_number(t: Tree, vars: Map<str, Value>, scope: Vec<str>, side: str) -> bool {
-    let made: Option<str> = try expand(t, vars, scope, side)
-    if made is .Some(n) { is_number(n.trim()) } else { false }
-}
-
-/// The number that one side of `%if:A<B%` stands for. A text such as a date isn't one, and comparing
-/// it as if it were would be wrong without a word.
-fn compared(t: Tree, r: Render, p: Place, side: str) -> str fails { Error } {
-    let made = expand(t, r.vars, p.scope, side)?.trim().clone()
-    if is_number(made) {
-        return made
-    }
-    let n = expand(t, r.vars, p.scope, "$($side)")?.trim().clone()
-    if !is_number(n) {
-        fail error(.Refused, if n.is_empty() { "'$side' is empty, and not a number" } else { "'$side' is '$n', which is not a number" })
-    }
-    n
 }
 
 /// Why something can't be gone through as a list: it isn't there, or it is something else.
@@ -683,6 +633,154 @@ fn list_at(t: Tree, r: Render, p: Place, text: str) -> Option<Listed> fails { Er
     .None
 }
 
+/// The same place in the template, inside of a tag that these values decided about.
+fn within_tag(p: Place, because: Vec<Origin>, around: Vec<Around>) -> Place {
+    Place { name: p.name.clone(), scope: p.scope.clone(), last: p.last, because: because.clone(), around: around.clone(), by: p.by.clone() }
+}
+
+/// As [[xfg.within_tag]], with another node or item as `this`.
+fn with_this(p: Place, scope: Vec<str>, last: bool, because: Vec<Origin>, around: Vec<Around>) -> Place {
+    Place { name: p.name.clone(), scope: scope.clone(), last, because: because.clone(), around: around.clone(), by: p.by.clone() }
+}
+
+/// `%set:NAME=VALUE%`
+fn do_set(t: Tree, mut r: Render, p: Place, tag: Tag) -> () fails { Error } {
+    let eq = tag.arg.find("=") ?? tag.arg.len()
+    if eq == tag.arg.len() {
+        fail error(.Syntax, "expected %set:name=value%")
+    }
+    let text = tag.arg[eq + 1..tag.arg.len()].clone()
+    let value = expand_value(t, r.vars, p.scope, text)?
+    let name = expand(t, r.vars, p.scope, tag.arg[0..eq].clone())?
+    // What its text is from comes before what decided that it is set.
+    let by = origins_of(t, r.vars, r.traces, p.scope, text, false)
+    join_origins(mut by, p.because)
+    let key = if name.contains("#") { place_key(t, p, name)? } else { name.clone() }
+    if name.ends_with("#value") {
+        // `x#value` and `x` read the same, so the last one set has to win.
+        let _ = r.vars.shift_remove(parse_ref(name).path)
+    }
+    r.traces.made.insert(key.clone(), by)
+    r.vars.insert(key, value)
+}
+
+/// `%include:TEMPLATE|A=VALUE%`, on line `i`.
+fn do_include(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, tag: Tag, i: u64) -> () fails { Error } {
+    let parts = tag.arg.split("|")
+    let name = expand(t, r.vars, p.scope, parts[0])?
+    if r.depth == MAX_INCLUDES {
+        fail error(.Cycle, "%include:$name%")
+    }
+    let id = find_template(lib, name)?
+    let inner = body_lines(lib[id].body)
+    r.depth += 1
+    let by = origins_of(t, r.vars, r.traces, p.scope, parts[0], false)
+    let around = inside(t, r, p, tag, i, tag.word, name, false, by)
+    let answers = answers_of(name, inner)?
+    let vars = if answers.is_some() { r.vars.clone() } else { Map.new<str, Value>() }
+    let made = if answers.is_some() { r.traces.made.clone() } else { Map.new<str, Vec<Origin>>() }
+    let given = give(t, mut r, p, parts)?
+    let included: Vec<str> = ["${p.name}:${i + 1}"]
+    for x in p.by {
+        included.push(x.clone())
+    }
+    run(t, lib, mut r, Place { name, scope: p.scope.clone(), last: p.last, because: because(p, by), around, by: included }, inner, 0, inner.len())?
+    r.depth -= 1
+    if answers is .Some(names) {
+        keep_answers(mut r, lib[id].name, names, vars, made)?
+    } else {
+        take_back(mut r, given)
+    }
+}
+
+/// `%file:NAME%` on line `i`, up to its end.
+fn do_file(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, tag: Tag, lines: Vec<str>, i: u64, end: u64) -> () fails { Error } {
+    let path = expand(t, r.vars, p.scope, tag.arg)?
+    let by = origins_of(t, r.vars, r.traces, p.scope, tag.arg, false)
+    open_file(mut r, p.name, path, because(p, by), tag.word == "file+")?
+    run(t, lib, mut r, within_tag(p, p.because, inside(t, r, p, tag, i, tag.word, path, false, by)), lines, i + 1, end)?
+    let _ = r.open.pop() ?? 0
+}
+
+/// A condition on line `i`, up to its end: runs the lines of one side, and leaves out the others.
+fn do_if(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, tag: Tag, lines: Vec<str>, i: u64, end: u64) -> () fails { Error } {
+    let split = matching(p.name, lines, i, end + 1, "endif", true)?
+    let yes = holds(t, r, p, tag)?
+    let why = reasons(t, r, p, tag)
+    let inner = within_tag(p, because(p, why), inside(t, r, p, tag, i, tag.word, "", !yes, why))
+    let missed = inside(t, r, p, tag, i, tag.word, "", yes, why)
+    if yes {
+        run(t, lib, mut r, inner, lines, i + 1, split)?
+        leave_out(mut r, p, missed, lines, std.num.min(split + 1, end), end)?
+        return
+    }
+    leave_out(mut r, p, missed, lines, i + 1, split)?
+    if split < end {
+        run(t, lib, mut r, inner, lines, split + 1, end)?
+    }
+}
+
+/// `%local:PATH%` on line `i`, up to its end.
+fn do_local(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, tag: Tag, lines: Vec<str>, i: u64, end: u64) -> () fails { Error } {
+    let path = named_place(t, r, p, tag)?
+    let by = origins_of(t, r.vars, r.traces, p.scope, tag.arg, false)
+    let around = inside(t, r, p, tag, i, tag.word, std.text.join(path, "."), false, by)
+    run(t, lib, mut r, with_this(p, path, p.last, because(p, by), around), lines, i + 1, end)?
+}
+
+/// The place that a tag names, which has to be there.
+fn named_place(t: Tree, r: Render, p: Place, tag: Tag) -> Vec<str> fails { Error } {
+    let text = expand(t, r.vars, p.scope, tag.arg)?
+    let base = resolve(t, p.scope, text)?
+    let .Some(path) = base else {
+        fail error(.NotFound, text)
+    }
+    path.clone()
+}
+
+/// `%block:PATH%` on line `i`, up to its end: once for each item of a list, or each node in a place.
+fn do_block(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, tag: Tag, lines: Vec<str>, i: u64, end: u64) -> () fails { Error } {
+    let held = list_at(t, r, p, expand(t, r.vars, p.scope, tag.arg)?)?
+    if held is .Some(list) {
+        each_item(t, lib, mut r, p, tag, list, lines, i, end)?
+        return
+    }
+    let path = named_place(t, r, p, tag)?
+    let by = origins_of(t, r.vars, r.traces, p.scope, tag.arg, false)
+    let why = because(p, by)
+    let around = inside(t, r, p, tag, i, tag.word, std.text.join(path, "."), false, by)
+    let names = child_names(t, path)
+    if names.is_empty() {
+        leave_out(mut r, p, around, lines, i + 1, end)?
+    }
+    for n in 0..names.len() {
+        let scope = path.clone()
+        scope.push(names[n].clone())
+        run(t, lib, mut r, with_this(p, scope, n + 1 == names.len(), why, around), lines, i + 1, end)?
+    }
+}
+
+fn each_item(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, tag: Tag, list: Listed, lines: Vec<str>, i: u64, end: u64) -> () fails { Error } {
+    let why = because(p, origins_of(t, r.vars, r.traces, p.scope, tag.arg, false))
+    let by = origins_of(t, r.vars, r.traces, p.scope, tag.arg, true)
+    let around = inside(t, r, p, tag, i, "each", std.text.join(list.path, "."), false, by)
+    if list.items.is_empty() {
+        leave_out(mut r, p, around, lines, i + 1, end)?
+    }
+    for n in 0..list.items.len() {
+        // No node can have a name like this, so it hides none.
+        let scope = list.path.clone()
+        scope.push("(${n + 1})")
+        let key = set_key(scope, "value")
+        // The same list may be gone through around this.
+        let had: Vec<Given> = [Given { key: key.clone(), had: r.vars.get_cloned(key), made: r.traces.made.get_cloned(key) }]
+        r.vars.insert(key.clone(), list.items[n].clone())
+        r.traces.made.insert(key.clone(), by.clone())
+        run(t, lib, mut r, with_this(p, scope, n + 1 == list.items.len(), why, around), lines, i + 1, end)?
+        take_back(mut r, had)
+    }
+}
+
 /// Handles the line at `i` and returns the next line to do.
 fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i: u64, to: u64) -> u64 fails { Error } {
     watch_line(t, r.vars, p.scope, p.name, lines[i], i, mut r.watch)
@@ -692,167 +790,71 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
         put_line(mut r, p, i, made, pieces_of(t, r.vars, r.traces, p.scope, lines[i], made))
         return i + 1
     }
-    if tag.word == "note" {
-        return i + 1
-    }
-    if tag.word == "set" {
-        let eq = tag.arg.find("=") ?? tag.arg.len()
-        if eq == tag.arg.len() {
-            fail error(.Syntax, "expected %set:name=value%")
-        }
-        let value = expand_value(t, r.vars, p.scope, tag.arg[eq + 1..tag.arg.len()].clone())?
-        let name = expand(t, r.vars, p.scope, tag.arg[0..eq].clone())?
-        // What its text is from comes before what decided that it is set.
-        let by = origins_of(t, r.vars, r.traces, p.scope, tag.arg[eq + 1..tag.arg.len()].clone(), false)
-        join_origins(mut by, p.because)
-        if name.contains("#") {
-            // `x#value` and `x` read the same, so the last one set has to win.
-            let key = place_key(t, p, name)?
-            if name.ends_with("#value") {
-                let _ = r.vars.shift_remove(parse_ref(name).path)
-            }
-            r.traces.made.insert(key.clone(), by)
-            r.vars.insert(key, value)
-        } else {
-            r.traces.made.insert(name.clone(), by)
-            r.vars.insert(name.clone(), value)
-        }
-        return i + 1
-    }
-    if tag.word == "answers" {
-        if answers_at(p.name, lines)? != .Some(i) {
-            fail error(.Syntax, "%answers% has to be at the top of a template, where only %note% can come before it")
-        }
-        return i + 1
-    }
-    if tag.word == "fail" {
-        fail error(.Refused, expand(t, r.vars, p.scope, tag.arg)?)
-    }
-    if tag.word == "include" {
-        let parts = tag.arg.split("|")
-        let name = expand(t, r.vars, p.scope, parts[0])?
-        if r.depth == MAX_INCLUDES {
-            fail error(.Cycle, "%include:$name%")
-        }
-        let id = find_template(lib, name)?
-        let inner = body_lines(lib[id].body)
-        r.depth += 1
-        let by = origins_of(t, r.vars, r.traces, p.scope, parts[0], false)
-        let around = inside(t, r, p, tag, i, tag.word, name, false, by)
-        let answers = answers_of(name, inner)?
-        let vars = if answers.is_some() { r.vars.clone() } else { Map.new<str, Value>() }
-        let made = if answers.is_some() { r.traces.made.clone() } else { Map.new<str, Vec<Origin>>() }
-        let given = give(t, mut r, p, parts)?
-        let included: Vec<str> = ["${p.name}:${i + 1}"]
-        for x in p.by {
-            included.push(x.clone())
-        }
-        run(t, lib, mut r, Place { name, scope: p.scope.clone(), last: p.last, because: because(p, by), around, by: included }, inner, 0, inner.len())?
-        r.depth -= 1
-        if answers is .Some(names) {
-            keep_answers(mut r, lib[id].name, names, vars, made)?
-        } else {
-            take_back(mut r, given)
-        }
-        return i + 1
-    }
     let closer = family(tag.word)
     if closer.is_empty() {
-        fail error(.Syntax, "stray %${tag.word}%")
+        do_line(t, lib, mut r, p, tag, lines, i)?
+        return i + 1
     }
     let end = matching(p.name, lines, i, to, closer, false)?
-    if closer == "endfile" {
-        let path = expand(t, r.vars, p.scope, tag.arg)?
-        let by = origins_of(t, r.vars, r.traces, p.scope, tag.arg, false)
-        open_file(mut r, p.name, path, because(p, by), tag.word == "file+")?
-        let inner = Place { name: p.name.clone(), scope: p.scope.clone(), last: p.last, because: p.because.clone(), around: inside(t, r, p, tag, i, tag.word, path, false, by), by: p.by.clone() }
-        run(t, lib, mut r, inner, lines, i + 1, end)?
-        let _ = r.open.pop() ?? 0
-    } else if closer == "endif" {
-        let split = matching(p.name, lines, i, to, closer, true)?
-        let yes = holds(t, r, p, tag)?
-        let why = reasons(t, r, p, tag)
-        let inner = Place { name: p.name.clone(), scope: p.scope.clone(), last: p.last, because: because(p, why), around: inside(t, r, p, tag, i, tag.word, "", !yes, why), by: p.by.clone() }
-        let missed = inside(t, r, p, tag, i, tag.word, "", yes, why)
-        if yes {
-            run(t, lib, mut r, inner, lines, i + 1, split)?
-            leave_out(mut r, p, missed, lines, std.num.min(split + 1, end), end)?
-        } else {
-            leave_out(mut r, p, missed, lines, i + 1, split)?
-            if split < end {
-                run(t, lib, mut r, inner, lines, split + 1, end)?
-            }
-        }
-    } else {
-        let text = expand(t, r.vars, p.scope, tag.arg)?
-        let from = origins_of(t, r.vars, r.traces, p.scope, tag.arg, false)
-        let why = because(p, from)
-        if closer == "endblock" {
-            let held = list_at(t, r, p, text)?
-            if held is .Some(list) {
-                let by = origins_of(t, r.vars, r.traces, p.scope, tag.arg, true)
-                let around = inside(t, r, p, tag, i, "each", std.text.join(list.path, "."), false, by)
-                if list.items.is_empty() {
-                    leave_out(mut r, p, around, lines, i + 1, end)?
-                }
-                for n in 0..list.items.len() {
-                    // No node can have a name like this, so it hides none.
-                    let scope = list.path.clone()
-                    scope.push("(${n + 1})")
-                    let key = set_key(scope, "value")
-                    // The same list may be gone through around this.
-                    let had: Vec<Given> = [Given { key: key.clone(), had: r.vars.get_cloned(key), made: r.traces.made.get_cloned(key) }]
-                    r.vars.insert(key.clone(), list.items[n].clone())
-                    r.traces.made.insert(key.clone(), by.clone())
-                    run(t, lib, mut r, Place { name: p.name.clone(), scope, last: n + 1 == list.items.len(), because: why.clone(), around: around.clone(), by: p.by.clone() }, lines, i + 1, end)?
-                    take_back(mut r, had)
-                }
-                return end + 1
-            }
-        }
-        let base = resolve(t, p.scope, text)?
-        let .Some(path) = base else {
-            fail error(.NotFound, text)
-        }
-        let around = inside(t, r, p, tag, i, tag.word, std.text.join(path, "."), false, from)
-        if closer == "endlocal" {
-            run(t, lib, mut r, Place { name: p.name.clone(), scope: path.clone(), last: p.last, because: why, around, by: p.by.clone() }, lines, i + 1, end)?
-            return end + 1
-        }
-        let names = child_names(t, path)
-        if names.is_empty() {
-            leave_out(mut r, p, around, lines, i + 1, end)?
-        }
-        for n in 0..names.len() {
-            let scope = path.clone()
-            scope.push(names[n].clone())
-            run(t, lib, mut r, Place { name: p.name.clone(), scope, last: n + 1 == names.len(), because: why.clone(), around: around.clone(), by: p.by.clone() }, lines, i + 1, end)?
-        }
+    match closer {
+        "endfile" => do_file(t, lib, mut r, p, tag, lines, i, end)?
+        "endif" => do_if(t, lib, mut r, p, tag, lines, i, end)?
+        "endlocal" => do_local(t, lib, mut r, p, tag, lines, i, end)?
+        _ => do_block(t, lib, mut r, p, tag, lines, i, end)?
     }
     end + 1
+}
+
+/// A tag that is only the line `i`, and has no lines inside of it.
+fn do_line(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, tag: Tag, lines: Vec<str>, i: u64) -> () fails { Error } {
+    match tag.word {
+        "note" => {}
+        "set" => do_set(t, mut r, p, tag)?
+        "include" => do_include(t, lib, mut r, p, tag, i)?
+        "fail" => fail error(.Refused, expand(t, r.vars, p.scope, tag.arg)?)
+        "answers" => {
+            if answers_at(p.name, lines)? != .Some(i) {
+                fail error(.Syntax, "%answers% has to be at the top of a template, where only %note% can come before it")
+            }
+        }
+        _ => fail error(.Syntax, "stray %${tag.word}%")
+    }
 }
 
 /// How many includes are named in a failure. A template that includes itself has many.
 const TOLD_INCLUDES: u64 = 4
 
+/// The node or the item of a list that is `this`, or empty.
+fn told_this(r: Render, p: Place) -> str {
+    if p.scope.is_empty() {
+        return ""
+    }
+    // An item of a list has a name like `(1)`, and is only a variable.
+    if p.scope[p.scope.len() - 1].starts_with("(") {
+        if r.vars.get_view(set_key(p.scope, "value")) is .Some(v) {
+            return "for '${on_a_line(v.text, 40)}' in ${std.text.join(p.scope.slice(0, p.scope.len() - 1), ".")}"
+        }
+    }
+    "for ${std.text.join(p.scope, ".")}"
+}
+
+/// The lines that included the template, each once, or empty.
+fn told_includes(by: Vec<str>) -> str {
+    let some: Vec<str> = []
+    for x in by {
+        if !some.contains(x) && some.len() < TOLD_INCLUDES {
+            some.push(x.clone())
+        }
+    }
+    if some.is_empty() {
+        return ""
+    }
+    "included by ${std.text.join(some, ", from ")}${if by.len() > some.len() { ", and so on" } else { "" }}"
+}
+
 /// What the lines were run for and how it came to them, in brackets, or empty.
 fn run_for(r: Render, p: Place) -> str {
-    let about: Vec<str> = []
-    if !p.scope.is_empty() {
-        let last = p.scope[p.scope.len() - 1].clone()
-        // An item of a list has a name like `(1)`, and is only a variable.
-        let item: Option<Value> = if last.starts_with("(") { r.vars.get_cloned(set_key(p.scope, "value")) } else { .None }
-        about.push(if item is .Some(v) { "for '${on_a_line(v.text, 40)}' in ${std.text.join(p.scope.slice(0, p.scope.len() - 1), ".")}" } else { "for ${std.text.join(p.scope, ".")}" })
-    }
-    if !p.by.is_empty() {
-        let some: Vec<str> = []
-        for x in p.by {
-            if !some.contains(x) && some.len() < TOLD_INCLUDES {
-                some.push(x.clone())
-            }
-        }
-        about.push("included by ${std.text.join(some, ", from ")}${if p.by.len() > some.len() { ", and so on" } else { "" }}")
-    }
+    let about = [x.clone() for x in [told_this(r, p), told_includes(p.by)] if !x.is_empty()]
     if about.is_empty() { "" } else { " (${std.text.join(about, "; ")})" }
 }
 

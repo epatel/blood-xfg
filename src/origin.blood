@@ -199,7 +199,7 @@ fn split_text(t: Tree, vars: Map<str, Value>, traces: Traces, scope: Vec<str>, t
             }
             let made = call_text(name, arg)?
             if made is .Some(result) {
-                out.push(Piece { text: result.clone(), by: way })
+                out.push(Piece { text: result.text.clone(), by: way })
             } else {
                 let by = all_origins(pieces_at(t, vars, traces, scope, arg, way, depth)?)
                 out.push(Piece { text: quote_value(name, refer(t, vars, scope, arg, depth)?)?, by })

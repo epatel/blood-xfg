@@ -65,32 +65,45 @@ pub fn fetch(t: Tree, vars: Map<str, Value>, scope: Vec<str>, r: Ref) -> Option<
         tries.push(relative_path([], r.path)?)
     }
     for path in tries {
-        // Before looking whether the place is there, since an item of a list is only a variable.
-        if vars.get_view(set_key(path, r.attr)) is .Some(text) {
-            return .Some(Scoped { text: text.text.clone(), kind: text.kind, scope: path.clone(), done: true, from: "" })
-        }
-        if r.attr == "content" {
-            if content_at(t, vars, path)? is .Some(text) {
-                return .Some(Scoped { text: text.clone(), kind: .Text, scope: path.clone(), done: true, from: "" })
-            }
-        }
-        if sources(t, path).is_empty() {
-            continue
-        }
-        let made = builtin(t, path, r.attr)
-        if made is .Some(text) {
-            return .Some(Scoped { text: text.clone(), kind: if r.attr == "num" { .Number } else { .Text }, scope: path.clone(), done: true, from: "" })
-        }
-        let hit = lookup(t, path, r.attr)
-        if hit is .Some(found) {
-            let owner = path.clone()
-            if r.attr == "value" && !owner.is_empty() {
-                let _ = owner.pop() ?? ""
-            }
-            return .Some(Scoped { text: found.value.clone(), kind: found.kind, scope: owner, done: false, from: "${path_of(t, found.node)}#${r.attr}" })
+        let there = fetch_at(t, vars, path, r.attr)?
+        if there.is_some() {
+            return there
         }
     }
     .None
+}
+
+/// Something that needs no working out any more.
+fn as_is(text: str, kind: Kind, path: Vec<str>) -> Option<Scoped> {
+    .Some(Scoped { text: text.clone(), kind, scope: path.clone(), done: true, from: "" })
+}
+
+/// The attribute of one place, if it is there.
+fn fetch_at(t: Tree, vars: Map<str, Value>, path: Vec<str>, attr: str) -> Option<Scoped> fails { Error } {
+    // Before looking whether the place is there, since an item of a list is only a variable.
+    if vars.get_view(set_key(path, attr)) is .Some(v) {
+        return as_is(v.text, v.kind, path)
+    }
+    if attr == "content" {
+        if content_at(t, vars, path)? is .Some(text) {
+            return as_is(text, .Text, path)
+        }
+    }
+    if sources(t, path).is_empty() {
+        return .None
+    }
+    if builtin(t, path, attr) is .Some(text) {
+        return as_is(text, if attr == "num" { .Number } else { .Text }, path)
+    }
+    let hit = lookup(t, path, attr)
+    let .Some(found) = hit else {
+        return .None
+    }
+    let owner = path.clone()
+    if attr == "value" && !owner.is_empty() {
+        let _ = owner.pop() ?? ""
+    }
+    .Some(Scoped { text: found.value.clone(), kind: found.kind, scope: owner, done: false, from: "${path_of(t, found.node)}#$attr" })
 }
 
 fn is_sum(text: str, at: u64) -> bool {
@@ -133,12 +146,9 @@ fn refer(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, depth: u64)
         fail missing(r)
     }
     if r.attr == "num" && s.done && !s.scope.is_empty() {
-        // A list has items instead of children.
-        let held: Option<Value> = try refer(t, vars, [], "${std.text.join(s.scope, ".")}#value", depth + 1)
-        if held is .Some(v) {
-            if v.kind == .List {
-                return Value { text: "${items_of(Value { text: v.text.clone(), kind: .List })?.len()}", kind: .Number }
-            }
+        let counted = count_items(t, vars, s.scope, depth)?
+        if counted is .Some(n) {
+            return n.clone()
         }
     }
     if s.done || (s.kind != .Text && s.kind != .List) {
@@ -147,9 +157,25 @@ fn refer(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, depth: u64)
     try {
         if s.kind == .List { expand_list(t, vars, s.scope, Value { text: s.text.clone(), kind: .List }, depth + 1)? } else { expand_at(t, vars, s.scope, s.text, depth + 1)? }
     } catch {
-        // Values that refer to values each come by here, and the innermost is the one that is wrong.
-        e => fail Error { kind: e.kind, what: if e.what.contains(IN_VALUE) { e.what.clone() } else { "${e.what}$IN_VALUE${without_value(s.from)}" }, at: e.at.clone() }
+        e => fail in_value(e, s.from)
     }
+}
+
+/// How many items the list in a place has. It has those instead of children.
+fn count_items(t: Tree, vars: Map<str, Value>, place: Vec<str>, depth: u64) -> Option<Value> fails { Error } {
+    let held: Option<Value> = try refer(t, vars, [], "${std.text.join(place, ".")}#value", depth + 1)
+    if held is .Some(v) {
+        if v.kind == .List {
+            return .Some(Value { text: "${items_of(v)?.len()}", kind: .Number })
+        }
+    }
+    .None
+}
+
+/// The error with the value that it is in. Values that refer to values each come by here, and the innermost is
+/// the one that is wrong.
+fn in_value(e: Error, from: str) -> Error {
+    Error { kind: e.kind, what: if e.what.contains(IN_VALUE) { e.what.clone() } else { "${e.what}$IN_VALUE${without_value(from)}" }, at: e.at.clone() }
 }
 
 const IN_VALUE: str = ", in the value of "
@@ -238,6 +264,19 @@ fn expand_list(t: Tree, vars: Map<str, Value>, scope: Vec<str>, list: Value, dep
     list_value(out)
 }
 
+/// What `$(NAME:ARG)` gives, such as `$(calc:1+2)` or `$(json:port)`.
+fn call(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, arg: str, depth: u64) -> Value fails { Error } {
+    let looked = look_up(t, vars, scope, name, arg, depth)?
+    if looked is .Some(v) {
+        return v.clone()
+    }
+    let made = call_text(name, arg)?
+    if made is .Some(v) {
+        return v.clone()
+    }
+    text_value(quote_value(name, refer(t, vars, scope, arg, depth)?)?)
+}
+
 /// A text that is one reference and nothing else is what it refers to, so `$(port)` is a number if
 /// `port` is, and `$(calc:..)` is a number, or true or false. Anything around it makes it text.
 fn expand_at(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str, depth: u64) -> Value fails { Error } {
@@ -262,34 +301,11 @@ fn expand_at(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str, depth: 
         let close = closing(text, open)?
         let inner = plain(expand_at(t, vars, scope, text[open + 2..close].clone(), depth + 1)?)?
         let colon = inner.find(":") ?? inner.len()
-        if colon == inner.len() {
-            let v = refer(t, vars, scope, inner, depth)?
-            if open == 0 && close + 1 == text.len() {
-                return v
-            }
-            out.push(plain(v)?)
-        } else {
-            let name = inner[0..colon].clone()
-            let arg = inner[colon + 1..inner.len()].clone()
-            let looked = look_up(t, vars, scope, name, arg, depth)?
-            if looked is .Some(v) {
-                if open == 0 && close + 1 == text.len() {
-                    return v.clone()
-                }
-                out.push(plain(v)?)
-                from = close + 1
-                continue
-            }
-            let made = call_text(name, arg)?
-            if made is .Some(result) {
-                if name == "calc" && open == 0 && close + 1 == text.len() {
-                    return Value { text: result.clone(), kind: if result == "true" || result == "false" { .Bool } else { .Number } }
-                }
-                out.push(result)
-            } else {
-                out.push(quote_value(name, refer(t, vars, scope, arg, depth)?)?)
-            }
+        let v = if colon == inner.len() { refer(t, vars, scope, inner, depth)? } else { call(t, vars, scope, inner[0..colon].clone(), inner[colon + 1..inner.len()].clone(), depth)? }
+        if open == 0 && close + 1 == text.len() {
+            return v
         }
+        out.push(plain(v)?)
         from = close + 1
     }
 }
