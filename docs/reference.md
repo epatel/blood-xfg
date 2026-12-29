@@ -221,8 +221,17 @@ have a name, and nothing reads it either, it is often written wrong. `xfg check`
 site.shop.prot: perhaps a mistake: kinds.web has no 'prot', and nothing reads it. Did you mean 'port'?
 ```
 
+The same goes for a rule that is written wrong, since it would silently do nothing:
+
+```
+kinds.web.port#form-mni: perhaps a mistake: there is no rule 'form-mni', and nothing reads it. Did you mean 'form-min'?
+```
+
+`xfg unset 'kinds.web.port#form-mni'` takes it away. An attribute called `min` is told of too. One of your own is not, unless it begins with `form-` or looks like a rule, and no
+template or value mentions it.
+
 That breaks no rule, so it doesn't make `xfg check` fail. `xfg set`, `isa`, `do` and `try` say it right away about a name that looks
-like one that the kind has. "Nothing reads it" means that no template and no value mentions the name, and that it ends up in no
+like one that the kind has, or like a rule. "Nothing reads it" means that no template and no value mentions the name, and that it ends up in no
 file. To allow only some names, and have others fail, use `form-names`.
 
 ## In the browser

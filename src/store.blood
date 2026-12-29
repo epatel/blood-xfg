@@ -212,6 +212,9 @@ pub fn clear_isa(path: str) -> () needs { sql.Db } fails { sql.Error, Error } {
 
 /// Removes a node and everything below it, unless something outside is a kind of it.
 pub fn remove(path: str) -> () needs { sql.Db } fails { sql.Error, Error } {
+    if path.contains("#") {
+        fail error(.Refused, "rm is for nodes; use xfg unset '$path'")
+    }
     let node = stored_id(path)?
     if node == 0 {
         fail error(.Refused, "the root can't be removed")

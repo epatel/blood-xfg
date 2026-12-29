@@ -204,10 +204,10 @@ fn run_steps(c: Xfg, steps: Vec<Step>) -> () needs { Home, sql.Db, std.sys.Clock
 /// The paths of what a command and its steps set or make.
 fn set_paths(c: Xfg, steps: Vec<Step>) -> Vec<str> {
     let out: Vec<str> = []
-    if c is .Set { path, .. } { out.push(parse_ref(path).path.clone()) }
+    if c is .Set { path, .. } { out.push(path.clone()) }
     if c is .Isa { path, .. } { out.push(path.clone()) }
     for s in steps {
-        if s.command is .Set { path, .. } { out.push(parse_ref(path).path.clone()) }
+        if s.command is .Set { path, .. } { out.push(path.clone()) }
         if s.command is .Isa { path, .. } { out.push(path.clone()) }
     }
     out

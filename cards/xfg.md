@@ -133,7 +133,7 @@ make a list. `--type` can also be `text`, `number` or `bool`. A rule such as `#f
 
 `xfg set` saves what breaks a rule too, and says so. `xfg check` lists all that does, where it is written. What a kind only lacks
 is not listed, since that is for those of the kind to say. A name that the kind doesn't have, and that nothing reads, is listed
-as "perhaps a mistake". That alone doesn't make `check` fail, so read what it says.
+as "perhaps a mistake", and so is a rule that is written wrong, such as `form-mni`, since it does nothing. That alone doesn't make `check` fail, so read what it says.
 
 ## References
 

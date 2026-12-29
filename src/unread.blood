@@ -2,10 +2,12 @@ namespace xfg
 
 // A node can have more in it than its kind says, and a template can ask for that with `%ifdef:`. But a name
 // that the kind doesn't have, and that nothing reads either, is often one that was written wrong. These are
-// told of as doubts: they break no rule, and never stop anything.
+// told of as doubts: they break no rule, and never stop anything. So are names that look like a rule's, since
+// a rule that is written wrong is silently none.
 
 /// A name that is perhaps written wrong.
 pub struct Doubt {
+    /// With the `#` and the name of an attribute, if it is about one.
     pub path: str
     pub what: str
     /// The name that it looks like, or empty.
@@ -132,12 +134,51 @@ fn is_in_pattern(t: Tree, node: u64) -> bool {
     false
 }
 
-/// The names in the nodes of a kind that the kind doesn't have, and that nothing reads: no template and no
+/// The rule that a name is perhaps meant as, or empty.
+fn like_rule(name: str, rules: Vec<str>) -> str {
+    if rules.contains("form-$name") {
+        return "form-$name"
+    }
+    if !name.starts_with("form-") {
+        return looks_most_like(name, rules)
+    }
+    // What all of them begin with doesn't make two alike.
+    let from = "form-".len()
+    let near = looks_most_like(name[from..name.len()].clone(), [x[from..x.len()].clone() for x in rules])
+    if near.is_empty() { "" } else { "form-$near" }
+}
+
+/// The attributes that are perhaps meant as a rule, but aren't one, and that nothing reads. All that begin with
+/// `form-` are, and others that look like a rule or lack that beginning.
+fn rule_doubts(t: Tree, words: Set<str>) -> Vec<Doubt> {
+    let rules = all_rule_names()
+    let out: Vec<Doubt> = []
+    for i in 0..t.nodes.len() {
+        if t.nodes[i].given {
+            continue
+        }
+        for name in t.nodes[i].attrs.keys_view() {
+            if name == "value" || name == NOTE || rules.contains(name) || words.contains(name) {
+                continue
+            }
+            let near = like_rule(name, rules)
+            if near.is_empty() && !name.starts_with("form-") {
+                continue
+            }
+            let ask = if near.is_empty() { "" } else { ". Did you mean '$near'?" }
+            out.push(Doubt { path: "${path_of(t, i)}#$name", what: "perhaps a mistake: there is no rule '$name', and nothing reads it$ask", near })
+        }
+    }
+    out
+}
+
+/// The names of attributes that are perhaps meant as a rule, and the names in the nodes of a kind that the kind doesn't have, and that nothing reads: no template and no
 /// value mentions them, and they end up in no file. What is in a kind is left out, since that is where new
 /// names are made.
 pub fn doubts(t: Tree, lib: Vec<Template>) -> Vec<Doubt> fails { Error } {
     let out: Vec<Doubt> = []
     let words = words_read(t, lib)
+    let rules = rule_doubts(t, words)
     for i in 1..t.nodes.len() {
         if t.nodes[i].children.is_empty() {
             continue
@@ -175,11 +216,11 @@ pub fn doubts(t: Tree, lib: Vec<Template>) -> Vec<Doubt> fails { Error } {
         }
     }
     if out.is_empty() {
-        return out
+        return rules
     }
     // A loop can write what is in a node without mentioning any of it.
     let made: Option<Vec<OutFile>> = try generate_traced(t, lib)
-    let kept: Vec<Doubt> = []
+    let kept = move rules
     for d in out {
         let read = if made is .Some(files) { !endings(files, d.path).is_empty() } else { false }
         // Without files there is nothing to say yet about one that looks like no other.
@@ -191,8 +232,8 @@ pub fn doubts(t: Tree, lib: Vec<Template>) -> Vec<Doubt> fails { Error } {
     kept
 }
 
-/// The doubts about what was just set at some paths: only names that look like another, since what is to read a
-/// new one may come next.
+/// The doubts about what was just set at some paths: only names that look like another or like a rule, since what
+/// is to read a new one may come next.
 pub fn doubts_about(t: Tree, lib: Vec<Template>, paths: Vec<str>) -> Vec<Doubt> fails { Error } {
     let out: Vec<Doubt> = []
     for d in doubts(t, lib)? {
@@ -200,7 +241,7 @@ pub fn doubts_about(t: Tree, lib: Vec<Template>, paths: Vec<str>) -> Vec<Doubt> 
         for p in paths {
             asked = asked || is_at(p, d.path)
         }
-        if asked && !d.near.is_empty() {
+        if asked && (!d.near.is_empty() || d.path.contains("#")) {
             out.push(d.clone())
         }
     }
