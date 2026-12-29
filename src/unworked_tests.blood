@@ -14,7 +14,7 @@ test "a limit that a role lacks what it needs for is left to the hosts of it" {
         read_texts(["kinds { host { memory { form-type = \"int\" } needed { value = \"$$(sum:memory,runs)\" form-max = \"$$(^.memory)\" } runs { value = \"$$(where:services,on=this)\" } } } roles { web { isa = \"kinds.host\" } } hosts { w1 { isa = \"roles.web\" memory { value = 100 } } } services { a { on { value = [\"roles.web\"] } memory { value = 90 } } }"])?
         assert found_wrong([])?.is_empty()
         set(parse_ref("services.a.memory"), "101")?
-        assert found_wrong([])? == ["hosts.w1.needed: '101' is above 100"]
+        assert found_wrong([])? == ["hosts.w1.needed: '101' is above 100: services.a.memory 101"]
         // A host has to have it, and a name that nothing has is wrong in the role too.
         unset(parse_ref("hosts.w1.memory"))?
         assert found_wrong([])? == ["hosts.w1.needed: its form-max can't be worked out: not found: ^.memory, in the value of kinds.host.needed#form-max"]

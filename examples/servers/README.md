@@ -25,8 +25,8 @@ xfg gen out
 systemd and shellcheck read all the files too, in a container without network.
 
 Each host also says itself what it has, worked out from the services: `xfg show hosts.web1` tells what runs there, its sites and
-its ports. The templates go through those, and two rules use them. Two services on a host that want the same port, or a
-database on two hosts, are something for `xfg check` to tell of, and nothing is written.
+its ports. The templates go through those, and two rules use them. Two services on a host that want the same port, a
+database on two hosts, or two services with the same domain, are something for `xfg check` to tell of, and nothing is written.
 
 These are files to learn from, and have not run on a server. There are no passwords, keys or certificates in the model:
 they are put on the hosts by hand.

@@ -15,6 +15,7 @@ namespace xfg
 //   form-each      on a node: the kind that all in it are of; see each.blood
 //   form-kind      it has to be the path of a node that is a kind of this one
 //   form-unique    yes or true: no two items of the list are the same
+//   form-unique-in  the path of a node: no two of those in it have the same value there; see who.blood
 //   form-required  yes or true: it has to be set
 //   form-readonly  yes or true: only the kind can change it, and not in a form
 //
@@ -44,6 +45,8 @@ pub struct Rule {
     pub readonly: bool
     /// No two items of the list are the same.
     pub unique: bool
+    /// The node in which no two have the same, or empty.
+    pub apart: str = ""
     pub pattern: str
     /// It is a list, and the rest is about each item.
     pub list: bool
@@ -54,7 +57,7 @@ pub struct Rule {
 }
 
 pub fn rule_names() -> Vec<str> {
-    ["form-help", "form-label", "form-type", "form-min", "form-max", "form-step", "form-look", "form-choices", "form-pattern", "form-kind", "form-unique", "form-required", "form-readonly"]
+    ["form-help", "form-label", "form-type", "form-min", "form-max", "form-step", "form-look", "form-choices", "form-pattern", "form-kind", "form-unique", "form-unique-in", "form-required", "form-readonly"]
 }
 
 /// Those above, and those that are about what is in a node.
@@ -195,6 +198,11 @@ pub fn rule_of(t: Tree, path: str) -> Rule fails { Error } {
             rule.broken = wrong_pattern(rule.pattern)
         } else if name == "form-unique" {
             rule.unique = is_yes(text)
+        } else if name == "form-unique-in" {
+            rule.apart = text.trim().clone()
+            if !rule.apart.is_empty() && sources(t, split_path(rule.apart) ?? ["?"]).is_empty() {
+                rule.broken = "its form-unique-in is '$text', which is not a node"
+            }
         } else if name == "form-required" {
             rule.required = is_yes(text)
         } else {
@@ -337,6 +345,8 @@ pub fn attribute_rule(attr: str) -> Rule {
         rule.choices = ["yes", "no"]
     } else if attr == "form-min" || attr == "form-max" || attr == "form-step" {
         rule.kind = "number"
+    } else if attr == "form-unique-in" {
+        rule.kind = "node"
     }
     rule
 }
@@ -390,11 +400,23 @@ fn is_color(value: str) -> bool {
 /// What is wrong with the value of `r` under a rule. A value that can't be worked out is let through:
 /// it may depend on what a template sets. So is what a kind works out from what those of it say.
 pub fn complaint(t: Tree, r: Ref, rule: Rule) -> Option<str> fails { Error } {
-    complaint_in(t, r, rule, base_at(t, split_path(r.path)?))?
+    let known = nothing_known()
+    let what = complaint_in(t, r, rule, base_at(t, split_path(r.path)?), mut known)?
+    if what is .Some(f) { .Some(told_fault(f)) } else { .None }
+}
+
+/// What is wrong, and which values that is because of, if it says.
+struct Fault {
+    what: str
+    from: str
+}
+
+fn told_fault(f: Fault) -> str {
+    if f.from.is_empty() { f.what.clone() } else { "${f.what}: ${f.from}" }
 }
 
 /// As [[xfg.complaint]], for a place that is known to be in a kind or not.
-fn complaint_in(t: Tree, r: Ref, rule: Rule, base: Base) -> Option<str> fails { Error } {
+fn complaint_in(t: Tree, r: Ref, rule: Rule, base: Base, mut known: Known) -> Option<Fault> fails { Error } {
     let found = lookup(t, split_path(r.path)?, r.attr)
     let raw = if found is .Some(f) { f.value.clone() } else { "" }
     if base == .Only && r.attr == "value" && raw.contains("$(") {
@@ -404,20 +426,20 @@ fn complaint_in(t: Tree, r: Ref, rule: Rule, base: Base) -> Option<str> fails { 
         return .None
     }
     if rule.waits && raw.is_empty() {
-        return if rule.required { .Some("it has to be set") } else { .None }
+        return if rule.required { fault("it has to be set") } else { .None }
     }
     if !rule.broken.is_empty() {
-        return .Some(rule.broken.clone())
+        return fault(rule.broken)
     }
     if wrong_place(t, r, rule)? is .Some(what) {
-        return .Some(what.clone())
+        return fault(what)
     }
     if raw.is_empty() || (rule.list && raw == "[]") {
         if rule.required {
-            return .Some("it has to be set")
+            return fault("it has to be set")
         }
         let suits = found.is_none() || rule.list || rule.pattern.is_empty() || looks_like(rule.pattern, "")
-        return if suits { .None } else { .Some("it is empty, which is not of the form ${rule.pattern}") }
+        return if suits { .None } else { fault("it is empty, which is not of the form ${rule.pattern}") }
     }
     if found is .Some(f) {
         if f.kind == .List {
@@ -425,7 +447,7 @@ fn complaint_in(t: Tree, r: Ref, rule: Rule, base: Base) -> Option<str> fails { 
                 e => e.what.clone()
             }
             if !wrong.is_empty() {
-                return .Some("it can't be read as a list: $wrong")
+                return fault("it can't be read as a list: $wrong")
             }
         }
     }
@@ -437,34 +459,42 @@ fn complaint_in(t: Tree, r: Ref, rule: Rule, base: Base) -> Option<str> fails { 
                 return .None
             }
             if rule.required {
-                return .Some("it has to be set, and what it is worked out from gives nothing")
+                return fault("it has to be set, and what it is worked out from gives nothing")
             }
         }
-        unfit(t, rule, value)?
+        if unfit(t, rule, value)? is .Some(bad) {
+            let from: Option<str> = try because_of(t, r, rule, value, bad.0)
+            return .Some(Fault { what: bad.1.clone(), from: from ?? "" })
+        }
+        let shared: Option<str> = if rule.apart.is_empty() || base == .Only { .None } else { shared_with(t, r, rule, value, mut known)? }
+        if shared is .Some(what) { fault(what) } else { .None }
     } catch {
         e => {
             // What isn't found may be set by a template. The others are wrong whatever a template does.
-            if e.kind == .Cycle || e.kind == .Refused { .Some("it can't be worked out: ${describe(e)}") } else { .None }
+            if e.kind == .Cycle || e.kind == .Refused { fault("it can't be worked out: ${describe(e)}") } else { .None }
         }
     }
 }
 
-/// What is wrong with a value that is worked out.
-fn unfit(t: Tree, rule: Rule, value: Value) -> Option<str> fails { Error } {
-    if value.kind != .List {
-        return misfit(t, rule, value.text)
-    }
-    for item in items_of(value)? {
-        let what = misfit(t, rule, item.text)
-        if what.is_some() {
-            return what.clone()
+fn fault(what: str) -> Option<Fault> {
+    .Some(Fault { what: what.clone(), from: "" })
+}
+
+/// What is wrong with a value that is worked out: the item, or all of it, and what of that.
+fn unfit(t: Tree, rule: Rule, value: Value) -> Option<(str, str)> fails { Error } {
+    for item in one_or_more(value)? {
+        if misfit(t, rule, item.text) is .Some(what) {
+            return .Some((item.text.clone(), what.clone()))
         }
+    }
+    if value.kind != .List {
+        return .None
     }
     if rule.unique { said_again(items_of(value)?) } else { .None }
 }
 
 /// The first item that is there more than once.
-fn said_again(items: Vec<Value>) -> Option<str> {
+fn said_again(items: Vec<Value>) -> Option<(str, str)> {
     for x in items {
         let count: u64 = 0
         for y in items {
@@ -473,7 +503,7 @@ fn said_again(items: Vec<Value>) -> Option<str> {
             }
         }
         if count > 1 {
-            return .Some("'${x.text}' is there ${if count == 2 { "twice" } else { "$count times" }}")
+            return .Some((x.text.clone(), "'${x.text}' is there ${if count == 2 { "twice" } else { "$count times" }}"))
         }
     }
     .None
@@ -574,9 +604,6 @@ fn misfit(t: Tree, rule: Rule, value: str) -> Option<str> {
 
 /// Whether a place is in something that others are of, by what is stored alone.
 fn base_at(t: Tree, parts: Vec<str>) -> Base {
-    if is_new_kind(t, parts) {
-        return .Only
-    }
     let at: u64 = 0
     let base: Base = .Free
     for name in parts {
@@ -584,7 +611,8 @@ fn base_at(t: Tree, parts: Vec<str>) -> Base {
             return base
         }
         at = id
-        let built_on = false
+        // A new kind stands beside what it is of, and nothing is of it yet.
+        let built_on = if t.nodes[at].isa is .Some(of) { t.nodes[of].parent == t.nodes[at].parent && !is_something(t, at) } else { false }
         for n in t.nodes {
             if n.isa is .Some(of) {
                 built_on = built_on || of == at
@@ -625,6 +653,8 @@ pub struct Problem {
     pub what: str
     /// It is about what the node is called, and not about its value.
     pub name: bool = false
+    /// `what` without the values that it is because of, which differ where it is inherited. Empty if it names none.
+    pub short: str = ""
 }
 
 /// Adds the kinds that are offered for something new, or asked for by a rule. They may have no nodes yet.
@@ -675,6 +705,7 @@ struct Seen {
     problems: Vec<Problem>
     /// The places, not in a kind, with a value that refers to others and that no rule complains about.
     loose: Vec<str>
+    known: Known
 }
 
 fn look_over(t: Tree, path: str) -> Seen fails { Error } {
@@ -686,26 +717,30 @@ fn look_over(t: Tree, path: str) -> Seen fails { Error } {
     }
     offered(t, mut bases)?
     unused(t, mut bases)
-    let seen = Seen { problems: [], loose: [] }
+    let seen = Seen { problems: [], loose: [], known: nothing_known() }
     let above: Vec<u64> = []
     let from: Vec<u64> = if path.is_empty() { [0] } else { sources(t, split_path(path)?) }
     if !from.is_empty() {
         visit(t, bases, path, from, true, .Free, mut above, mut seen)?
     }
-    Seen { problems: only_written(t, seen.problems)?, loose: seen.loose.clone() }
+    Seen { problems: only_written(t, seen.problems)?, loose: seen.loose.clone(), known: nothing_known() }
+}
+
+fn short_of(p: Problem) -> str {
+    if p.short.is_empty() { p.what.clone() } else { p.short.clone() }
 }
 
 /// Leaves out what is inherited from a place that the same is said of.
 fn only_written(t: Tree, out: Vec<Problem>) -> Vec<Problem> fails { Error } {
     let written = Set.new<str>()
     for p in out {
-        let _ = written.insert("${p.path}: ${p.what}")
+        let _ = written.insert("${p.path}: ${short_of(p)}")
     }
     let kept: Vec<Problem> = []
     for p in out {
         let from = lookup(t, split_path(p.path)?, "value")
         let place = if from is .Some(f) { path_of(t, f.node) } else { p.path.clone() }
-        if p.name || place == p.path || !written.contains("$place: ${p.what}") {
+        if p.name || place == p.path || !written.contains("$place: ${short_of(p)}") {
             kept.push(p.clone())
         }
     }
@@ -770,10 +805,10 @@ fn visit(t: Tree, bases: Set<u64>, path: str, from: Vec<u64>, own: bool, around:
     if ruled {
         // What a kind works out may need what those of it say.
         let bare = (raw.is_empty() || raw == "[]") && !(base == .Also && own && takes_away(t, from))
-        let what: Option<str> = if base != .Free && bare { .None } else { complaint_in(t, Ref { path: path.clone(), attr: "value" }, rule_of(t, path)?, base)? }
+        let what: Option<Fault> = if base != .Free && bare { .None } else { complaint_in(t, Ref { path: path.clone(), attr: "value" }, rule_of(t, path)?, base, mut seen.known)? }
         if what is .Some(w) {
             wrong = true
-            seen.problems.push(Problem { path: path.clone(), what: w.clone() })
+            seen.problems.push(Problem { path: path.clone(), what: told_fault(w), short: w.what.clone() })
         }
     }
     if base == .Free && !wrong && raw.contains("$(") {

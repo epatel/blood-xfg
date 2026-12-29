@@ -1,0 +1,257 @@
+namespace xfg
+
+// When a value that is worked out breaks its rule, the message says which values it is made of, since one of
+// those is what has to change: `'443' is there twice: services.www.port and services.mail.port`.
+
+/// A value that another one is worked out from.
+struct Part {
+    /// Where it is, or empty for what the value says itself.
+    place: str
+    /// Empty when only the place matters.
+    text: str
+}
+
+/// How many parts are named before the rest is counted.
+const PARTS_MAX: u64 = 5
+
+/// Adds the values that a text is worked out from, in its order. It goes on through values that only refer to others.
+fn parts_of(t: Tree, scope: Vec<str>, text: str, depth: u64, mut out: Vec<Part>) -> () fails { Error } {
+    if depth > MAX_DEPTH {
+        fail error(.Cycle, text)
+    }
+    let none = Map.new<str, Value>()
+    let from: u64 = 0
+    loop {
+        let open = text.find_from("$(", from) ?? text.len()
+        if open == text.len() {
+            return
+        }
+        if open > 0 && text.byte(open - 1) == '\\' {
+            from = open + 2
+            continue
+        }
+        let close = closing(text, open)?
+        let raw = text[open + 2..close].clone()
+        let inner = plain(expand_at(t, none, scope, raw, depth + 1)?)?
+        let colon = inner.find(":") ?? inner.len()
+        from = close + 1
+        if colon == inner.len() {
+            parts_at(t, scope, inner, depth + 1, mut out)?
+            continue
+        }
+        let name = inner[0..colon].clone()
+        let several = among_in(name, inner[colon + 1..inner.len()].clone())?
+        if several is .Some(a) {
+            for p in picked_among(t, none, scope, name, a, depth + 1)? {
+                let place = read_at(p.0, a.path)
+                if name == "where" {
+                    out.push(Part { place, text: std.text.join(p.0, ".") })
+                    continue
+                }
+                for x in one_or_more(p.1)? {
+                    out.push(Part { place: place.clone(), text: x.text.clone() })
+                }
+            }
+        } else {
+            // What a sum or the like was given.
+            parts_of(t, scope, raw, depth + 1, mut out)?
+        }
+    }
+}
+
+/// Adds what the value of one reference is worked out from, or that value itself.
+fn parts_at(t: Tree, scope: Vec<str>, name: str, depth: u64, mut out: Vec<Part>) -> () fails { Error } {
+    let none = Map.new<str, Value>()
+    let r = parse_ref(name)
+    let hit = fetch(t, none, scope, r)?
+    let .Some(s) = hit else {
+        return
+    }
+    let v = refer(t, none, scope, name, depth)?
+    if r.attr == "num" {
+        // What counts is what there is.
+        let list: Option<Vec<Value>> = try things_in(t, none, scope, r.path, depth)
+        for x in list ?? [] {
+            out.push(Part { place: x.text.clone(), text: "" })
+        }
+        return
+    }
+    let before = out.len()
+    if !s.done {
+        parts_in(t, s.scope, Value { text: s.text.clone(), kind: s.kind }, depth, mut out)?
+    }
+    if out.len() > before {
+        return
+    }
+    let by = origins_at(t, none, no_traces(), scope, r)?
+    for x in one_or_more(v)? {
+        out.push(Part { place: if by.is_empty() { name.clone() } else { by[0].place.clone() }, text: x.text.clone() })
+    }
+}
+
+/// Adds what a value as it is written is worked out from. What a list says itself counts too, if it also refers to others.
+fn parts_in(t: Tree, scope: Vec<str>, v: Value, depth: u64, mut out: Vec<Part>) -> () fails { Error } {
+    if !v.text.contains("$(") {
+        return
+    }
+    if v.kind != .List {
+        parts_of(t, scope, v.text, depth, mut out)?
+        return
+    }
+    for item in items_of(v)? {
+        if item.kind == .Text && item.text.contains("$(") {
+            parts_of(t, scope, item.text, depth, mut out)?
+        } else {
+            out.push(Part { place: "", text: item.text.clone() })
+        }
+    }
+}
+
+/// The parts of the value or rule at a place, or none when it isn't worked out.
+fn parts_here(t: Tree, r: Ref) -> Vec<Part> fails { Error } {
+    let out: Vec<Part> = []
+    let there = split_path(r.path)?
+    let hit = fetch_at(t, Map.new<str, Value>(), there, r.attr)?
+    if hit is .Some(s) {
+        if !s.done {
+            parts_in(t, s.scope, Value { text: s.text.clone(), kind: s.kind }, 0, mut out)?
+        }
+    }
+    out
+}
+
+/// `a, b and c`, or the first ones and how many there are besides.
+fn some_of(all: Vec<str>) -> str {
+    if all.len() > PARTS_MAX {
+        let some = [all[i].clone() for i in 0..PARTS_MAX]
+        return "${std.text.join(some, ", ")} and ${all.len() - PARTS_MAX} more"
+    }
+    if all.len() < 2 {
+        return std.text.join(all, "")
+    }
+    let first = [all[i].clone() for i in 0..all.len() - 1]
+    "${std.text.join(first, ", ")} and ${all[all.len() - 1]}"
+}
+
+/// The parts of a number with what each is. Of many, the largest come first.
+fn amounts(parts: Vec<Part>) -> str {
+    let some = [Part { place: p.place.clone(), text: p.text.clone() } for p in parts if !p.place.is_empty() && p.text != "0"]
+    if some.len() > PARTS_MAX {
+        some.sort_by { a, b => if below(b.text, a.text) { .Less } else if below(a.text, b.text) { .Greater } else { .Equal } }
+    }
+    let out: Vec<str> = []
+    for p in some {
+        let said = if p.text.is_empty() { p.place.clone() } else { "${p.place} ${p.text}" }
+        if !out.contains(said) {
+            out.push(said)
+        }
+    }
+    some_of(out)
+}
+
+/// Where an item of a list is from, or empty when the list says it itself.
+fn places_with(parts: Vec<Part>, item: str) -> str {
+    let out: Vec<str> = []
+    let elsewhere = false
+    for p in parts {
+        if p.text == item {
+            elsewhere = elsewhere || !p.place.is_empty()
+            let said = if p.place.is_empty() { "the list itself" } else { p.place.clone() }
+            if !out.contains(said) {
+                out.push(said)
+            }
+        }
+    }
+    if elsewhere { some_of(out) } else { "" }
+}
+
+/// What a limit is worked out from, when that takes more than one value.
+fn limit_from(t: Tree, r: Ref, name: str, limit: str) -> str fails { Error } {
+    let parts = parts_here(t, Ref { path: r.path.clone(), attr: name.clone() })?
+    if parts.len() < 2 { "" } else { "$limit is from ${amounts(parts)}" }
+}
+
+/// What the value of `r` was worked out from, to go after what is wrong with it. `item` is what is wrong.
+fn because_of(t: Tree, r: Ref, rule: Rule, value: Value, item: str) -> str fails { Error } {
+    let parts = parts_here(t, r)?
+    let out: Vec<str> = []
+    let limited = is_number(item) && (is_below(item, rule.min) || is_above(item, rule.max))
+    let first = if value.kind == .List { places_with(parts, item) } else if limited { amounts(parts) } else if parts.len() == 1 { places_with(parts, item) } else { "" }
+    if !first.is_empty() {
+        out.push(first)
+    }
+    if limited {
+        let low = is_below(item, rule.min)
+        let limit = limit_from(t, r, if low { "form-min" } else { "form-max" }, (if low { rule.min } else { rule.max }) ?? "")?
+        if !limit.is_empty() {
+            out.push(limit)
+        }
+    }
+    std.text.join(out, "; ")
+}
+
+/// Which nodes in a place have which value, kept while a model is looked over, since each of them asks.
+/// The key is the place and the path from each node in it.
+struct Known {
+    had: Map<str, Map<str, Vec<str>>>
+}
+
+fn nothing_known() -> Known {
+    Known { had: Map.new<str, Map<str, Vec<str>>>() }
+}
+
+/// What the nodes in a place have at `rest` below each: the nodes by value, or by item if it is a list.
+fn values_in(t: Tree, place: Vec<str>, rest: Vec<str>) -> Map<str, Vec<str>> fails { Error } {
+    let out = Map.new<str, Vec<str>>()
+    for name in child_names(t, place) {
+        let node = std.text.join(below_it(place, name), ".")
+        let there = below_it(place, name)
+        for x in rest {
+            there.push(x.clone())
+        }
+        // One that can't be worked out is told of by itself.
+        let v: Option<Value> = try typed_value_of(t, Ref { path: std.text.join(there, "."), attr: "value" })
+        if v is .Some(value) {
+            for x in one_or_more(value)? {
+                let nodes = out.remove(x.text) ?? []
+                if !x.text.is_empty() && !nodes.contains(node) {
+                    nodes.push(node.clone())
+                }
+                out.insert(x.text.clone(), nodes)
+            }
+        }
+    }
+    out
+}
+
+/// The nodes in the place that `form-unique-in` names that have the same value, or an item of it, or nothing.
+/// It says nothing of a value that is not in that place, nor of a kind there.
+fn shared_with(t: Tree, r: Ref, rule: Rule, value: Value, mut known: Known) -> Option<str> fails { Error } {
+    let place = split_path(rule.apart)?
+    let own = split_path(r.path)?
+    let up = place.len()
+    if r.attr != "value" || own.len() <= up || std.text.join([own[i].clone() for i in 0..up], ".") != rule.apart {
+        return .None
+    }
+    let rest = [own[i].clone() for i in up + 1..own.len()]
+    let key = "${rule.apart}#${std.text.join(rest, ".")}"
+    if !known.had.contains(key) {
+        known.had.insert(key.clone(), values_in(t, place, rest)?)
+    }
+    let me = std.text.join(below_it(place, own[up]), ".")
+    let .Some(had) = known.had.get_view(key) else {
+        return .None
+    }
+    for x in one_or_more(value)? {
+        let who: Vec<str> = []
+        for node in had.get_cloned(x.text) ?? [] {
+            if node != me && base_at(t, split_path(node)?) != .Only {
+                who.push(node.clone())
+            }
+        }
+        if !who.is_empty() {
+            return .Some("'${x.text}' is also what ${some_of(who)} ${if who.len() == 1 { "has" } else { "have" }}")
+        }
+    }
+    .None
+}

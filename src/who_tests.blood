@@ -1,0 +1,71 @@
+namespace xfg
+
+fn told_of() -> str needs { sql.Db } fails { sql.Error, Error } {
+    std.text.join(wrong_values(load()?)?, "\n")
+}
+
+fn hosts_with(services: str) -> () needs { sql.Db } fails { sql.Error, Error } {
+    create()?
+    read_texts(["kinds { host { ssh { value = 22 } runs { value = \"$$(where:services,on=this)\" } needed { value = \"$$(sum:memory,runs)\" } spare { value = 24 } memory { form-min = \"$$(calc:$$(^.needed)+$$(^.spare))\" } ports { value = [\"$$(ssh)\", 9, \"$$(all:port,runs)\"] form-unique = \"yes\" } count { value = \"$$(runs#num)\" form-max = 2 } } } hosts { h { isa = \"kinds.host\" memory { value = 100 } } } services { $services }"])?
+}
+
+test "a value that breaks its rule says which others it is because of" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        hosts_with("a { on { value = \"hosts.h\" } memory { value = 50 } port { value = 80 } } b { on { value = [\"hosts.h\"] } memory { value = 27 } port { value = 80 } }")?
+        assert told_of()? == "hosts.h.memory: '100' is below 101: 101 is from services.a.memory 50, services.b.memory 27 and hosts.h.spare 24\nhosts.h.ports: '80' is there twice: services.a.port and services.b.port"
+        set(parse_ref("services.a.port"), "9")?
+        set(parse_ref("services.b.port"), "22")?
+        set(parse_ref("hosts.h.memory"), "101")?
+        assert told_of()? == "hosts.h.ports: '22' is there twice: hosts.h.ssh and services.b.port"
+        set(parse_ref("hosts.h.ssh"), "23")?
+        assert told_of()? == "hosts.h.ports: '9' is there twice: the list itself and services.a.port"
+        // In `set`, `try` and `check` it is the same.
+        assert wrong_with(load()?, [], parse_ref("hosts.h.ports"))? == .Some("'9' is there twice: the list itself and services.a.port")
+    }
+}
+
+test "of many values that one is made of the largest are named" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        hosts_with(std.text.join(["s$i { on { value = \"hosts.h\" } memory { value = $i } port { value = \"p$i\" } }" for i in 0..8], " "))?
+        set(parse_ref("kinds.host.needed#form-max"), "27")?
+        assert told_of()? == "hosts.h.needed: '28' is above 27: services.s7.memory 7, services.s6.memory 6, services.s5.memory 5, services.s4.memory 4, services.s3.memory 3 and 2 more\nhosts.h.count: '8' is above 2: services.s0, services.s1, services.s2, services.s3, services.s4 and 3 more"
+    }
+}
+
+test "no two in a place have the same" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["kinds { site { domain { form-unique-in = \"sites\" } names { value = [] form-unique-in = \"sites\" } } } sites { base { isa = \"kinds.site\" } a { isa = \"kinds.site\" domain { value = \"x\" } } b { isa = \"kinds.site\" domain { value = \"y\" } names { value = [\"n\"] } } c { isa = \"kinds.site\" } } other { isa = \"kinds.site\" domain { value = \"x\" } } y { value = \"x\" }"])?
+        assert told_of()? == ""
+        // Also when one is worked out.
+        set(parse_ref("sites.b.domain"), "$$(y)")?
+        assert told_of()? == "sites.a.domain: 'x' is also what sites.b has\nsites.b.domain: 'x' is also what sites.a has"
+        set(parse_ref("sites.c.domain"), "x")?
+        assert told_of()?.starts_with("sites.a.domain: 'x' is also what sites.b and sites.c have\n")
+        set(parse_ref("sites.b.domain"), "y")?
+        unset(parse_ref("sites.c.domain"))?
+        set_value_of("sites.c.names", ["m", "n"])?
+        assert told_of()? == "sites.b.names: 'n' is also what sites.c has\nsites.c.names: 'n' is also what sites.b has"
+        unset(parse_ref("sites.c.names"))?
+        // One that is a site itself counts, also when another is a kind of it.
+        set_isa("sites.a", "sites.base")?
+        set(parse_ref("sites.base.domain"), "z")?
+        unset(parse_ref("sites.a.domain"))?
+        assert told_of()? == "sites.base.domain: 'z' is also what sites.a has\nsites.a.domain: 'z' is also what sites.base has"
+        // One that is only a kind doesn't.
+        clear_isa("sites.base")?
+        set(parse_ref("sites.a.domain#form-unique-in"), "sites")?
+        assert told_of()? == ""
+        set_isa("sites.a", "kinds.site")?
+        // The place gets another name along with the rule.
+        let _ = rename(load()?, "sites", "webs")?
+        assert rule_of(load()?, "webs.a.domain")?.apart == "webs"
+        set(parse_ref("kinds.site.domain#form-unique-in"), "gone")?
+        assert told_of()?.contains("its form-unique-in is 'gone', which is not a node")
+        assert wrong_with(load()?, [], parse_ref("kinds.site.domain#form-unique-in"))? == .Some("'gone' is not the path of a node")
+    }
+}
+
+fn set_value_of(path: str, items: Vec<str>) -> () needs { sql.Db } fails { sql.Error, Error } {
+    assign(parse_ref(path), list_value([text_value(x) for x in items]))?
+}

@@ -109,14 +109,17 @@ finds() { # WHAT SAID, with the changes on stdin
     if ./xfg check > wrong.txt 2>&1 || ! grep -q "$2" wrong.txt || ./xfg gen all/refused > /dev/null 2>&1; then echo "FAILED: $1"; cat wrong.txt; exit 1; fi
     echo "ok: $1 is found"
 }
-finds "a port that two want" "hosts.web2.ports: '8080' is there twice" <<END
+finds "a port that two want" "hosts.web2.ports: '8080' is there twice: services.shopapi.port and services.second.port" <<END
 isa services.second kinds.server
 set services.second.description Another
 set services.second.on '["hosts.web2"]'
 set services.second.port 8080
 END
-finds "a database on two hosts" "services.shopdb.copies: '2' is above 1" <<END
+finds "a database on two hosts" "services.shopdb.copies: '2' is above 1: hosts.web1 and hosts.db1" <<END
 set services.shopdb.on '["hosts.db1", "hosts.web1"]'
+END
+finds "a domain that two answer to" "services.shopapi.domain: 'www.example.org' is also what services.www has" <<END
+set services.shopapi.domain www.example.org
 END
 
 [ "$1" = --docker ] || exit 0

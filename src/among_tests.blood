@@ -141,12 +141,12 @@ test "rules across several nodes" {
         servers()?
         assert problems(load()?)?.is_empty()
         set(parse_ref("services.api.memory"), "513")?
-        assert [("${p.path}: ${p.what}") for p in problems(load()?)?] == ["hosts.w2.needed: '513' is above 512"]
+        assert [("${p.path}: ${p.what}") for p in problems(load()?)?] == ["hosts.w2.needed: '513' is above 512: services.api.memory 513"]
         set(parse_ref("services.api.memory"), "500")?
         set(parse_ref("services.mail.port"), "80")?
-        assert [("${p.path}: ${p.what}") for p in problems(load()?)?] == ["hosts.w1.ports: '80' is there twice"]
+        assert [("${p.path}: ${p.what}") for p in problems(load()?)?] == ["hosts.w1.ports: '80' is there twice: the list itself and services.mail.port"]
         set(parse_ref("services.api.port"), "80")?
-        assert [("${p.path}: ${p.what}") for p in problems(load()?)?] == ["roles.web.ports: '80' is there twice", "hosts.w1.ports: '80' is there 3 times"]
+        assert [("${p.path}: ${p.what}") for p in problems(load()?)?] == ["roles.web.ports: '80' is there twice: the list itself and services.api.port", "hosts.w1.ports: '80' is there 3 times: the list itself, services.api.port and services.mail.port"]
         set(parse_ref("kinds.host.ports#form-unique"), "no")?
         assert problems(load()?)?.is_empty()
         // What can't be added up isn't passed over.
@@ -159,7 +159,7 @@ test "a limit makes it a number, without form-type too" {
     provide { std.sys.Clock.Live, sql.sqlite.Memory } {
         create()?
         read_texts(["a { value = \"x\" form-max = 5 } b { value = \"$$(c)\" form-min = 2 } c { value = 1 } d { value = \"3\" form-max = 5 } e { form-max = 5 }"])?
-        assert [("${p.path}: ${p.what}") for p in problems(load()?)?] == ["a: 'x' is not a number, at most 5", "b: '1' is below 2"]
+        assert [("${p.path}: ${p.what}") for p in problems(load()?)?] == ["a: 'x' is not a number, at most 5", "b: '1' is below 2: c 1"]
     }
 }
 

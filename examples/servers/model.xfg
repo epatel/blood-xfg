@@ -74,6 +74,7 @@ kinds {
     domain {
       form-help = "the name that it answers to"
       form-required = "yes"
+      form-unique-in = "services"
     }
     root {
       value = "/var/www/$(this#name)"
@@ -112,6 +113,7 @@ kinds {
     }
     domain {
       form-help = "set it only if it also has a site of its own"
+      form-unique-in = "services"
     }
   }
   # A PostgreSQL cluster with one database. Passwords are put on the hosts by hand.

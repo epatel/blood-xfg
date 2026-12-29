@@ -130,6 +130,7 @@ make a list. `--type` can also be `text`, `number` or `bool`. A rule such as `#f
 | `#form-each` | on a node: the path of a kind that all in it are, without `isa`. With `#form-names` they are all there from the start: 16 steps in two lines |
 | `#form-kind` | it names a node of this kind |
 | `#form-unique` | `yes`: no two items of the list are the same |
+| `#form-unique-in` | the path of a node: no two of those in it have the same value here, as for the domains in `sites` |
 | `#form-required` | `yes`: it has to be set |
 | `#form-readonly` | `yes`: it stays as its kind has it, as for what is worked out |
 | `#form-look` | `slider` or `knob`, in the browser |

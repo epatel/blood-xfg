@@ -130,7 +130,7 @@ test "what a node that others are of says itself is checked, and named where it 
         assert listed()? == "ps.a.size: 'x' is not a whole number"
         set(parse_ref("n"), "y")?
         set(parse_ref("ps.a.size"), "$$(n)")?
-        assert listed()? == "ps.a.size: 'y' is not a whole number"
+        assert listed()? == "ps.a.size: 'y' is not a whole number: n"
         set(parse_ref("ps.a.size"), "1")?
         set(parse_ref("kinds.p.size"), "z")?
         assert listed()? == "kinds.p.size: 'z' is not a whole number"
@@ -139,7 +139,7 @@ test "what a node that others are of says itself is checked, and named where it 
         set(parse_ref("ps.d.wide"), "w")?
         set_isa("ps.d", "kinds.p")?
         set(parse_ref("ps.d.name"), "d")?
-        assert listed()? == "ps.d.size: 'w' is not a whole number"
+        assert listed()? == "ps.d.size: 'w' is not a whole number: ps.d.wide"
     }
 }
 

@@ -39,7 +39,7 @@ tags {
 kinds {
   # A set of sounds. A kit can be a kind of another kit, and then only says what differs.
   kit {
-    title { form-required = "yes" }
+    title { form-required = "yes" form-unique-in = "kits" }
     sounds { }
   }
   # Use kinds.tone, kinds.noise or kinds.bass. In `track` a sound says what a pattern gets when it is added there.

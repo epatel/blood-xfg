@@ -98,7 +98,17 @@ kinds {
 ```
 
 That is also how a rule goes for several nodes: work out a value from them, and give that a rule. `xfg check` then says
-`hosts.web2.needed: '1100' is above 1024`, or `hosts.web2.ports: '8080' is there twice`. For what this can't say, a template can
+which values it is because of:
+
+```
+hosts.web2.needed: '1100' is above 1024: services.api.memory 600 and services.www.memory 500
+hosts.web2.ports: '8080' is there twice: services.api.port and services.www.port
+```
+
+Of more than five it names the largest. A limit that is worked out is told of in the same way: `'100' is below 101: 101 is from …`.
+
+When no two may have the same, no list is needed: with `form-unique-in = "services"` on the `domain` of a kind, it says
+`services.api.domain: 'www.example.org' is also what services.www has`. For what none of this can say, a template can
 stop with `%fail`, which `xfg check` tells of as well.
 
 The nodes are those in a place, or those that a list names. What to read of each is a path from there, or `#name` and the like. A node
@@ -231,6 +241,7 @@ rule on a kind covers every node of that kind:
 | `form-each` | on a node: the path of the kind that everything in it is, so that none of them needs an `isa`. What has another kind has to be a kind of that one. If the node has `form-names` too, there is something by each of those names from the start, and nothing of that is stored |
 | `form-kind` | the path of a kind: it has to name a node of that kind, and forms offer those there are |
 | `form-unique` | `yes` or `true`: no two items of the list are the same |
+| `form-unique-in` | the path of a node, such as `sites`: no two of the nodes in it have the same value at this place. Of a list each item counts. Kinds, and values that are not in that node, are left out |
 | `form-label` | what to call it, instead of its name |
 | `form-required` | `yes` or `true`: it has to be set |
 | `form-readonly` | `yes` or `true`: it stays as its kind has it. It can't be changed in the browser, and a value that takes its place elsewhere is something to fix |
