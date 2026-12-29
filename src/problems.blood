@@ -1,0 +1,252 @@
+namespace xfg
+
+// Goes through every place of a model, inherited ones too, and lists what breaks a rule: values, what nodes are
+// called and what they are of.
+
+/// A value that breaks its rule.
+pub struct Problem {
+    pub path: str
+    pub what: str
+    /// It is about what the node is called, and not about its value.
+    pub name: bool = false
+    /// `what` without the values that it is because of, which differ where it is inherited. Empty if it names none.
+    pub short: str = ""
+}
+
+/// Every place whose value breaks its rule. What a node that others are a kind of lacks is left out, since
+/// that is for those others to fill in; what it says itself is not. A value that is inherited is only listed
+/// where it is written, unless it is wrong only where it is inherited.
+pub fn problems(t: Tree) -> Vec<Problem> fails { Error } {
+    problems_in(t, "")?
+}
+
+/// As [[xfg.problems]], for what is in one stored node.
+pub fn problems_in(t: Tree, path: str) -> Vec<Problem> fails { Error } {
+    look_over(t, path)?.problems
+}
+
+/// What there is to say of the values in a place.
+struct Seen {
+    problems: Vec<Problem>
+    /// The places, not in a kind, with a value that refers to others and that no rule complains about.
+    loose: Vec<str>
+    known: Known
+}
+
+fn look_over(t: Tree, path: str) -> Seen fails { Error } {
+    let bases = Set.new<u64>()
+    for n in t.nodes {
+        if n.isa is .Some(base) {
+            let _ = bases.insert(base)
+        }
+    }
+    offered(t, mut bases)?
+    unused(t, mut bases)
+    let seen = Seen { problems: [], loose: [], known: nothing_known() }
+    let above: Vec<u64> = []
+    let from: Vec<u64> = if path.is_empty() { [0] } else { sources(t, split_path(path)?) }
+    if !from.is_empty() {
+        let base = base_from(t, bases, from[0], true, .Free)
+        visit(t, bases, Looked { path: path.clone(), from, own: true, base }, mut above, mut seen)?
+    }
+    Seen { problems: only_written(t, seen.problems)?, loose: seen.loose.clone(), known: nothing_known() }
+}
+
+fn short_of(p: Problem) -> str {
+    if p.short.is_empty() { p.what.clone() } else { p.short.clone() }
+}
+
+/// Leaves out what is inherited from a place that the same is said of.
+fn only_written(t: Tree, out: Vec<Problem>) -> Vec<Problem> fails { Error } {
+    let written = Set.new<str>()
+    for p in out {
+        let _ = written.insert("${p.path}: ${short_of(p)}")
+    }
+    let kept: Vec<Problem> = []
+    for p in out {
+        let from = lookup(t, split_path(p.path)?, "value")
+        let place = if from is .Some(f) { path_of(t, f.node) } else { p.path.clone() }
+        if p.name || place == p.path || !written.contains("$place: ${short_of(p)}") {
+            kept.push(p.clone())
+        }
+    }
+    kept
+}
+
+/// A place that is looked at: `from` is what [[xfg.sources]] gives for `path`, and `own` whether the node is
+/// stored right there.
+struct Looked {
+    path: str
+    from: Vec<u64>
+    own: bool
+    base: Base
+}
+
+/// What is in a place, by name: what [[xfg.sources]] gives for each, in the order of the model.
+struct Inside {
+    names: Vec<str>
+    from: Map<str, Vec<u64>>
+}
+
+fn visit(t: Tree, bases: Set<u64>, s: Looked, mut above: Vec<u64>, mut seen: Seen) -> () fails { Error } {
+    // A node inside itself by way of its kind would go on forever.
+    if above.contains(s.from[0]) {
+        return
+    }
+    look_at_value(t, s, mut seen)?
+    let inside = inside_of(t, s.from)
+    look_at_names(t, s, inside, mut seen)?
+    look_at_kinds(t, s, inside, mut seen)?
+    above.push(s.from[0])
+    for name in inside.names {
+        let from = inside.from.get_cloned(name) ?? []
+        let own = s.own && t.nodes[from[0]].parent == s.from[0]
+        let base = base_from(t, bases, from[0], own, s.base)
+        visit(t, bases, Looked { path: path_in(s.path, name), from, own, base }, mut above, mut seen)?
+    }
+    let _ = above.pop() ?? 0
+}
+
+/// What a place is, given what it is in.
+fn base_from(t: Tree, bases: Set<u64>, node: u64, own: bool, around: Base) -> Base {
+    if !own || around == .Only || !bases.contains(node) {
+        return around
+    }
+    if is_something(t, node) { .Also } else { .Only }
+}
+
+fn path_in(path: str, name: str) -> str {
+    if path.is_empty() { name.clone() } else { "$path.$name" }
+}
+
+fn inside_of(t: Tree, from: Vec<u64>) -> Inside {
+    let out = Inside { names: [], from: Map.new<str, Vec<u64>>() }
+    for id in from {
+        for c in t.nodes[id].children {
+            let name = t.nodes[c].name.clone()
+            let list = out.from.remove(name) ?? []
+            if list.is_empty() {
+                out.names.push(name.clone())
+            }
+            let at: Option<u64> = .Some(c)
+            while at is .Some(next) {
+                list.push(next)
+                at = t.nodes[next].isa
+            }
+            out.from.insert(name, list)
+        }
+    }
+    out
+}
+
+/// Whether any of these nodes says how its value is to be.
+fn has_rule(t: Tree, from: Vec<u64>) -> bool {
+    for id in from {
+        for name in rule_names() {
+            if t.nodes[id].attrs.contains(name) {
+                return true
+            }
+        }
+    }
+    false
+}
+
+fn look_at_value(t: Tree, s: Looked, mut seen: Seen) -> () fails { Error } {
+    let found = lookup(t, split_path(s.path)?, "value")
+    let raw = if found is .Some(f) { f.value.clone() } else { "" }
+    // What a kind lacks is for those of it to say.
+    let bare = (raw.is_empty() || raw == "[]") && !(s.base == .Also && s.own && takes_away(t, s.from))
+    if has_rule(t, s.from) && (s.base == .Free || !bare) {
+        if complaint_in(t, Ref { path: s.path.clone(), attr: "value" }, rule_of(t, s.path)?, s.base, mut seen.known)? is .Some(f) {
+            seen.problems.push(Problem { path: s.path.clone(), what: told_fault(f), short: f.what.clone() })
+            return
+        }
+    }
+    if s.base == .Free && raw.contains("$(") {
+        seen.loose.push(s.path.clone())
+    }
+}
+
+/// What the nodes in a place are called, if a rule says what they can be.
+fn look_at_names(t: Tree, s: Looked, inside: Inside, mut seen: Seen) -> () fails { Error } {
+    if lookup(t, split_path(s.path)?, NAMES).is_none() {
+        return
+    }
+    try {
+        let known = allowed_names(t, s.path)? ?? inside.names
+        for name in inside.names {
+            if known.contains(name) {
+                continue
+            }
+            let inner = path_in(s.path, name)
+            let node = (inside.from.get_cloned(name) ?? [0])[0]
+            if !told_elsewhere(t, node, inner, name) {
+                seen.problems.push(Problem { path: inner, what: not_called(name, known), name: true })
+            }
+        }
+    } catch {
+        e => if s.base != .Only { seen.problems.push(Problem { path: s.path.clone(), what: "its $NAMES can't be worked out: ${describe(e)}", name: true }) }
+    }
+}
+
+/// Whether a node that is inherited is listed where it is, since it can't be called that there either.
+fn told_elsewhere(t: Tree, node: u64, inner: str, name: str) -> bool {
+    let first = path_of(t, node)
+    if first == inner {
+        return false
+    }
+    let there: Option<Option<Vec<str>>> = try allowed_names(t, above_of(first))
+    t.nodes[node].given || if there is .Some(.Some(list)) { !list.contains(name) } else { false }
+}
+
+/// What the nodes in a place are of, if a rule says what they all have to be.
+fn look_at_kinds(t: Tree, s: Looked, inside: Inside, mut seen: Seen) -> () fails { Error } {
+    let parts = split_path(s.path)?
+    if wrong_each(t, parts) is .Some(what) {
+        if s.own && t.nodes[s.from[0]].attrs.contains(EACH) {
+            seen.problems.push(Problem { path: s.path.clone(), what: what.clone(), name: true })
+        }
+        return
+    }
+    if each_kind(t, parts).is_none() {
+        return
+    }
+    for name in inside.names {
+        let inner = path_in(s.path, name)
+        let first = path_of(t, (inside.from.get_cloned(name) ?? [0])[0])
+        // One that is inherited is listed where it is, if that is wrong too.
+        if wrong_kind(t, inner)? is .Some(what) {
+            if first == inner || wrong_kind(t, first)?.is_none() {
+                seen.problems.push(Problem { path: inner, what: what.clone(), name: true })
+            }
+        }
+    }
+}
+
+/// What the nodes in a place can be called, or nothing if no rule says.
+pub fn allowed_names(t: Tree, path: str) -> Option<Vec<str>> fails { Error } {
+    if lookup(t, split_path(path)?, NAMES).is_none() {
+        return .None
+    }
+    let said = typed_value_of(t, Ref { path: path.clone(), attr: NAMES })?
+    .Some(choices_in(said)?)
+}
+
+/// What is wrong with what a node is called, or one that it is in.
+pub fn wrong_name(t: Tree, path: str) -> Option<str> fails { Error } {
+    let up = ""
+    for name in split_path(path)? {
+        let known: Option<Option<Vec<str>>> = try allowed_names(t, up)
+        if known is .Some(.Some(names)) {
+            if !names.contains(name) {
+                return .Some(not_called(name, names))
+            }
+        }
+        up = if up.is_empty() { name.clone() } else { "$up.$name" }
+    }
+    .None
+}
+
+fn not_called(name: str, names: Vec<str>) -> str {
+    "it can't be called '$name' there, only ${one_of(names)}"
+}

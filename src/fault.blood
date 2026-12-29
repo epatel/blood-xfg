@@ -1,0 +1,252 @@
+namespace xfg
+
+// What is wrong with one value under its rule, in words. [[xfg.rule_of]] reads the rule, who.blood adds which
+// other values it is because of, and problems.blood goes through the whole model.
+
+/// What is wrong with the value of `r` under a rule. A value that can't be worked out is let through:
+/// it may depend on what a template sets. So is what a kind works out from what those of it say.
+pub fn complaint(t: Tree, r: Ref, rule: Rule) -> Option<str> fails { Error } {
+    let known = nothing_known()
+    let what = complaint_in(t, r, rule, base_at(t, split_path(r.path)?), mut known)?
+    if what is .Some(f) { .Some(told_fault(f)) } else { .None }
+}
+
+/// What is wrong, and which values that is because of, if it says.
+struct Fault {
+    what: str
+    from: str
+}
+
+fn told_fault(f: Fault) -> str {
+    if f.from.is_empty() { f.what.clone() } else { "${f.what}: ${f.from}" }
+}
+
+/// As [[xfg.complaint]], for a place that is known to be in a kind or not.
+fn complaint_in(t: Tree, r: Ref, rule: Rule, base: Base, mut known: Known) -> Option<Fault> fails { Error } {
+    let found = lookup(t, split_path(r.path)?, r.attr)
+    let raw = if found is .Some(f) { f.value.clone() } else { "" }
+    if base == .Only && r.attr == "value" && raw.contains("$(") || base != .Free && rule.lacks {
+        return .None
+    }
+    if rule.waits && raw.is_empty() {
+        return if rule.required { fault("it has to be set") } else { .None }
+    }
+    if !rule.broken.is_empty() {
+        return fault(rule.broken)
+    }
+    if wrong_place(t, r, rule)? is .Some(what) {
+        return fault(what)
+    }
+    if raw.is_empty() || (rule.list && raw == "[]") {
+        return without(rule, found.is_some())
+    }
+    if found is .Some(f) {
+        let why = wrong_list(f)
+        if !why.is_empty() {
+            return fault("it can't be read as a list: $why")
+        }
+    }
+    try {
+        fault_of(t, r, rule, base, mut known)?
+    } catch {
+        e => {
+            // What isn't found may be set by a template. The others are wrong whatever a template does.
+            if e.kind == .Cycle || e.kind == .Refused { fault("it can't be worked out: ${describe(e)}") } else { .None }
+        }
+    }
+}
+
+/// What is wrong with having no value, or an empty one if it is `there`.
+fn without(rule: Rule, there: bool) -> Option<Fault> {
+    if rule.required {
+        return fault("it has to be set")
+    }
+    let suits = !there || rule.list || rule.pattern.is_empty() || looks_like(rule.pattern, "")
+    if suits { .None } else { fault("it is empty, which is not of the form ${rule.pattern}") }
+}
+
+/// Why a list can't be read, or empty.
+fn wrong_list(f: Found) -> str {
+    if f.kind != .List {
+        return ""
+    }
+    try { let _ = parse_list(f.value)?; "" } catch {
+        e => e.what.clone()
+    }
+}
+
+/// What is wrong with what a value is when it is worked out.
+fn fault_of(t: Tree, r: Ref, rule: Rule, base: Base, mut known: Known) -> Option<Fault> fails { Error } {
+    let value = typed_value_of(t, r)?
+    if value.text.is_empty() || value.text == "[]" {
+        // What nothing is of yet, or what is placed on a kind, may well be empty.
+        if base != .Free {
+            return .None
+        }
+        if rule.required {
+            return fault("it has to be set, and what it is worked out from gives nothing")
+        }
+    }
+    if unfit(t, rule, value)? is .Some(bad) {
+        let from: Option<str> = try because_of(t, r, rule, value, bad.0)
+        return .Some(Fault { what: bad.1.clone(), from: from ?? "" })
+    }
+    if rule.apart.is_empty() || base == .Only {
+        return .None
+    }
+    let shared = shared_with(t, r, rule, value, mut known)?
+    if shared is .Some(what) { fault(what) } else { .None }
+}
+
+fn fault(what: str) -> Option<Fault> {
+    .Some(Fault { what: what.clone(), from: "" })
+}
+
+/// What is wrong with a value that is worked out: the item, or all of it, and what of that.
+fn unfit(t: Tree, rule: Rule, value: Value) -> Option<(str, str)> fails { Error } {
+    for item in one_or_more(value)? {
+        if misfit(t, rule, item.text) is .Some(what) {
+            return .Some((item.text.clone(), what.clone()))
+        }
+    }
+    if value.kind != .List {
+        return .None
+    }
+    if rule.unique { said_again(items_of(value)?) } else { .None }
+}
+
+/// The first item that is there more than once.
+fn said_again(items: Vec<Value>) -> Option<(str, str)> {
+    for x in items {
+        let count: u64 = 0
+        for y in items {
+            if x.text == y.text {
+                count += 1
+            }
+        }
+        if count > 1 {
+            return .Some((x.text.clone(), "'${x.text}' is there ${if count == 2 { "twice" } else { "$count times" }}"))
+        }
+    }
+    .None
+}
+
+/// What is wrong with one value, worked out, or with an item of a list.
+fn misfit(t: Tree, rule: Rule, value: str) -> Option<str> {
+    let fits = true
+    if !rule.choices.is_empty() || !rule.of.is_empty() {
+        fits = rule.choices.contains(value)
+    } else if rule.kind == "node" {
+        let parts: Option<Vec<str>> = try split_path(value)
+        fits = if parts is .Some(p) { !p.is_empty() && !sources(t, p).is_empty() } else { false }
+    } else if rule.kind == "file" {
+        fits = if t.reached.get_view(value) is .Some(f) { f.there } else { !t.looked && is_inside(value) }
+    } else if rule.kind == "color" {
+        fits = is_color(value)
+    } else if rule.kind == "int" || rule.kind == "number" {
+        if wrong_number(rule, value) is .Some(what) {
+            return .Some(what.clone())
+        }
+    }
+    if fits && !rule.pattern.is_empty() && !looks_like(rule.pattern, value) {
+        return .Some("'$value' is not of the form ${rule.pattern}")
+    }
+    if fits { .None } else { .Some("'$value' is not ${expects(rule)}") }
+}
+
+/// Whether a value is a colour as CSS has it, `#` and 3, 4, 6 or 8 digits, or as a number, `0x` and 6 or 8.
+fn is_color(value: str) -> bool {
+    let digits = if value.starts_with("#") { value[1..value.len()].clone() } else if value.starts_with("0x") { value[2..value.len()].clone() } else { "" }
+    let n = digits.len()
+    if n != 6 && n != 8 && !(value.starts_with("#") && (n == 3 || n == 4)) {
+        return false
+    }
+    for i in 0..n {
+        let c = digits.byte(i)
+        if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+            return false
+        }
+    }
+    true
+}
+
+fn parse_int(text: str) -> Option<i64> {
+    let n: Option<i64> = try std.num.parse_i64(text)
+    n
+}
+
+/// Whether one number is below another. Whole ones are compared exactly.
+fn below(a: str, b: str) -> bool {
+    if parse_int(a) is .Some(x) {
+        if parse_int(b) is .Some(y) {
+            return x < y
+        }
+    }
+    let x: Option<f64> = try std.num.parse_f64(a)
+    let y: Option<f64> = try std.num.parse_f64(b)
+    (x ?? 0.0) < (y ?? 0.0)
+}
+
+/// Whether `text` is a number as nearly every language writes it, so not `007` or `+7`, and a whole one for `int`.
+fn is_number_of(kind: str, text: str) -> bool {
+    is_number(text) && !(kind == "int" && text.contains("."))
+}
+
+fn is_below(value: str, least: Option<str>) -> bool {
+    if least is .Some(low) { below(value, low) } else { false }
+}
+
+fn is_above(value: str, most: Option<str>) -> bool {
+    if most is .Some(high) { below(high, value) } else { false }
+}
+
+/// What is wrong with a value that has to be a number.
+fn wrong_number(rule: Rule, value: str) -> Option<str> {
+    if !is_number_of(rule.kind, value) {
+        if parse_int(value) is .Some(n) {
+            return .Some("'$value' isn't how most languages write a number; use $n")
+        }
+        return .Some("'$value' is not ${expects(rule)}")
+    }
+    if is_below(value, rule.min) {
+        return .Some("'$value' is below ${rule.min ?? ""}")
+    }
+    if is_above(value, rule.max) {
+        return .Some("'$value' is above ${rule.max ?? ""}")
+    }
+    .None
+}
+
+/// Whether all of a text is as a pattern says.
+fn looks_like(pattern: str, text: str) -> bool {
+    let m: Option<regex.Matcher> = try regex.Matcher.compile("^(?:$pattern)$$", regex.CompileOptions {})
+    if m is .Some(x) { x.matches(text) } else { true }
+}
+
+/// Says so when a value takes the place of one that is read-only. A kind can still change what it has from
+/// another kind, since what is of it then has that.
+pub fn wrong_place(t: Tree, r: Ref, rule: Rule) -> Option<str> fails { Error } {
+    if !rule.readonly {
+        return .None
+    }
+    let from = sources(t, split_path(r.path)?)
+    let at: u64 = 0
+    while at < from.len() && !t.nodes[from[at]].attrs.contains(r.attr) {
+        at += 1
+    }
+    // The rule only covers what is above it, so one that is written along with the value says nothing about that.
+    for i in 0..std.num.min(at + 1, from.len()) {
+        if t.nodes[from[i]].attrs.contains("form-readonly") {
+            return .None
+        }
+    }
+    if at >= from.len() || in_kind(t, path_of(t, from[at]))? {
+        return .None
+    }
+    for i in at + 1..from.len() {
+        if !(text_at(t, from[i], r.attr) ?? "").is_empty() {
+            return .Some("it is read-only, and takes the place of what ${path_of(t, from[i])} has")
+        }
+    }
+    .None
+}

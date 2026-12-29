@@ -246,3 +246,11 @@ test "what is read-only stays as its kind has it" {
         assert problems(load()?)?.len() == 1
     }
 }
+
+test "a rule that is wrong stays so when another one is right" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["a { value = \"1\" form-type = \"integer\" form-pattern = \"[0-9]\" }"])?
+        assert listed()? == "a: its form-type is 'integer', not int, number, node, lines, color or file"
+    }
+}

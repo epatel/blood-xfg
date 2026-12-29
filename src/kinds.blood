@@ -1,0 +1,182 @@
+namespace xfg
+
+// Which nodes are kinds of which, and whether a node is only there for others to be of. What such a node lacks is
+// for those others to say, so the rules are not as strict there.
+
+fn is_kind_of(t: Tree, node: u64, base: u64) -> bool {
+    let at = t.nodes[node].isa
+    while at is .Some(next) {
+        if next == base {
+            return true
+        }
+        at = t.nodes[next].isa
+    }
+    false
+}
+
+/// The stored nodes that are of a kind, by way of other kinds too. The kinds beside it are left out:
+/// they are variants of it.
+pub fn of_kind(t: Tree, path: str) -> Vec<str> fails { Error } {
+    let base = kind_node(t, path)?
+    [path_of(t, i) for i in 1..t.nodes.len() if t.nodes[i].parent != t.nodes[base].parent && is_kind_of(t, i, base)]
+}
+
+/// The kinds to choose from for something new: those beside `path` that are a kind of it and that no
+/// other builds on, or the kind itself if there are none.
+pub fn variants(t: Tree, path: str) -> Vec<str> fails { Error } {
+    let base = kind_node(t, path)?
+    let beside: Vec<u64> = [c for c in t.nodes[t.nodes[base].parent].children]
+    let out: Vec<str> = []
+    for c in beside {
+        let built_on = false
+        for other in beside {
+            built_on = built_on || is_kind_of(t, other, c)
+        }
+        if is_kind_of(t, c, base) && !built_on {
+            out.push(path_of(t, c))
+        }
+    }
+    if out.is_empty() { [path_of(t, base)] } else { out }
+}
+
+/// The kinds that something beside a node of kind `kind` can be: all variants of what it builds on.
+pub fn kinds_beside(t: Tree, kind: str) -> Vec<str> fails { Error } {
+    let top = kind_node(t, kind)?
+    let home = t.nodes[top].parent
+    while t.nodes[top].isa is .Some(next) {
+        if t.nodes[next].parent != home {
+            break
+        }
+        top = next
+    }
+    let out = variants(t, path_of(t, top))?
+    if !out.contains(kind) {
+        out.push(kind.clone())
+    }
+    out
+}
+
+fn kind_node(t: Tree, path: str) -> u64 fails { Error } {
+    let from = sources(t, split_path(path)?)
+    if from.is_empty() || path.is_empty() {
+        fail error(.NotFound, "'$path'")
+    }
+    from[0]
+}
+
+/// Whether a place is in something that others are a kind of. `Only` is one that is just that; `Also` is
+/// something in its own right too, such as a pattern that another one is a variant of.
+@derive(std.Eq, Copy)
+enum Base { Free, Also, Only }
+
+/// Whether a node that others are of is of something itself, other than of what it stands beside.
+fn is_something(t: Tree, node: u64) -> bool {
+    let at = node
+    while t.nodes[at].isa is .Some(next) {
+        if t.nodes[next].parent != t.nodes[at].parent {
+            return true
+        }
+        at = next
+    }
+    false
+}
+
+/// Whether a place is in something that others are of, by what is stored alone.
+fn base_at(t: Tree, parts: Vec<str>) -> Base {
+    let at: u64 = 0
+    let base: Base = .Free
+    for name in parts {
+        let .Some(id) = own_child(t, at, name) else {
+            return base
+        }
+        at = id
+        if base != .Only && (is_built_on(t, at) || stands_beside(t, at)) {
+            base = if is_something(t, at) { .Also } else { .Only }
+        }
+    }
+    base
+}
+
+/// Whether a node is of what it stands beside and of nothing else, as a new kind is that nothing is of yet.
+fn stands_beside(t: Tree, node: u64) -> bool {
+    if t.nodes[node].isa is .Some(of) { t.nodes[of].parent == t.nodes[node].parent && !is_something(t, node) } else { false }
+}
+
+fn is_built_on(t: Tree, node: u64) -> bool {
+    for n in t.nodes {
+        if n.isa is .Some(of) {
+            if of == node {
+                return true
+            }
+        }
+    }
+    false
+}
+
+/// Whether the place is stored in a node that others are a kind of. What is missing there is for those
+/// others to fill in.
+pub fn in_kind(t: Tree, path: str) -> bool fails { Error } {
+    let parts = split_path(path)?
+    let at: u64 = 0
+    for name in parts {
+        if at != 0 && is_built_on(t, at) {
+            return true
+        }
+        let next = own_child(t, at, name)
+        let .Some(id) = next else {
+            return false
+        }
+        at = id
+    }
+    false
+}
+
+/// Whether the first of these nodes has an empty value where one that it is of has something. That is not
+/// left for others to fill in.
+fn takes_away(t: Tree, from: Vec<u64>) -> bool {
+    for i in 0..from.len() {
+        if t.nodes[from[i]].attrs.get_view("value") is .Some(v) {
+            let empty = v.text.is_empty() || v.text == "[]"
+            if i == 0 && !empty {
+                return false
+            }
+            if i > 0 && !empty {
+                return true
+            }
+        } else if i == 0 {
+            return false
+        }
+    }
+    false
+}
+
+/// Adds the kinds that are offered for something new, or asked for by a rule. They may have no nodes yet.
+fn offered(t: Tree, mut out: Set<u64>) -> () fails { Error } {
+    for i in 1..t.nodes.len() {
+        let named = if t.nodes[i].name == "new" && path_of(t, i).starts_with("ui.") { text_at(t, i, "value") ?? "" } else { text_at(t, i, "form-kind") ?? text_at(t, i, EACH) ?? "" }
+        if named.is_empty() {
+            continue
+        }
+        let kinds: Option<Vec<str>> = try variants(t, named)
+        for kind in kinds ?? [] {
+            let _ = out.insert(kind_node(t, kind)?)
+        }
+    }
+}
+
+/// Adds the kinds that nothing is of yet, or any more: those that stand beside one that something elsewhere is of.
+fn unused(t: Tree, mut out: Set<u64>) -> () {
+    let places = Set.new<u64>()
+    for n in t.nodes {
+        if n.isa is .Some(base) {
+            if n.parent != t.nodes[base].parent && !is_something(t, base) {
+                let _ = places.insert(t.nodes[base].parent)
+            }
+        }
+    }
+    for i in 1..t.nodes.len() {
+        if t.nodes[i].parent != 0 && places.contains(t.nodes[i].parent) && !is_something(t, i) {
+            let _ = out.insert(i)
+        }
+    }
+}
