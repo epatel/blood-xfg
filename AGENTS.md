@@ -6,6 +6,15 @@ Before a commit, run `make check`: check, lint, tests, the scripts in `self` and
 A new command, tag or rule goes in `src/card.blood`, `docs/reference.md` and `docs/index.html`. After a change of how the editor looks, run `sh docs/pictures.sh`.
 Don't run several `blood build` of this folder at the same time; they stop each other.
 
+## Code health
+
+- Before a commit, run `aihealth delta`, and fix what it says is new or worse in the code you changed, or say why it has
+  to be so. Hooks in `.claude/settings.json` tell the same after each edit. `aihealth scan .` gives an overview.
+- It needs [aihealth](https://github.com/epatel/ai-health) 0.9.0 (`uv tool install "git+https://github.com/epatel/ai-health@v0.9.0"`)
+  and a Blood grammar in `~/blood-grammar`, made by `scripts/build_blood_grammar.py` in its repo. In a shell, set
+  `PYTHONPATH=~/blood-grammar`. Without the grammar the `.blood` files are left out without a word, so a scan that
+  names none of them says nothing about this code.
+
 ## Project stage: Building, before 1.0 (since 2026-12-28)
 
 - Focus: get the core working from end to end, and learn from it. Prefer simple code that is easy to change.

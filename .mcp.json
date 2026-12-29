@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "aihealth": {
+      "command": "aihealth",
+      "args": ["mcp"],
+      "env": { "PYTHONPATH": "${HOME}/blood-grammar" }
+    }
+  }
+}

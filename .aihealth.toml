@@ -1,0 +1,13 @@
+# Settings of aihealth, which scores how easy the code is to follow. `aihealth config` tells of all of them.
+[scan]
+# What nobody edits here: written by xfg or by a script, made by `flutter create`, or installed by ast.
+exclude = [
+    "src/commands.blood",
+    "web/src/highlight.blood",
+    "examples/astros/lib/*",
+    "examples/astros/android/*",
+    "examples/astros/ios/*",
+    "examples/astros/macos/*",
+    ".claude/skills/*",
+    ".claude/scripts/*",
+]
