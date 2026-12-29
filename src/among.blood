@@ -276,29 +276,3 @@ fn origins_among(t: Tree, vars: Map<str, Value>, traces: Traces, scope: Vec<str>
     join_origins(mut out, all_origins(list ?? []))
     .Some(out)
 }
-
-/// Looks for the old name in what one of these functions is given, `r` from `from` on.
-fn watch_among(t: Tree, vars: Map<str, Value>, scope: Vec<str>, r: Traced, from: u64, name: str, a: Among, key: str, depth: u64, mut w: Watch) -> () {
-    let place_end = from + a.place_at + a.place.len()
-    watch_named(t, vars, scope, r, from + a.place_at, place_end, key, if may_be_list(t, scope, a.place) { .Value } else { .Place }, depth, mut w)
-    if name == "where" && meant_by(t, scope, a.value).len() > 1 {
-        watch_named(t, vars, scope, r, from + a.value_at, from + a.value_at + a.value.len(), key, .Place, depth, mut w)
-    }
-    let path = parse_ref(a.path).path
-    let path_from = from + a.path_at
-    let nodes: Option<Vec<Vec<str>>> = try nodes_among(t, vars, scope, a.place, depth)
-    let read = false
-    for item in nodes ?? [] {
-        let full: Option<Vec<str>> = try split_path(read_at(item, path))
-        if full is .Some(p) {
-            if !sources(t, p).is_empty() {
-                read = true
-                watch_path(t, .Some(item.clone()), r, path_from, path_from + path.len(), key, mut w)
-            }
-        }
-    }
-    // Here nothing has it, so whether it is meant is decided where something does.
-    if !read {
-        watch_path(t, .None, r, path_from, path_from + path.len(), key, mut w)
-    }
-}

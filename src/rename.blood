@@ -32,333 +32,16 @@ pub struct Renaming {
     pub look: Vec<str>
 }
 
-/// The old name as part of a reference, and how often it did and didn't mean the node.
-@derive(Copy)
-struct Mark {
-    at: u64
-    yes: u64
-    no: u64
-}
-
-/// What has been seen of the old name. Texts are known as `v NODE ATTR` and `t TEMPLATE LINE`.
-struct Watch {
-    on: bool
-    old: str
-    nodes: Set<u64>
-    marks: Map<str, Vec<Mark>>
-    seen: Set<str>
-    look: Vec<str>
-}
-
-fn no_watch() -> Watch {
-    Watch { on: false, old: "", nodes: Set.new<u64>(), marks: Map.new<str, Vec<Mark>>(), seen: Set.new<str>(), look: [] }
-}
-
-/// Notes a use of the old name. Without a `verdict` it is only known to be there.
-fn note_use(mut w: Watch, key: str, at: u64, verdict: Option<bool>) -> () {
-    let list = w.marks.remove(key) ?? []
-    let found = list.len()
-    for i in 0..list.len() {
-        if list[i].at == at {
-            found = i
-        }
-    }
-    if found == list.len() {
-        list.push(Mark { at, yes: 0, no: 0 })
-    }
-    if verdict is .Some(yes) {
-        if yes { list[found].yes += 1 } else { list[found].no += 1 }
-    }
-    w.marks.insert(key.clone(), list)
-}
-
-/// A reference with its inner ones worked out. `from` has for each byte where it was written, or
-/// `NOWHERE` when it came out of an inner reference.
-struct Traced {
-    text: str
-    from: Vec<u64>
-}
-
-const NOWHERE: u64 = std.u64.MAX
-
-fn trace_piece(mut out: Traced, text: str, base: u64, written: bool) -> () {
-    for i in 0..text.len() {
-        out.from.push(if written { base + i } else { NOWHERE })
-    }
-    out.text.push(text)
-}
-
-/// Works out the inner references of `text`, or nothing when one fails.
-fn trace(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str, base: u64) -> Option<Traced> {
-    let out = Traced { text: "", from: [] }
-    let from: u64 = 0
-    loop {
-        let open = text.find_from("$(", from) ?? text.len()
-        trace_piece(mut out, text[from..open].clone(), base + from, true)
-        if open == text.len() {
-            return .Some(out)
-        }
-        let end: Option<u64> = try closing(text, open)
-        let .Some(close) = end else {
-            return .None
-        }
-        let made: Option<str> = try expand(t, vars, scope, text[open..close + 1].clone())
-        let .Some(piece) = made else {
-            return .None
-        }
-        trace_piece(mut out, piece, 0, false)
-        from = close + 1
-    }
-}
-
-/// Notes the old name in the path `text[from..to]`, seen from `scope`; without one, only that it is there.
-fn watch_path(t: Tree, scope: Option<Vec<str>>, r: Traced, from: u64, to: u64, key: str, mut w: Watch) -> () {
-    let path: Vec<str> = if scope is .Some(s) { s.clone() } else { [] }
-    let at = from
-    for part in r.text[from..to].clone().split(".") {
-        if part == "^" {
-            let _ = path.pop() ?? ""
-        } else if part != "this" {
-            path.push(part.clone())
-            if part == w.old && r.from[at] != NOWHERE && r.from[at + part.len() - 1] == r.from[at] + part.len() - 1 {
-                let verdict: Option<bool> = .None
-                if scope.is_some() {
-                    let hit = false
-                    for id in sources(t, path) {
-                        hit = hit || w.nodes.contains(id)
-                    }
-                    verdict = .Some(hit)
-                }
-                note_use(mut w, key, r.from[at], verdict)
-            }
-        }
-        at += part.len() + 1
-    }
-}
-
-/// Whether a reference reads the value, or only asks for the place as `%block:` does.
-@derive(Copy, std.Eq)
-enum Use {
-    Value
-    Place
-}
-
-/// A variable with dots in its name can be called like a node, which is then read where the variable
-/// isn't set. The two keep the same name.
-fn watch_variable(t: Tree, r: Traced, from: u64, to: u64, key: str, mut w: Watch) -> () {
-    let path: Option<Vec<str>> = try split_path(r.text[from..to].clone())
-    if path is .Some(p) {
-        if p.len() > 1 && !sources(t, p).is_empty() {
-            watch_path(t, .Some([]), r, from, to, key, mut w)
-        }
-    }
-}
-
-/// Looks at one reference, written as `text` at `base` in the text called `key`, and at the values it leads to.
-fn watch_ref(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str, base: u64, key: str, use: Use, depth: u64, mut w: Watch) -> () {
-    if depth > MAX_DEPTH {
-        return
-    }
-    watch_text(t, vars, scope, text, base, key, depth + 1, mut w)
-    let whole = trace(t, vars, scope, text, base)
-    let .Some(r) = whole else {
-        // The inner part depends on something that isn't there; say so if the name is written after it.
-        for part in text.replace("(", ".").replace(")", ".").replace("#", ".").replace(":", ".").split(".") {
-            if part == w.old && text.contains("$(") {
-                note_use(mut w, key, NOWHERE, .None)
-            }
-        }
-        return
-    }
-    let from: u64 = 0
-    if use == .Value {
-        let colon = r.text.find(":") ?? r.text.len()
-        if colon < r.text.len() {
-            let word = r.text[0..colon].clone()
-            if word == "calc" || word == "format" || word == "substr" {
-                return
-            }
-            from = colon + 1
-            let several: Option<Option<Among>> = try among_in(word, r.text[from..r.text.len()].clone())
-            if several is .Some(.Some(a)) {
-                watch_among(t, vars, scope, r, from, word, a, key, depth, mut w)
-                return
-            }
-            let after: Option<Option<u64>> = try path_after(word, r.text[from..r.text.len()].clone())
-            if after is .Some(.Some(at)) {
-                from += at
-            }
-        }
-    }
-    watch_named(t, vars, scope, r, from, r.text.len(), key, use, depth, mut w)
-}
-
-/// Looks at the path `r.text[from..end]`, and at the values it leads to.
-fn watch_named(t: Tree, vars: Map<str, Value>, scope: Vec<str>, r: Traced, from: u64, end: u64, key: str, use: Use, depth: u64, mut w: Watch) -> () {
-    let name = r.text[from..end].clone()
-    let to = from + (name.find("#") ?? name.len())
-    if !name.contains("#") && vars.contains(name) {
-        if name == w.old && r.from.len() > from && r.from[from] != NOWHERE {
-            note_use(mut w, key, r.from[from], .Some(false))
-        }
-        watch_variable(t, r, from, to, key, mut w)
-        return
-    }
-    let ref = parse_ref(name)
-    let near: Option<Vec<str>> = try relative_path(scope, ref.path)
-    let far: Option<Vec<str>> = if ref.path.starts_with("this") || ref.path.starts_with("^") { .None } else { try relative_path([], ref.path) }
-    let start: Option<Vec<str>> = .None
-    let place: Vec<str> = []
-    for tried in [(near, scope.clone()), (far, [])] {
-        if start.is_none() && tried.0 is .Some(p) {
-            let there = !sources(t, p).is_empty()
-            if there && use == .Value {
-                there = vars.contains(set_key(p, ref.attr)) || is_builtin(ref.attr) || lookup(t, p, read_as(t, p, ref.attr)).is_some()
-            }
-            if there {
-                start = .Some(tried.1.clone())
-                place = p.clone()
-            }
-        }
-    }
-    watch_path(t, start, r, from, to, key, mut w)
-    if start.is_none() || use == .Place || is_builtin(ref.attr) || vars.contains(set_key(place, ref.attr)) {
-        return
-    }
-    let attr = read_as(t, place, ref.attr)
-    if lookup(t, place, attr) is .Some(f) {
-        watch_value(t, vars, place, attr, f, depth + 1, mut w)
-    }
-}
-
-/// Looks at a stored value as it is read at `place`.
-fn watch_value(t: Tree, vars: Map<str, Value>, place: Vec<str>, attr: str, f: Found, depth: u64, mut w: Watch) -> () {
-    if !f.value.contains("$(") {
-        return
-    }
-    let scope = place.clone()
-    if attr == "value" {
-        let _ = scope.pop() ?? ""
-    }
-    watch_text(t, vars, scope, f.value, 0, "v ${f.node} $attr", depth, mut w)
-}
-
-/// Looks at each reference in a text.
-fn watch_text(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str, base: u64, key: str, depth: u64, mut w: Watch) -> () {
-    let from: u64 = 0
-    loop {
-        let open = text.find_from("$(", from) ?? text.len()
-        if open == text.len() {
-            return
-        }
-        if open > 0 && text.byte(open - 1) == '\\' {
-            from = open + 2
-            continue
-        }
-        let end: Option<u64> = try closing(text, open)
-        let .Some(close) = end else {
-            return
-        }
-        watch_ref(t, vars, scope, text[open + 2..close].clone(), base + open + 2, key, .Value, depth, mut w)
-        from = close + 1
-    }
-}
-
-/// Both sides of `%if:A<B%`, each a number or a path.
-fn watch_order(t: Tree, vars: Map<str, Value>, scope: Vec<str>, arg: str, base: u64, key: str, mut w: Watch) -> () {
-    let read: Option<Order> = try order_in(arg)
-    let .Some(o) = read else {
-        return
-    }
-    for (side, at) in [(o.left.clone(), o.left_at), (o.right.clone(), o.right_at)] {
-        if is_plain_number(t, vars, scope, side) {
-            watch_text(t, vars, scope, side, base + at, key, 0, mut w)
-        } else {
-            watch_ref(t, vars, scope, side, base + at, key, .Value, 0, mut w)
-        }
-    }
-}
-
-/// Looks at a line of a template as it is run.
-fn watch_line(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, line: str, i: u64, mut w: Watch) -> () {
-    if !w.on {
-        return
-    }
-    let key = "t $name $i"
-    let _ = w.seen.insert(key.clone())
-    let read: Option<Option<Tag>> = try parse_as_written(line)
-    let tag: Option<Tag> = read ?? .None
-    let .Some(x) = tag else {
-        watch_text(t, vars, scope, line, 0, key, 0, mut w)
-        return
-    }
-    let base = (line.find(":") ?? 0) + 1
-    let eq = x.arg.find("=") ?? x.arg.len()
-    let left = x.arg[0..eq].clone()
-    if x.word == "block" || x.word == "local" || x.word == "ifdef" || x.word == "ifndef" || x.word == "ifreal" || x.word == "ifnreal" {
-        watch_ref(t, vars, scope, x.arg, base, key, .Place, 0, mut w)
-    } else if x.word == "include" {
-        let at: u64 = 0
-        for part in x.arg.split("|") {
-            let from = if at == 0 { 0 } else { (part.find("=") ?? 0) + 1 }
-            watch_text(t, vars, scope, part[from..part.len()].clone(), base + at + from, key, 0, mut w)
-            at += part.len() + 1
-        }
-    } else if (x.word == "ifin" || x.word == "ifnin" || x.word == "ifisa" || x.word == "ifnisa") && eq < x.arg.len() {
-        watch_ref(t, vars, scope, left, base, key, if x.word.ends_with("in") { .Value } else { .Place }, 0, mut w)
-        watch_ref(t, vars, scope, x.arg[eq + 1..x.arg.len()].clone(), base + eq + 1, key, .Place, 0, mut w)
-    } else if x.word == "if" {
-        watch_order(t, vars, scope, x.arg, base, key, mut w)
-    } else if x.word == "ifeq" || x.word == "ifneq" {
-        watch_ref(t, vars, scope, left, base, key, .Value, 0, mut w)
-        if eq < x.arg.len() {
-            let right = x.arg[eq + 1..x.arg.len()].clone()
-            watch_text(t, vars, scope, right, base + eq + 1, key, 0, mut w)
-            if right == w.old {
-                note_use(mut w, key, NOWHERE, .None)
-            }
-        }
-    } else if x.word == "set" && eq < x.arg.len() {
-        watch_text(t, vars, scope, x.arg[eq + 1..x.arg.len()].clone(), base + eq + 1, key, 0, mut w)
-        if left.contains("#") {
-            watch_ref(t, vars, scope, left, base, key, .Place, 0, mut w)
-        } else {
-            watch_text(t, vars, scope, left, base, key, 0, mut w)
-            if trace(t, vars, scope, left, base) is .Some(r) {
-                watch_variable(t, r, 0, r.text.len(), key, mut w)
-            }
-        }
-    } else {
-        watch_text(t, vars, scope, x.arg, base, key, 0, mut w)
-    }
-}
-
 /// The nodes that have to get a new name together: those that are the same place somewhere.
 fn same_name(t: Tree, id: u64) -> Set<u64> {
-    let name = t.nodes[id].name.clone()
-    let groups: Vec<Vec<u64>> = []
-    for i in 0..t.nodes.len() {
-        let group: Vec<u64> = []
-        for s in sources(t, split_path(path_of(t, i)) ?? []) {
-            if own_child(t, s, name) is .Some(c) {
-                group.push(c)
-            }
-        }
-        if group.len() > 1 {
-            groups.push(group)
-        }
-    }
+    let groups = one_place(t, t.nodes[id].name)
     let out = Set.new<u64>()
     let _ = out.insert(id)
     let grown = true
     while grown {
         grown = false
         for g in groups {
-            let any = false
-            for c in g {
-                any = any || out.contains(c)
-            }
-            if any {
+            if any_of(g, out) {
                 for c in g {
                     grown = out.insert(c) || grown
                 }
@@ -368,39 +51,33 @@ fn same_name(t: Tree, id: u64) -> Set<u64> {
     out
 }
 
-/// Looks at the values with the old name in them at every place they are read, inherited ones too.
-fn watch_places(t: Tree, path: Vec<str>, from: Vec<u64>, named: Set<u64>, mut above: Vec<u64>, mut w: Watch) -> () {
-    if above.contains(from[0]) {
-        return
-    }
-    let done = Set.new<str>()
-    for id in from {
-        for attr in t.nodes[id].attrs.keys_view() {
-            if done.insert(attr.clone()) && named.contains(id) {
-                let found = Found { node: id, value: text_at(t, id, attr) ?? "", kind: .Text }
-                watch_value(t, Map.new<str, Value>(), path, attr, found, 0, mut w)
+/// The stored nodes called `name` that make up one place, for each place where there are several.
+fn one_place(t: Tree, name: str) -> Vec<Vec<u64>> {
+    let out: Vec<Vec<u64>> = []
+    for i in 0..t.nodes.len() {
+        let group: Vec<u64> = []
+        for s in sources(t, split_path(path_of(t, i)) ?? []) {
+            if own_child(t, s, name) is .Some(c) {
+                group.push(c)
             }
         }
+        if group.len() > 1 {
+            out.push(group)
+        }
     }
-    above.push(from[0])
-    for name in child_names(t, path) {
-        let next = path.clone()
-        next.push(name.clone())
-        watch_places(t, next, sources(t, next), named, mut above, mut w)
-    }
-    let _ = above.pop() ?? 0
+    out
 }
 
 /// `text` with the new name at the marks that mean the node at every place.
-fn put_name(text: str, marks: Vec<Mark>, old: str, new: str) -> str {
+fn put_name(text: str, marks: Vec<Mark>, names: (str, str)) -> str {
     let out = ""
     let from: u64 = 0
     let ends: Vec<u64> = [m.at for m in marks if m.yes > 0 && m.no == 0]
     ends.sort()
     for at in ends {
         out.push(text[from..at])
-        out.push(new)
-        from = at + old.len()
+        out.push(names.1)
+        from = at + names.0.len()
     }
     out.push(text[from..text.len()])
     out
@@ -428,10 +105,7 @@ fn named_path(t: Tree, nodes: Set<u64>, text: str, new: str) -> Option<str> {
     let changed = false
     for part in path {
         so_far.push(part.clone())
-        let hit = false
-        for id in sources(t, so_far) {
-            hit = hit || nodes.contains(id)
-        }
+        let hit = any_of(sources(t, so_far), nodes)
         changed = changed || hit
         out.push(if hit { new.clone() } else { part.clone() })
     }
@@ -461,7 +135,7 @@ pub fn referring(t: Tree, lib: Vec<Template>, path: str) -> Vec<Referrer> {
     let out: Vec<Referrer> = []
     for e in r.values {
         if !within(e.path, path) {
-            out.push(Referrer { text: "${e.path}${if e.attr == "value" { "" } else { "#" }}${if e.attr == "value" { "" } else { e.attr }} = ${e.old}", path: e.path.clone() })
+            out.push(Referrer { text: "${place_name(e.path, e.attr)} = ${e.old}", path: e.path.clone() })
         }
     }
     for e in r.lines {
@@ -473,6 +147,11 @@ pub fn referring(t: Tree, lib: Vec<Template>, path: str) -> Vec<Referrer> {
     out
 }
 
+/// `path#attr`, or only the path for a value.
+fn place_name(path: str, attr: str) -> str {
+    if attr == "value" { path.clone() } else { "$path#$attr" }
+}
+
 fn any_named(t: Tree, name: str) -> bool {
     for n in t.nodes {
         if n.name == name {
@@ -482,8 +161,8 @@ fn any_named(t: Tree, name: str) -> bool {
     false
 }
 
-/// Works out what giving the node at `path` the name `new` takes. Changes nothing.
-pub fn plan_rename(t: Tree, lib: Vec<Template>, path: str, new: str) -> Renaming fails { Error } {
+/// The stored node at `path`, if it can be called `new`.
+fn to_rename(t: Tree, path: str, new: str) -> u64 fails { Error } {
     check_name(new)?
     let from = sources(t, split_path(path)?)
     if !from.is_empty() && t.nodes[from[0]].given {
@@ -496,57 +175,111 @@ pub fn plan_rename(t: Tree, lib: Vec<Template>, path: str, new: str) -> Renaming
     if id == 0 {
         fail error(.Refused, "the root has no name")
     }
-    let old = t.nodes[id].name.clone()
-    if old == new {
+    if t.nodes[id].name == new {
         fail error(.Refused, "'$path' is called that already")
     }
-    for s in sources(t, split_path(path_of(t, t.nodes[id].parent))?) {
-        if s != t.nodes[id].parent && own_child(t, s, old) is .Some(first) {
+    let parent = t.nodes[id].parent
+    for s in sources(t, split_path(path_of(t, parent))?) {
+        if s != parent && own_child(t, s, t.nodes[id].name) is .Some(first) {
             fail error(.Refused, "'$path' sets the inherited '${path_of(t, first)}'; rename that one, and this follows")
         }
     }
-    let nodes = same_name(t, id)
+    id
+}
+
+/// Fails if something called `names.1` is beside one of the nodes, which are called `names.0`.
+fn check_free(t: Tree, nodes: Set<u64>, names: (str, str)) -> () fails { Error } {
     for i in 0..t.nodes.len() {
         let has = false
         let taken: Option<u64> = .None
         for s in sources(t, split_path(path_of(t, i))?) {
-            if own_child(t, s, old) is .Some(c) { has = has || nodes.contains(c) }
-            if own_child(t, s, new) is .Some(c) { taken = .Some(c) }
+            if own_child(t, s, names.0) is .Some(c) { has = has || nodes.contains(c) }
+            if own_child(t, s, names.1) is .Some(c) { taken = .Some(c) }
         }
         if has && taken is .Some(c) {
             fail error(.Refused, "there is a '${path_of(t, c)}' already")
         }
     }
+}
 
-    let w = no_watch()
-    w.on = true
-    w.old = old.clone()
-    w.nodes = nodes.clone()
-    let named = Set.new<u64>()
+/// A value with the new name in it. `made` is what the marks in its references gave, or empty.
+fn renamed_value(t: Tree, next: Tree, nodes: Set<u64>, i: u64, attr: str, made: str, names: (str, str)) -> str fails { Error } {
+    let text = text_at(t, i, attr) ?? ""
+    let kind: Kind = if t.nodes[i].attrs.get_view(attr) is .Some(v) { v.kind } else { .Text }
+    if kind != .List {
+        return if made.is_empty() { renamed_text(t, next, nodes, i, attr, text, names)? ?? "" } else { made.clone() }
+    }
+    let items: Vec<Value> = []
+    for x in items_of(Value { text: if made.is_empty() { text } else { made.clone() }, kind })? {
+        items.push(if x.kind == .Text { text_value(renamed_text(t, next, nodes, i, attr, x.text, names)? ?? x.text) } else { x.clone() })
+    }
+    list_value(items).text
+}
+
+/// Adds the values that change to `out`, and changes them in `next`.
+fn plan_values(t: Tree, mut next: Tree, w: Watch, names: (str, str), mut out: Renaming) -> () fails { Error } {
     for i in 0..t.nodes.len() {
+        let at = path_of(t, i)
         for attr in t.nodes[i].attrs.keys_view() {
             let text = text_at(t, i, attr) ?? ""
-            if text.contains("$(") && text.contains(old) {
-                let _ = named.insert(i)
+            let marks: Vec<Mark> = w.marks.get_cloned("v $i $attr") ?? []
+            if undecided(marks) {
+                out.look.push("${place_name(at, attr)}: $text")
+            }
+            let made = if marks.is_empty() { "" } else { put_name(text, marks, names) }
+            let changed = renamed_value(t, next, w.nodes, i, attr, made, names)?
+            if !changed.is_empty() && changed != text {
+                let kind: Kind = if t.nodes[i].attrs.get_view(attr) is .Some(v) { v.kind } else { .Text }
+                next.nodes[i].attrs.insert(attr.clone(), Value { text: changed.clone(), kind })
+                out.values.push(ValueEdit { path: at.clone(), attr: attr.clone(), old: text, new: changed, kind })
             }
         }
     }
-    let above: Vec<u64> = []
-    if !named.is_empty() {
-        watch_places(t, [], [0], named, mut above, mut w)
-    }
-    w = watch_generate(t, lib, move w)
-    // Lines that weren't run are looked at from the top.
+}
+
+/// Adds the lines of templates that change to `out`.
+fn plan_lines(lib: Vec<Template>, w: Watch, names: (str, str), mut out: Renaming) -> () {
     for x in lib {
         let lines = body_lines(x.body)
         for i in 0..lines.len() {
-            if !w.seen.contains("t ${x.name} $i") {
-                watch_line(t, Map.new<str, Value>(), [], x.name, lines[i], i, mut w)
+            let marks: Vec<Mark> = w.marks.get_cloned("t ${x.name} $i") ?? []
+            let changed = put_name(lines[i], marks, names)
+            if changed != lines[i] {
+                out.lines.push(LineEdit { name: x.name.clone(), line: i + 1, old: lines[i].clone(), new: changed })
+            }
+            if undecided(marks) {
+                out.look.push("template ${x.name}:${i + 1}: ${lines[i].trim()}")
             }
         }
     }
+}
 
-    let names = (old.clone(), new.clone())
+/// Says so when more than the name changes in the files. A name can also pick a template or be compared with,
+/// which only shows when they are made.
+fn look_at_files(t: Tree, next: Tree, lib: Vec<Template>, nodes: Set<u64>, names: (str, str), mut out: Renaming) -> () {
+    let made: Option<Vec<OutFile>> = try generate(t, lib)
+    let .Some(before) = made else {
+        return
+    }
+    try {
+        let after = generate(next, [with_lines(x, out.lines) for x in lib])?
+        if more_than_name(before, after, names) is .Some(place) {
+            let same: Vec<str> = [path_of(t, i) for i in 0..t.nodes.len() if t.nodes[i].name == names.0 && !nodes.contains(i)]
+            let others = if same.is_empty() { "" } else { ". Not renamed, but also called ${names.0}: ${std.text.join(same, ", ")}" }
+            out.look.push("more than the name changes in the files, first at $place$others")
+        }
+    } catch {
+        Error { kind, what, at } => out.look.push("the files can't be made with the new name: ${describe(Error { kind, what: what.clone(), at: at.clone() })}")
+    }
+}
+
+/// Works out what giving the node at `path` the name `new` takes. Changes nothing.
+pub fn plan_rename(t: Tree, lib: Vec<Template>, path: str, new: str) -> Renaming fails { Error } {
+    let id = to_rename(t, path, new)?
+    let names = (t.nodes[id].name.clone(), new.clone())
+    let nodes = same_name(t, id)
+    check_free(t, nodes, names)?
+    let w = watch_all(t, lib, names.0, nodes)
     let out = Renaming { nodes: [path.clone()], values: [], lines: [], look: w.look.clone() }
     let next = t.clone()
     for i in 0..t.nodes.len() {
@@ -557,67 +290,15 @@ pub fn plan_rename(t: Tree, lib: Vec<Template>, path: str, new: str) -> Renaming
             }
         }
     }
-    for i in 0..t.nodes.len() {
-        let at = path_of(t, i)
-        for attr in t.nodes[i].attrs.keys_view() {
-            let text = text_at(t, i, attr) ?? ""
-            let kind: Kind = if t.nodes[i].attrs.get_view(attr) is .Some(v) { v.kind } else { .Text }
-            let changed = ""
-            if w.marks.get_cloned("v $i $attr") is .Some(marks) {
-                changed = put_name(text, marks, old, new)
-                if undecided(marks) {
-                    out.look.push("$at${if attr == "value" { "" } else { "#$attr" }}: $text")
-                }
-            }
-            if kind == .List {
-                let items: Vec<Value> = []
-                for x in items_of(Value { text: if changed.is_empty() { text.clone() } else { changed.clone() }, kind })? {
-                    items.push(if x.kind == .Text { text_value(renamed_text(t, next, nodes, i, attr, x.text, names)? ?? x.text) } else { x.clone() })
-                }
-                changed = list_value(items).text
-            } else if changed.is_empty() {
-                changed = renamed_text(t, next, nodes, i, attr, text, names)? ?? ""
-            }
-            if !changed.is_empty() && changed != text {
-                next.nodes[i].attrs.insert(attr.clone(), Value { text: changed.clone(), kind })
-                out.values.push(ValueEdit { path: at.clone(), attr: attr.clone(), old: text, new: changed, kind })
-            }
-        }
-    }
-    for x in lib {
-        let lines = body_lines(x.body)
-        for i in 0..lines.len() {
-            if w.marks.get_cloned("t ${x.name} $i") is .Some(marks) {
-                let changed = put_name(lines[i], marks, old, new)
-                if changed != lines[i] {
-                    out.lines.push(LineEdit { name: x.name.clone(), line: i + 1, old: lines[i].clone(), new: changed })
-                }
-                if undecided(marks) {
-                    out.look.push("template ${x.name}:${i + 1}: ${lines[i].trim()}")
-                }
-            }
-        }
-    }
+    plan_values(t, mut next, w, names, mut out)?
+    plan_lines(lib, w, names, mut out)
     let renamed = path.split(".")
     let _ = renamed.pop() ?? ""
     renamed.push(new.clone())
     if wrong_name(next, std.text.join(renamed, "."))? is .Some(what) {
         out.look.push("$what")
     }
-    // A name can also pick a template or be compared with, which only shows when the files are made.
-    let before: Option<Vec<OutFile>> = try generate(t, lib)
-    if before.is_some() {
-        try {
-            let after = generate(next, [with_lines(x, out.lines) for x in lib])?
-            if more_than_name(before ?? [], after, names) is .Some(place) {
-                let same: Vec<str> = [path_of(t, i) for i in 0..t.nodes.len() if t.nodes[i].name == old && !nodes.contains(i)]
-                let others = if same.is_empty() { "" } else { ". Not renamed, but also called $old: ${std.text.join(same, ", ")}" }
-                out.look.push("more than the name changes in the files, first at $place$others")
-            }
-        } catch {
-            Error { kind, what, at } => out.look.push("the files can't be made with the new name: ${describe(Error { kind, what: what.clone(), at: at.clone() })}")
-        }
-    }
+    look_at_files(t, next, lib, nodes, names, mut out)
     out
 }
 
