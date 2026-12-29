@@ -113,7 +113,7 @@ test "a name that picks a template is pointed out" {
         set(parse_ref("parts.one.x"), "1")?
         put_template(Template { name: "all", entry: true, body: "%file:out%\n%block:parts%\n%include:$$(this#name)%\n%endblock%\n%endfile%\n" })?
         put_template(Template { name: "one", entry: false, body: "$$(x)\n" })?
-        assert std.text.join(rename(load()?, "parts.one", "two")?.look, "") == "the files can't be made with the new name: all:3: not found: template 'two'"
+        assert std.text.join(rename(load()?, "parts.one", "two")?.look, "") == "the files can't be made with the new name: all:3: not found: template 'two' (for parts.two)"
     }
 }
 

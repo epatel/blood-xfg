@@ -48,6 +48,8 @@ struct Place {
     because: Vec<Origin> = []
     /// The tags that these lines are inside of, when that is traced.
     around: Vec<Around> = []
+    /// The lines that included the template, `TEMPLATE:LINE`, the nearest first.
+    by: Vec<str>
 }
 
 /// The tags around the lines inside the one on line `i`. `says` is empty for what its argument says.
@@ -668,7 +670,11 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
         let vars = if answers.is_some() { r.vars.clone() } else { Map.new<str, Value>() }
         let made = if answers.is_some() { r.traces.made.clone() } else { Map.new<str, Vec<Origin>>() }
         let given = give(t, mut r, p, parts)?
-        run(t, lib, mut r, Place { name, scope: p.scope.clone(), last: p.last, because: because(p, by), around }, inner, 0, inner.len())?
+        let included: Vec<str> = ["${p.name}:${i + 1}"]
+        for x in p.by {
+            included.push(x.clone())
+        }
+        run(t, lib, mut r, Place { name, scope: p.scope.clone(), last: p.last, because: because(p, by), around, by: included }, inner, 0, inner.len())?
         r.depth -= 1
         if answers is .Some(names) {
             keep_answers(mut r, lib[id].name, names, vars, made)?
@@ -686,14 +692,14 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
         let path = expand(t, r.vars, p.scope, tag.arg)?
         let by = origins_of(t, r.vars, r.traces, p.scope, tag.arg, false)
         open_file(mut r, p.name, path, because(p, by), tag.word == "file+")?
-        let inner = Place { name: p.name.clone(), scope: p.scope.clone(), last: p.last, because: p.because.clone(), around: inside(t, r, p, tag, i, tag.word, path, false, by) }
+        let inner = Place { name: p.name.clone(), scope: p.scope.clone(), last: p.last, because: p.because.clone(), around: inside(t, r, p, tag, i, tag.word, path, false, by), by: p.by.clone() }
         run(t, lib, mut r, inner, lines, i + 1, end)?
         let _ = r.open.pop() ?? 0
     } else if closer == "endif" {
         let split = matching(p.name, lines, i, to, closer, true)?
         let yes = holds(t, r, p, tag)?
         let why = reasons(t, r, p, tag)
-        let inner = Place { name: p.name.clone(), scope: p.scope.clone(), last: p.last, because: because(p, why), around: inside(t, r, p, tag, i, tag.word, "", !yes, why) }
+        let inner = Place { name: p.name.clone(), scope: p.scope.clone(), last: p.last, because: because(p, why), around: inside(t, r, p, tag, i, tag.word, "", !yes, why), by: p.by.clone() }
         let missed = inside(t, r, p, tag, i, tag.word, "", yes, why)
         if yes {
             run(t, lib, mut r, inner, lines, i + 1, split)?
@@ -725,7 +731,7 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
                     let had: Vec<Given> = [Given { key: key.clone(), had: r.vars.get_cloned(key), made: r.traces.made.get_cloned(key) }]
                     r.vars.insert(key.clone(), list.items[n].clone())
                     r.traces.made.insert(key.clone(), by.clone())
-                    run(t, lib, mut r, Place { name: p.name.clone(), scope, last: n + 1 == list.items.len(), because: why.clone(), around: around.clone() }, lines, i + 1, end)?
+                    run(t, lib, mut r, Place { name: p.name.clone(), scope, last: n + 1 == list.items.len(), because: why.clone(), around: around.clone(), by: p.by.clone() }, lines, i + 1, end)?
                     take_back(mut r, had)
                 }
                 return end + 1
@@ -737,7 +743,7 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
         }
         let around = inside(t, r, p, tag, i, tag.word, std.text.join(path, "."), false, from)
         if closer == "endlocal" {
-            run(t, lib, mut r, Place { name: p.name.clone(), scope: path.clone(), last: p.last, because: why, around }, lines, i + 1, end)?
+            run(t, lib, mut r, Place { name: p.name.clone(), scope: path.clone(), last: p.last, because: why, around, by: p.by.clone() }, lines, i + 1, end)?
             return end + 1
         }
         let names = child_names(t, path)
@@ -747,10 +753,34 @@ fn step(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, i
         for n in 0..names.len() {
             let scope = path.clone()
             scope.push(names[n].clone())
-            run(t, lib, mut r, Place { name: p.name.clone(), scope, last: n + 1 == names.len(), because: why.clone(), around: around.clone() }, lines, i + 1, end)?
+            run(t, lib, mut r, Place { name: p.name.clone(), scope, last: n + 1 == names.len(), because: why.clone(), around: around.clone(), by: p.by.clone() }, lines, i + 1, end)?
         }
     }
     end + 1
+}
+
+/// How many includes are named in a failure. A template that includes itself has many.
+const TOLD_INCLUDES: u64 = 4
+
+/// What the lines were run for and how it came to them, in brackets, or empty.
+fn run_for(r: Render, p: Place) -> str {
+    let about: Vec<str> = []
+    if !p.scope.is_empty() {
+        let last = p.scope[p.scope.len() - 1].clone()
+        // An item of a list has a name like `(1)`, and is only a variable.
+        let item: Option<Value> = if last.starts_with("(") { r.vars.get_cloned(set_key(p.scope, "value")) } else { .None }
+        about.push(if item is .Some(v) { "for '${on_a_line(v.text, 40)}' in ${std.text.join(p.scope.slice(0, p.scope.len() - 1), ".")}" } else { "for ${std.text.join(p.scope, ".")}" })
+    }
+    if !p.by.is_empty() {
+        let some: Vec<str> = []
+        for x in p.by {
+            if !some.contains(x) && some.len() < TOLD_INCLUDES {
+                some.push(x.clone())
+            }
+        }
+        about.push("included by ${std.text.join(some, ", from ")}${if p.by.len() > some.len() { ", and so on" } else { "" }}")
+    }
+    if about.is_empty() { "" } else { " (${std.text.join(about, "; ")})" }
 }
 
 /// Runs lines `from..to`, naming the line in any failure that doesn't name one yet.
@@ -759,8 +789,10 @@ fn run(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, lines: Vec<str>, fr
     while i < to {
         i = try { step(t, lib, mut r, p, lines, i, to)? } catch {
             Error { kind, what, at } => {
-                let place = if at.is_empty() { "${p.name}:${i + 1}" } else { at.clone() }
-                fail Error { kind, what: what.clone(), at: place }
+                if !at.is_empty() {
+                    fail Error { kind, what: what.clone(), at: at.clone() }
+                }
+                fail Error { kind, what: "$what${run_for(r, p)}", at: "${p.name}:${i + 1}" }
             }
         }
     }
@@ -798,7 +830,7 @@ fn run_entries(t: Tree, lib: Vec<Template>, mut r: Render) -> () fails { Error }
             r.vars = Map.new<str, Value>()
             r.traces.made = Map.new<str, Vec<Origin>>()
             let lines = body_lines(lib[i].body)
-            run(t, lib, mut r, Place { name: lib[i].name.clone(), scope: [], last: false }, lines, 0, lines.len())?
+            run(t, lib, mut r, Place { name: lib[i].name.clone(), scope: [], last: false, by: [] }, lines, 0, lines.len())?
         }
     }
 }

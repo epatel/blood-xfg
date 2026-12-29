@@ -165,6 +165,13 @@ A template that includes itself can write things after those they depend on, mar
 see [`examples/depends`](../examples/depends), and `include/ordered` in [`examples/codegen`](../examples/codegen). Things that
 depend on each other have no such order.
 
+When a file can't be made, nothing is written, and the error says where to look: the line of the template, which value
+is wrong if it isn't the line itself, the node or list item it was at, and the lines that included the template, the nearest first:
+
+```
+xfg: line:1: not found: host, in the value of kinds.web.url (for site.blog; included by part:1, from main:4)
+```
+
 ## Rules for values
 
 A value can say how it is to be filled in, with attributes that are inherited like everything else, so one

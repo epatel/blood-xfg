@@ -9,6 +9,8 @@ pub struct Scoped {
     pub kind: Kind
     pub scope: Vec<str>
     pub done: bool
+    /// The `path#attr` where it is written, when it isn't done.
+    pub from: str
 }
 
 /// The key in `vars` of an attribute that a template has set. Plain variables have no `#`.
@@ -65,11 +67,11 @@ pub fn fetch(t: Tree, vars: Map<str, Value>, scope: Vec<str>, r: Ref) -> Option<
     for path in tries {
         // Before looking whether the place is there, since an item of a list is only a variable.
         if vars.get_view(set_key(path, r.attr)) is .Some(text) {
-            return .Some(Scoped { text: text.text.clone(), kind: text.kind, scope: path.clone(), done: true })
+            return .Some(Scoped { text: text.text.clone(), kind: text.kind, scope: path.clone(), done: true, from: "" })
         }
         if r.attr == "content" {
             if content_at(t, vars, path)? is .Some(text) {
-                return .Some(Scoped { text: text.clone(), kind: .Text, scope: path.clone(), done: true })
+                return .Some(Scoped { text: text.clone(), kind: .Text, scope: path.clone(), done: true, from: "" })
             }
         }
         if sources(t, path).is_empty() {
@@ -77,7 +79,7 @@ pub fn fetch(t: Tree, vars: Map<str, Value>, scope: Vec<str>, r: Ref) -> Option<
         }
         let made = builtin(t, path, r.attr)
         if made is .Some(text) {
-            return .Some(Scoped { text: text.clone(), kind: .Text, scope: path.clone(), done: true })
+            return .Some(Scoped { text: text.clone(), kind: .Text, scope: path.clone(), done: true, from: "" })
         }
         let hit = lookup(t, path, r.attr)
         if hit is .Some(found) {
@@ -85,7 +87,7 @@ pub fn fetch(t: Tree, vars: Map<str, Value>, scope: Vec<str>, r: Ref) -> Option<
             if r.attr == "value" && !owner.is_empty() {
                 let _ = owner.pop() ?? ""
             }
-            return .Some(Scoped { text: found.value.clone(), kind: found.kind, scope: owner, done: false })
+            return .Some(Scoped { text: found.value.clone(), kind: found.kind, scope: owner, done: false, from: "${path_of(t, found.node)}#${r.attr}" })
         }
     }
     .None
@@ -139,13 +141,21 @@ fn refer(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, depth: u64)
             }
         }
     }
-    if s.kind == .List && !s.done {
-        return expand_list(t, vars, s.scope, Value { text: s.text.clone(), kind: .List }, depth + 1)?
-    }
-    if s.done || s.kind != .Text {
+    if s.done || (s.kind != .Text && s.kind != .List) {
         return Value { text: s.text.clone(), kind: s.kind }
     }
-    expand_at(t, vars, s.scope, s.text, depth + 1)?
+    try {
+        if s.kind == .List { expand_list(t, vars, s.scope, Value { text: s.text.clone(), kind: .List }, depth + 1)? } else { expand_at(t, vars, s.scope, s.text, depth + 1)? }
+    } catch {
+        // Values that refer to values each come by here, and the innermost is the one that is wrong.
+        e => fail Error { kind: e.kind, what: if e.what.contains(IN_VALUE) { e.what.clone() } else { "${e.what}$IN_VALUE${without_value(s.from)}" }, at: e.at.clone() }
+    }
+}
+
+const IN_VALUE: str = ", in the value of "
+
+fn without_value(text: str) -> str {
+    if text.ends_with("#value") { text[0..text.len() - "#value".len()].clone() } else { text.clone() }
 }
 
 /// Where the path starts in what `$(item:N,PATH)` and `$(index:TEXT,PATH)` are given: after the last comma,
@@ -301,5 +311,15 @@ pub fn value_of(t: Tree, r: Ref) -> str fails { Error } {
 
 /// As [[xfg.value_of]], but keeps what kind of value it is.
 pub fn typed_value_of(t: Tree, r: Ref) -> Value fails { Error } {
-    refer(t, Map.new<str, Value>(), [], "${r.path}#${r.attr}", 0)?
+    let name = "${r.path}#${r.attr}"
+    try {
+        refer(t, Map.new<str, Value>(), [], name, 0)?
+    } catch {
+        e => {
+            // Who asks for a value knows which one it is.
+            let known = "$IN_VALUE${without_value(name)}"
+            let what = if e.what.ends_with(known) { e.what[0..e.what.len() - known.len()].clone() } else { e.what.clone() }
+            fail Error { kind: e.kind, what, at: e.at.clone() }
+        }
+    }
 }

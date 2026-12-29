@@ -131,10 +131,28 @@ fn why(t: Tree, body: str) -> str {
     }
 }
 
+test "template errors say what the line was run for, how it came there, and which value is wrong" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["kinds { web { url { value = \"http://$$(host)/\" } } } site { shop { isa = \"kinds.web\" } } list { value = [\"a\", \"b\"] } a { value = \"$$(b)\" } b { value = [\"$$(gone)\"] }"])?
+        let t = load()?
+        let lib: Vec<Template> = [Template { name: "main", body: "%block:site%\n\n%include:part%\n%endblock%\n", entry: true }, Template { name: "part", body: "%include:line%\n", entry: false }, Template { name: "line", body: "$$(url)\n", entry: false }]
+        assert make_files(t, lib).wrong == "line:1: not found: host, in the value of kinds.web.url (for site.shop; included by part:1, from main:3)"
+        assert make_files(t, lib).at == "line:1"
+        assert why(t, "%block:list%\n$$(nope)\n%endblock%\n") == "t:2: not found: nope (for 'a' in list)"
+        assert why(t, "%include:t%\n") == "t:1: refers to itself: %include:t% (included by t:1, and so on)"
+        // Of values that refer to values it is the last one.
+        assert why(t, "$$(a)\n") == "t:1: not found: gone, in the value of b"
+        // Who asks for one value isn't told which.
+        assert wrong_with(t, parse_ref("b"))? == .Some("it can't be worked out, not found: gone")
+        assert wrong_with(t, parse_ref("a"))? == .Some("it can't be worked out, not found: gone, in the value of b")
+    }
+}
+
 test "template errors name the line" {
     provide { std.sys.Clock.Live, sql.sqlite.Memory } {
         let t = sample()?
-        assert why(t, "a\n%block:site.stockholm.comp%\n$(nope)\n%endblock%\n") == "t:3: not found: nope"
+        assert why(t, "a\n%block:site.stockholm.comp%\n$(nope)\n%endblock%\n") == "t:3: not found: nope (for site.stockholm.comp.shop)"
         assert why(t, "%block:site%\n") == "t:1: syntax error: no %endblock%"
         assert why(t, "%endif%\n") == "t:1: syntax error: stray %endif%"
         assert why(t, "%file:../x%\n%endfile%\n") == "t:1: refused: '../x' is not a plain relative file name"

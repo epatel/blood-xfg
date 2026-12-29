@@ -95,7 +95,7 @@ test "a template keeps what it sets to itself, but for its answers" {
         assert written_by("%set:SEP=,%\n%set:A=1%\n%set:MORE=m%\n%include:sum|A=2|B=3%\n%include:sum|A=4%\n$$(SEP) $$(A) $$(SUM) $$(MORE) $$(s#seen)\n%ifdef:B%\nleft\n%endif%\n")? == ", 1 4x m!! yes\n"
         // An answer wins over what was given with the same name.
         assert written_by("%set:MORE=m%\n%include:sum|A=2|MORE=n%\n$$(MORE)\n")? == "n!\n"
-        assert written_by("%include:sum|A=2%\n")?.ends_with("NotFound: MORE")
+        assert written_by("%include:sum|A=2%\n")?.contains("NotFound: MORE (included by ")
         // It holds for what is included in it too.
         put_template(Template { name: "outer", body: "%answers%\n%set:MORE=o%\n%include:sum|A=5%\n$$(SUM)$$(MORE)\n", entry: false })?
         assert written_by("%set:MORE=m%\n%include:outer%\n$$(MORE)\n%ifndef:SUM%\nnone\n%endif%\n")? == "5xo!\nm\nnone\n"

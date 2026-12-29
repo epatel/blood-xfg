@@ -71,7 +71,7 @@ test "a block goes through the items of a list" {
         assert makes(t, "%local:site%\n%block:hosts%\n$$(json:this) $$(^.^.port)\n%block:^.^#tags%\n<$$(this)$$(^.hosts#num)>\n%endblock%\n%endblock%\n%endlocal%\n") == "\"a\" 80\n<12>\n<22>\n80 80\n<12>\n<22>\n"
         // A node is gone through as before, whatever its value.
         assert makes(t, "%block:node%\n$$(this#name)=$$(this)\n%endblock%\n") == "l=v\n"
-        assert makes(t, "%block:bad%\n%endblock%\n") == "t:2: not found: gone"
+        assert makes(t, "%block:bad%\n%endblock%\n") == "t:2: not found: gone, in the value of bad"
         assert makes(t, "%block:site#note%\n%endblock%\n") == "t:2: refused: 'site#note' is not a list"
     }
 }
