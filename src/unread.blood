@@ -148,6 +148,19 @@ fn like_rule(name: str, rules: Vec<str>) -> str {
     if near.is_empty() { "" } else { "form-$near" }
 }
 
+/// What there is to say of the name of an attribute that nothing reads.
+fn rule_doubt(name: str, rules: Vec<str>) -> Option<Doubt> {
+    if name == "value" || name == NOTE || rules.contains(name) {
+        return .None
+    }
+    let near = like_rule(name, rules)
+    if near.is_empty() && !name.starts_with("form-") {
+        return .None
+    }
+    let ask = if near.is_empty() { "" } else { ". Did you mean '$near'?" }
+    .Some(Doubt { path: "", what: "perhaps a mistake: there is no rule '$name', and nothing reads it$ask", near })
+}
+
 /// The attributes that are perhaps meant as a rule, but aren't one, and that nothing reads. All that begin with
 /// `form-` are, and others that look like a rule or lack that beginning.
 fn rule_doubts(t: Tree, words: Set<str>) -> Vec<Doubt> {
@@ -158,15 +171,10 @@ fn rule_doubts(t: Tree, words: Set<str>) -> Vec<Doubt> {
             continue
         }
         for name in t.nodes[i].attrs.keys_view() {
-            if name == "value" || name == NOTE || rules.contains(name) || words.contains(name) {
-                continue
+            let doubt: Option<Doubt> = if words.contains(name) { .None } else { rule_doubt(name, rules) }
+            if doubt is .Some(d) {
+                out.push(Doubt { path: "${path_of(t, i)}#$name", what: d.what.clone(), near: d.near.clone() })
             }
-            let near = like_rule(name, rules)
-            if near.is_empty() && !name.starts_with("form-") {
-                continue
-            }
-            let ask = if near.is_empty() { "" } else { ". Did you mean '$near'?" }
-            out.push(Doubt { path: "${path_of(t, i)}#$name", what: "perhaps a mistake: there is no rule '$name', and nothing reads it$ask", near })
         }
     }
     out

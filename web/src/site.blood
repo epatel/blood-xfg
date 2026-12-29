@@ -415,7 +415,9 @@ fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock, s
         11 => {
             let t = xfg.load_with_files()?
             check_seen(t, form, r)?
-            check_writable(t, r)?
+            if xfg.wrong_place(t, r, xfg.rule_at(t, r)?)?.is_none() {
+                check_writable(t, r)?
+            }
             xfg.open_change("web: reset $place")?
             xfg.reset(r)?
             let _ = xfg.close_change()?

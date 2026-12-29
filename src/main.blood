@@ -129,25 +129,8 @@ fn run_command(c: Xfg) -> () needs { Home, sql.Db, std.sys.Clock, std.sys.Env, s
         .Undo => tell(undo()?)?
         .Redo => tell(redo()?)?
         .Log { path } => std.sys.Stdio.write_out(show_log(path ?? "")?)?
-        .Check => {
-            let t = load_with_files()?
-            let found = problems(t)?
-            for p in found {
-                std.sys.Stdio.write_out("${p.path}: ${p.what}\n")?
-            }
-            // They are only told of: what breaks no rule doesn't make it fail.
-            for d in doubts(t, templates()?)? {
-                std.sys.Stdio.write_out("${d.path}: ${d.what}\n")?
-            }
-            if !found.is_empty() {
-                fail error(.Wrong, "${found.len()} to fix")
-            }
-        }
-        .Gen { dir } => {
-            let files = generate(load_with_files()?, templates()?)?
-            write_out(files, dir)?
-            std.sys.Stdio.write_out("${files.len()} files in $dir\n")?
-        }
+        .Check => tell_wrong()?
+        .Gen { dir } => make_into(dir)?
         .Export { dir } => export_to(load_stored()?, templates()?, dir)?
         .Import { dir } => {
             if load()?.nodes.len() > 1 || !templates()?.is_empty() {
@@ -251,6 +234,42 @@ fn wrong_sets(t: Tree, c: Xfg, steps: Vec<Step>) -> Vec<str> fails { Error } {
 struct Tried {
     told: str
     good: bool
+}
+
+/// Lists what is to be fixed, and fails if anything is.
+fn tell_wrong() -> () needs { Home, sql.Db, std.sys.Fs, std.sys.Stdio } fails { sql.Error, std.sys.IoError, Error } {
+    let t = load_with_files()?
+    let lib = templates()?
+    let out = wrong_values(t)?
+    let made = make_files(t, lib)
+    if !made.wrong.is_empty() {
+        out.push("the files can't be made: ${made.wrong}")
+    }
+    for line in out {
+        std.sys.Stdio.write_out("$line\n")?
+    }
+    // They are only told of: what breaks no rule doesn't make it fail.
+    for d in doubts(t, lib)? {
+        std.sys.Stdio.write_out("${d.path}: ${d.what}\n")?
+    }
+    if !out.is_empty() {
+        fail error(.Wrong, "${out.len()} to fix")
+    }
+}
+
+/// Writes the files, unless a value breaks its rule.
+fn make_into(dir: str) -> () needs { Home, sql.Db, std.sys.Fs, std.sys.Stdio } fails { sql.Error, std.sys.IoError, Error } {
+    let t = load_with_files()?
+    let wrong = wrong_values(t)?
+    for line in wrong {
+        std.sys.Stdio.eprintln(line)
+    }
+    if !wrong.is_empty() {
+        fail error(.Wrong, "${wrong.len()} to fix, so nothing was written")
+    }
+    let files = generate(t, templates()?)?
+    write_out(files, dir)?
+    std.sys.Stdio.write_out("${files.len()} files in $dir\n")?
 }
 
 /// Makes the change, sees what it did, and always fails.

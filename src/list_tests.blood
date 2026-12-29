@@ -94,7 +94,7 @@ test "rules are about each item, and a list stays one" {
         assert problems(load()?)?.is_empty()
         assert assign_text("s.on", "c\nd") == "list"
         assert assign_text("s.ports", "$$(k.ports)\n101") == "list"
-        assert [p.what.clone() for p in problems(load()?)?] == ["'101' is not a whole number, at most 100", "'d' is not one of a,b, c"]
+        assert [p.what.clone() for p in problems(load()?)?] == ["'101' is above 100", "'d' is not one of a,b, c"]
         assert assign_text("s.ports", "[1") == "syntax error: line 1: a list never ends"
         assert assign_text("s.ports", "") == "list"
         assert rule_of(load()?, "one")?.choices == ["a", "b, c"]

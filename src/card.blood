@@ -26,7 +26,8 @@ setup files. One value can end up in many files, so change the description, not 
    `xfg from FILE:LINE` goes the other way: what made that line of a generated file, and how to change it.
 4. Put `try` before a command that changes something, `xfg try set PATH VALUE`, to see how the files would differ. It
    saves nothing. Then change it with `set`, `isa`, `rename`, `rm` or `template put`. Each is one change, and `xfg undo` takes back the last.
-5. `xfg check` lists the values that break their rules, and names that are perhaps written wrong. `xfg gen DIR` makes the files. It replaces all of DIR,
+5. `xfg check` lists the values that break their rules, why the files can't be made if so, and names that are perhaps written wrong. `xfg gen DIR` makes
+   the files, unless a value breaks its rule. It replaces all of DIR,
    but only if xfg made it. If the project has a script for this, use that.
 6. When you find out why something is as it is, write it: `xfg set 'PATH#note' '…'`, or a `%note%` line at the
    top of a template.
@@ -109,7 +110,8 @@ const CARD_END: str = """
 | `#form-names` | on a node: what those in it can be called, given like `#form-choices` |
 | `#form-each` | on a node: the path of a kind that all in it are, without `isa`. With `#form-names` they are all there from the start: 16 steps in two lines |
 | `#form-kind` | it names a node of this kind |
-| `#form-required` `#form-readonly` | `yes` |
+| `#form-required` | `yes`: it has to be set |
+| `#form-readonly` | `yes`: it stays as its kind has it, as for what is worked out |
 | `#form-look` | `slider` or `knob`, in the browser |
 
 `xfg set` saves what breaks a rule too, and says so. `xfg check` lists all that does, where it is written. What a kind only lacks

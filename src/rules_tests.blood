@@ -27,7 +27,7 @@ test "rules are inherited, and what breaks them is listed" {
         // The kind lacks a port too, but that is for the shop to fill in.
         assert listed()? == "site.shop.port: it has to be set"
         put("site.shop.port", "0")?
-        assert listed()? == "site.shop.port: '0' is not a whole number from 1 to 65535"
+        assert listed()? == "site.shop.port: '0' is below 1"
         put("site.shop.port", "$$(calc:8000+80)")?
         assert listed()? == ""
         put("site.shop.db", "third")?
@@ -213,4 +213,36 @@ test "a change that stops the files is told of once" {
     let good = Made { files: [], wrong: "", at: "" }
     let bad = Made { files: [], wrong: "t:1: not found: x", at: "t:1" }
     assert stops_files(good, bad) == "t:1: not found: x" && stops_files(bad, bad) == "" && stops_files(bad, good) == ""
+}
+
+test "a number that is wrong is told of by what is wrong with it" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["k { n { form-type = \"int\" form-min = 16 form-max = 99 } d { form-type = \"number\" form-min = 0.25 } } a { isa = \"k\" }"])?
+        for (place, value, want) in [("a.n", "15", "'15' is below 16"), ("a.n", "100", "'100' is above 99"), ("a.n", "x", "'x' is not a whole number from 16 to 99"), ("a.n", "16.5", "'16.5' is not a whole number from 16 to 99"), ("a.n", "0017", "'0017' isn't how most languages write a number; use 17"), ("a.n", "+17", "'+17' isn't how most languages write a number; use 17"), ("a.d", "0.24", "'0.24' is below 0.25"), ("a.d", "02", "'02' isn't how most languages write a number; use 2"), ("a.d", "0.25", ""), ("a.n", "16", ""), ("a.n", "99", "")] {
+            set(parse_ref(place), value)?
+            let t = load()?
+            assert (complaint(t, parse_ref(place), rule_of(t, place)?)? ?? "") == want
+        }
+    }
+}
+
+test "what is read-only stays as its kind has it" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["k { host { memory { value = 10 } free { value = \"$$(calc:$$(memory)-2)\" form-readonly = \"yes\" } made { form-readonly = \"yes\" } } big { isa = \"k.host\" free { value = 9 } } } h { a { isa = \"k.host\" } b { isa = \"k.big\" } }"])?
+        // A kind of a kind can say it anew, and what has nothing yet can be set.
+        set(parse_ref("h.a.made"), "x")?
+        assert problems(load()?)?.is_empty()
+        set(parse_ref("h.a.free"), "5000")?
+        assert [("${p.path}: ${p.what}") for p in problems(load()?)?] == ["h.a.free: it is read-only, and takes the place of what k.host.free has"]
+        assert wrong_with(load()?, parse_ref("h.a.free"))?.is_some()
+        // One with a rule of its own is free to say what it likes.
+        for own in ["no", "yes"] {
+            set(parse_ref("h.a.free#form-readonly"), own)?
+            assert problems(load()?)?.is_empty()
+        }
+        set(parse_ref("h.b.free"), "1")?
+        assert problems(load()?)?.len() == 1
+    }
 }

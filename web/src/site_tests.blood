@@ -140,12 +140,19 @@ test "a form follows the rules in the model" {
         assert !get("/node?path=kinds.web").contains("it has to be set")
         assert get("/problems").contains("id=\"v-site.shop.level\"")
         let port = [("place", "site.shop.port"), ("was", "80"), ("from", "kinds.web.port"), ("at", "site.shop"), ("value", "70000")]
-        assert send("/set", port).contains("&#39;70000&#39; is not a whole number, at most 65535")
+        assert send("/set", port).contains("&#39;70000&#39; is above 65535")
         assert value("site.shop.port")? == "80"
         assert send("/set", [("place", "site.shop.level"), ("was", ""), ("from", ""), ("at", "site.shop"), ("value", "high")]) == "303 /node?path=site.shop#v-level"
         assert get("/problems").contains("Nothing to fix")
         assert send("/set", [("place", "site.shop.url"), ("was", "http://$$(^.host):$$(port)/"), ("from", "kinds.web.url"), ("at", "site.shop"), ("value", "x")]).starts_with("409 ")
         assert send("/rule", [("at", "kinds.web.port"), ("name", "form-min"), ("value", "few")]).starts_with("409 ")
+        xfg.set(xfg.parse_ref("kinds.web.fixed"), "a")?
+        xfg.set(xfg.parse_ref("kinds.web.fixed#form-readonly"), "yes")?
+        assert send("/reset", [("place", "kinds.web.fixed"), ("was", "a"), ("from", "kinds.web.fixed"), ("at", "/problems")]).starts_with("409 ")
+        xfg.set(xfg.parse_ref("site.shop.fixed"), "b")?
+        assert get("/problems").contains("it is read-only, and takes the place of what kinds.web.fixed has")
+        assert send("/reset", [("place", "site.shop.fixed"), ("was", "b"), ("from", "site.shop.fixed"), ("at", "/problems")]).starts_with("303 ")
+        assert value("site.shop.fixed")? == "a"
         assert send("/rule", [("at", "kinds.web.port"), ("name", "value"), ("value", "1")]).starts_with("409 ")
         assert send("/rule", [("at", "kinds.web.port"), ("name", "form-type"), ("value", "node")]).starts_with("409 ")
     }
@@ -412,7 +419,7 @@ test "pages described in the model are drawn, and used without paths" {
         assert value("shapes.squareA.color")? == "red"
         // What breaks a rule is refused as a whole.
         assert send("/ui/new", [("view", "ui.shapes"), ("holder", ""), ("kind", "kinds.round")]) == "303 /ui?view=ui.shapes&item=shapes.roundA"
-        assert send("/ui/save", [("view", "ui.shapes"), ("place", "shapes.roundA"), ("was.color", "red"), ("from.color", "kinds.shape.color"), ("value.color", "blue"), ("was.size", ""), ("from.size", ""), ("value.size", "12")]).contains("at most 9")
+        assert send("/ui/save", [("view", "ui.shapes"), ("place", "shapes.roundA"), ("was.color", "red"), ("from.color", "kinds.shape.color"), ("value.color", "blue"), ("was.size", ""), ("from.size", ""), ("value.size", "12")]).contains("&#39;12&#39; is above 9")
         assert value("shapes.roundA.color")? == "red"
         // Without a kind, and in an order that can be changed.
         for n in ["one", "two"] {

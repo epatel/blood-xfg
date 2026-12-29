@@ -129,7 +129,7 @@ They are quoted as in a shell, with `#` for comments, but nothing is expanded: `
 is. If one fails, xfg tells its line and saves nothing.
 
 For scripts, every command ends with 0 when it did what it says, 1 when it failed, and 2 when it was written wrong.
-`xfg check` ends with 1 when there is something to fix, and `xfg try` when the files couldn't be made or something new
+`xfg check` ends with 1 when there is something to fix, `xfg gen` too, and `xfg try` when the files couldn't be made or something new
 would break a rule. `xfg try do FILE && xfg do FILE` therefore only saves what does well.
 
 ## Templates
@@ -197,7 +197,7 @@ rule on a kind covers every node of that kind:
 | `form-kind` | the path of a kind: it has to name a node of that kind, and forms offer those there are |
 | `form-label` | what to call it, instead of its name |
 | `form-required` | `yes` or `true`: it has to be set |
-| `form-readonly` | `yes` or `true`: it can't be changed in the browser |
+| `form-readonly` | `yes` or `true`: it stays as its kind has it. It can't be changed in the browser, and a value that takes its place elsewhere is something to fix |
 
 ```sh
 xfg set 'kinds.web.port#form-type' int
@@ -210,7 +210,7 @@ has to follow the rule, and a form has an item on each line, or boxes to tick wh
 
 The browser makes a fitting field of it, refuses a value that breaks its rule, and lists what is left under
 "To fix". `xfg set` says so when the value breaks its rule or can't be worked out, but saves it all the same, and `xfg gen`
-doesn't look at rules; run `xfg check` first to have a script stop. What a
+writes nothing until it is put right. `xfg check` also tells when the files can't be made for another reason, such as a `%fail`. What a
 kind itself lacks is not listed, since that is for the nodes of the kind to fill in. A value that can't be
 worked out without a template is not listed there.
 

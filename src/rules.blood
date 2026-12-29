@@ -15,7 +15,7 @@ namespace xfg
 //   form-each      on a node: the kind that all in it are of; see each.blood
 //   form-kind      it has to be the path of a node that is a kind of this one
 //   form-required  yes or true: it has to be set
-//   form-readonly  yes or true: it can't be changed in a form
+//   form-readonly  yes or true: only the kind can change it, and not in a form
 //
 // A value that is a number, true or false needs no rule for that; see `follow_kind`. Of a list, each
 // item has to follow the rule.
@@ -256,7 +256,7 @@ fn wrong_numbers(rule: Rule) -> str {
     let whole = rule.kind == "int"
     for part in [("form-min", rule.min.clone()), ("form-max", rule.max.clone()), ("form-step", rule.step.clone())] {
         if part.1 is .Some(text) {
-            if parse_int(text).is_none() && (whole || !is_number(text)) {
+            if !is_number_of(rule.kind, text) {
                 return "its ${part.0} is '$text', not a ${if whole { "whole " } else { "" }}number"
             }
         }
@@ -390,6 +390,9 @@ pub fn complaint(t: Tree, r: Ref, rule: Rule) -> Option<str> fails { Error } {
     if !rule.broken.is_empty() {
         return .Some(rule.broken.clone())
     }
+    if wrong_place(t, r, rule)? is .Some(what) {
+        return .Some(what.clone())
+    }
     if raw.is_empty() || (rule.list && raw == "[]") {
         if rule.required {
             return .Some("it has to be set")
@@ -423,6 +426,64 @@ pub fn complaint(t: Tree, r: Ref, rule: Rule) -> Option<str> fails { Error } {
     .None
 }
 
+/// Whether `text` is a number as nearly every language writes it, so not `007` or `+7`, and a whole one for `int`.
+fn is_number_of(kind: str, text: str) -> bool {
+    is_number(text) && !(kind == "int" && text.contains("."))
+}
+
+fn is_below(value: str, least: Option<str>) -> bool {
+    if least is .Some(low) { below(value, low) } else { false }
+}
+
+fn is_above(value: str, most: Option<str>) -> bool {
+    if most is .Some(high) { below(high, value) } else { false }
+}
+
+/// What is wrong with a value that has to be a number.
+fn wrong_number(rule: Rule, value: str) -> Option<str> {
+    if !is_number_of(rule.kind, value) {
+        if parse_int(value) is .Some(n) {
+            return .Some("'$value' isn't how most languages write a number; use $n")
+        }
+        return .Some("'$value' is not ${expects(rule)}")
+    }
+    if is_below(value, rule.min) {
+        return .Some("'$value' is below ${rule.min ?? ""}")
+    }
+    if is_above(value, rule.max) {
+        return .Some("'$value' is above ${rule.max ?? ""}")
+    }
+    .None
+}
+
+/// Says so when a value takes the place of one that is read-only. A kind can still change what it has from
+/// another kind, since what is of it then has that.
+pub fn wrong_place(t: Tree, r: Ref, rule: Rule) -> Option<str> fails { Error } {
+    if !rule.readonly {
+        return .None
+    }
+    let from = sources(t, split_path(r.path)?)
+    let at: u64 = 0
+    while at < from.len() && !t.nodes[from[at]].attrs.contains(r.attr) {
+        at += 1
+    }
+    // The rule only covers what is above it, so one that is written along with the value says nothing about that.
+    for i in 0..std.num.min(at + 1, from.len()) {
+        if t.nodes[from[i]].attrs.contains("form-readonly") {
+            return .None
+        }
+    }
+    if at >= from.len() || in_kind(t, path_of(t, from[at]))? {
+        return .None
+    }
+    for i in at + 1..from.len() {
+        if !(text_at(t, from[i], r.attr) ?? "").is_empty() {
+            return .Some("it is read-only, and takes the place of what ${path_of(t, from[i])} has")
+        }
+    }
+    .None
+}
+
 /// What is wrong with one value, worked out, or with an item of a list.
 fn misfit(t: Tree, rule: Rule, value: str) -> Option<str> {
     let fits = true
@@ -436,9 +497,9 @@ fn misfit(t: Tree, rule: Rule, value: str) -> Option<str> {
     } else if rule.kind == "color" {
         fits = is_color(value)
     } else if rule.kind == "int" || rule.kind == "number" {
-        let low = rule.min.clone() ?? value
-        let high = rule.max.clone() ?? value
-        fits = (parse_int(value).is_some() || (rule.kind == "number" && is_number(value))) && !below(value, low) && !below(high, value)
+        if wrong_number(rule, value) is .Some(what) {
+            return .Some(what.clone())
+        }
     }
     if fits && !rule.pattern.is_empty() && !looks_like(rule.pattern, value) {
         return .Some("'$value' is not of the form ${rule.pattern}")

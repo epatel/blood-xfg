@@ -240,7 +240,8 @@ fn rows(mut b: html.Buffer, list: Vec<Row>, at: str) -> () {
             if r.hides is .Some(base) {
                 node_link(mut b, xfg.parse_ref(base).path, base)
             }
-            if !r.rule.readonly {
+            // What takes the place of a read-only one can be taken away.
+            if !r.rule.readonly || (r.hides.is_some() && !r.complaint.is_empty()) {
                 b.open("form", [("method", "post"), ("action", "/reset")])
                 seen(mut b, r, at)
                 b.element("button", [("class", "quiet")], if r.hides.is_some() { "Use inherited" } else { "Remove" })
