@@ -197,7 +197,7 @@ fn set_paths(c: Xfg, steps: Vec<Step>) -> Vec<str> {
 }
 
 /// What is wrong with the values that were set, as things are after all of it.
-fn wrong_sets(t: Tree, c: Xfg, steps: Vec<Step>) -> Vec<str> fails { Error } {
+fn wrong_sets(t: Tree, lib: Vec<Template>, c: Xfg, steps: Vec<Step>) -> Vec<str> fails { Error } {
     let paths: Vec<str> = []
     if c is .Set { path, .. } {
         paths.push(path.clone())
@@ -222,7 +222,7 @@ fn wrong_sets(t: Tree, c: Xfg, steps: Vec<Step>) -> Vec<str> fails { Error } {
     }
     for path in paths {
         let r = parse_ref(path)
-        if wrong_with(t, r)? is .Some(what) {
+        if wrong_with(t, lib, r)? is .Some(what) {
             // As `xfg check` says it.
             out.push("${if r.attr == EACH { r.path.clone() } else { ref_text(r) }}: $what")
         }
@@ -240,7 +240,7 @@ struct Tried {
 fn tell_wrong() -> () needs { Home, sql.Db, std.sys.Fs, std.sys.Stdio } fails { sql.Error, std.sys.IoError, Error } {
     let t = load_with_files()?
     let lib = templates()?
-    let out = wrong_values(t)?
+    let out = all_wrong(t, lib)?
     let made = make_files(t, lib)
     if !made.wrong.is_empty() {
         out.push("the files can't be made: ${made.wrong}")
@@ -279,12 +279,12 @@ fn try_command(c: Xfg, steps: Vec<Step>) -> () needs { Home, sql.Db, std.sys.Clo
     }
     let t = load_with_files()?
     let before = make_files(t, templates()?)
-    let was = wrong_values(t)?
+    let was = all_wrong(t, templates()?)?
     std.sys.Stdio.write_out("Only tried: nothing is saved.\n")?
     run_steps(c, steps)?
     let next = load_with_files()?
-    let now = wrong_values(next)?
-    for line in wrong_sets(next, c, steps)? {
+    let now = all_wrong(next, templates()?)?
+    for line in wrong_sets(next, templates()?, c, steps)? {
         if !now.contains(line) { now.push(line.clone()) }
     }
     let after = make_files(next, templates()?)
@@ -302,7 +302,7 @@ fn ref_text(r: Ref) -> str {
 /// Says so when a value that was just set is wrong. It is saved all the same, since what it needs may come next.
 fn warn(c: Xfg, steps: Vec<Step>, before: Made) -> () needs { Home, sql.Db, std.sys.Fs, std.sys.Stdio } fails { sql.Error, Error } {
     if c is .Set { .. } || c is .Isa { .. } || !steps.is_empty() {
-        for line in wrong_sets(load_with_files()?, c, steps)? {
+        for line in wrong_sets(load_with_files()?, templates()?, c, steps)? {
             std.sys.Stdio.eprintln("xfg: saved, but $line")
         }
         for d in doubts_about(load_with_files()?, templates()?, set_paths(c, steps))? {

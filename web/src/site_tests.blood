@@ -955,6 +955,10 @@ test "a node and a value are removed from a file" {
         assert send("/undo", [("id", undo_id()?), ("at", "/problems")]).starts_with("303 /problems?did=")
         assert get("/problems").contains("Nothing to fix")
         assert value("site.blog.port")? == "81"
+        // What no template reads stops nothing, but is told of.
+        xfg.set(xfg.parse_ref("site.blog.odd"), "$$(gone)")?
+        let page = get("/problems")
+        assert page.contains("Nothing to fix") && page.contains("Can&#39;t be worked out</h2>") && page.contains("not found: gone")
     }
 }
 

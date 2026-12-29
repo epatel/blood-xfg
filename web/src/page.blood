@@ -455,6 +455,18 @@ fn problems_page(f: Frame, t: xfg.Tree, x: ToFix, typed: Vec<str>) -> html.Html 
     if x.list.len() > MAX_HITS {
         b.element("p", [], "Only the first $MAX_HITS are shown.")
     }
+    if !x.unworked.is_empty() {
+        b.element("h2", [], "Can't be worked out")
+        b.element("p", [("class", "help")], "These stop nothing as long as no template reads them.")
+        for i in 0..std.num.min(x.unworked.len(), MAX_HITS) {
+            let p = x.unworked[i]
+            b.open("p", [])
+            node_link(mut b, p.path, p.path)
+            b.text(": ")
+            b.element("span", [("class", "wrong")], p.what)
+            b.close("p")
+        }
+    }
     if !x.doubts.is_empty() {
         b.element("h2", [], "Perhaps a mistake")
         b.element("p", [("class", "help")], "These stop nothing. A name can be more than its kind has, but nothing reads these. A rule that is written wrong does nothing.")

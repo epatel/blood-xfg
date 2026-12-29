@@ -47,7 +47,7 @@ test "without names it is about what is there, and another kind has to be of tha
         assert listed()? == "sites.blog: it is not a kinds.site, as all in sites has to be" && wrong_kind(load()?, "sites.blog")?.is_some()
         remove("sites.blog")?
         set(parse_ref("sites#form-each"), "kinds.nope")?
-        assert listed()? == "sites: its form-each 'kinds.nope' is not there" && wrong_with(load()?, parse_ref("sites#form-each"))?.is_some()
+        assert listed()? == "sites: its form-each 'kinds.nope' is not there" && wrong_with(load()?, [], parse_ref("sites#form-each"))?.is_some()
         // A kind of itself is not made of what it is in.
         set(parse_ref("sites#form-each"), "sites.shop")?
         set(parse_ref("sites.shop#form-each"), "sites.new")?

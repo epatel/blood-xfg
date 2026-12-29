@@ -131,7 +131,7 @@ pub fn show_model(t: Tree, lib: Vec<Template>) -> str fails { Error } {
     }
     let wrong = problems(t)?
     if !wrong.is_empty() {
-        out.push("\n${number_of(wrong.len(), "value breaks its rule", "values break their rules")} (xfg check): ${wrong[0].path}: ${wrong[0].what}\nxfg gen makes the files all the same.\n")
+        out.push("\n${number_of(wrong.len(), "value breaks its rule", "values break their rules")} (xfg check): ${wrong[0].path}: ${wrong[0].what}\nxfg gen writes nothing until that is put right.\n")
     }
     out.push("\nTo change it:\n")
     table([
@@ -234,7 +234,9 @@ fn is_new_kind(t: Tree, parts: Vec<str>) -> bool {
     let up = parts.clone()
     while !up.is_empty() {
         let base = split_path(kind_at(t, up)) ?? []
-        let own = path_of(t, (sources(t, up))[0]) == std.text.join(up, ".")
+        let from = sources(t, up)
+        // What isn't there is no kind, but what it would be in can be one.
+        let own = !from.is_empty() && path_of(t, from[0]) == std.text.join(up, ".")
         let _ = up.pop() ?? ""
         if own && !base.is_empty() {
             let _ = base.pop() ?? ""

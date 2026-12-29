@@ -1,0 +1,66 @@
+namespace xfg
+
+fn found_wrong(lib: Vec<Template>) -> Vec<str> needs { sql.Db } fails { sql.Error, Error } {
+    all_wrong(load()?, lib)?
+}
+
+fn one_template(body: str) -> Vec<Template> {
+    [Template { name: "t", body: body.clone(), entry: true }]
+}
+
+test "a limit that a role lacks what it needs for is left to the hosts of it" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["kinds { host { memory { form-type = \"int\" } needed { value = \"$$(sum:memory,runs)\" form-max = \"$$(^.memory)\" } runs { value = \"$$(where:services,on=this)\" } } } roles { web { isa = \"kinds.host\" } } hosts { w1 { isa = \"roles.web\" memory { value = 100 } } } services { a { on { value = [\"roles.web\"] } memory { value = 90 } } }"])?
+        assert found_wrong([])?.is_empty()
+        set(parse_ref("services.a.memory"), "101")?
+        assert found_wrong([])? == ["hosts.w1.needed: '101' is above 100"]
+        // A host has to have it, and a name that nothing has is wrong in the role too.
+        unset(parse_ref("hosts.w1.memory"))?
+        assert found_wrong([])? == ["hosts.w1.needed: its form-max can't be worked out: not found: ^.memory, in the value of kinds.host.needed#form-max"]
+        set(parse_ref("kinds.host.needed#form-max"), "$$(^.momery)")?
+        assert found_wrong([])?[0].starts_with("roles.web.needed: its form-max can't be worked out")
+    }
+}
+
+test "what can't be worked out is told of, unless a template sets what it needs" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["kinds { web { url { value = \"http://$$(host)/\" } } } site { shop { isa = \"kinds.web\" } } b { value = \"$$(site.shop.url)x\" }"])?
+        let both = ["site.shop.url: it can't be worked out: not found: host, in the value of kinds.web.url", "b: it can't be worked out: not found: host, in the value of kinds.web.url"]
+        assert found_wrong([])? == both
+        assert found_wrong(one_template("%note% %set:host=a%\n%set:hosts=a%\nhost\n"))? == both
+        for body in ["%set:host=a%\n", "%set:site.shop#$$(x)=a%\n", "%include:t|host=a%\n"] {
+            assert found_wrong(one_template(body))?.is_empty()
+        }
+        // It breaks no rule, so the files can be made.
+        assert problems(load()?)?.is_empty()
+        set(parse_ref("site.shop.host"), "a")?
+        assert found_wrong([])?.is_empty()
+        set(parse_ref("b"), "$$(calc:x+1)")?
+        assert found_wrong([])?.len() == 1 && wrong_with(load()?, [], parse_ref("b"))?.is_some()
+    }
+}
+
+test "what has to be set can't be worked out to nothing, except in a kind" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["kinds { db { at { value = \"$$(where:hosts,runs=this)\" form-required = \"yes\" } name { value = \"$$(label)\" form-required = \"yes\" } label { value = \"\" } } } roles { main { isa = \"kinds.db\" } } dbs { a { isa = \"roles.main\" label { value = \"x\" } } } hosts { h { runs { value = [\"dbs.a\"] } } }"])?
+        assert found_wrong([])?.is_empty()
+        set(parse_ref("hosts.h.runs"), "[]")?
+        assert found_wrong([])? == ["dbs.a.at: it has to be set, and what it is worked out from gives nothing"]
+    }
+}
+
+test "a kind is judged alike when it is set and when all is checked" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["kinds { db { count { form-type = \"int\" form-min = 1 } } } dbs { a { isa = \"kinds.db\" n { value = 1 } } } n { value = 0 }"])?
+        set(parse_ref("kinds.db.count"), "$$(calc:$$(n))")?
+        assert found_wrong([])?.is_empty() && wrong_with(load()?, [], parse_ref("kinds.db.count"))?.is_none()
+        // What it says itself is still looked at.
+        set(parse_ref("kinds.db.count"), "0")?
+        assert wrong_with(load()?, [], parse_ref("kinds.db.count"))? == .Some("'0' is below 1")
+        assert found_wrong([])? == ["kinds.db.count: '0' is below 1"]
+    }
+}

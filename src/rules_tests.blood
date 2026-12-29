@@ -160,7 +160,7 @@ test "a text has to be of a form" {
         // One that can't be read is said when it is set, and can't end what is put around it.
         for bad in ["(", "a)|(b", "(a"] {
             set(parse_ref("host.name#form-pattern"), bad)?
-            assert (wrong_with(load()?, parse_ref("host.name#form-pattern"))? ?? "").contains("can't be read: ")
+            assert (wrong_with(load()?, [], parse_ref("host.name#form-pattern"))? ?? "").contains("can't be read: ")
             assert listed()?.contains("host.name: its form-pattern")
         }
     }
@@ -173,7 +173,7 @@ test "what is in a node has to be called something that is allowed" {
         assert listed()? == ""
         set(parse_ref("a.notes.4"), "y")?
         assert listed()? == "a.notes.4: it can't be called '4' there, only one of 1, 2, 3"
-        assert (wrong_with(load()?, parse_ref("a.notes.4"))? ?? "").starts_with("it can't be called '4'")
+        assert (wrong_with(load()?, [], parse_ref("a.notes.4"))? ?? "").starts_with("it can't be called '4'")
         assert problems(load()?)?[0].name
         remove("a.notes.4")?
         clear_isa("odd.left.deep")?
@@ -195,17 +195,17 @@ test "an empty value is told of where it is written" {
         read_texts(["kinds { step { p { value = \"100\" form-required = \"yes\" } } host { n { form-required = \"yes\" } m { value = \"\" form-required = \"yes\" } } } beat { isa = \"kinds.step\" } fill { isa = \"beat\" } z { value = \"a\" form-pattern = \"[a-z]+\" } y { form-pattern = \"[a-z]+\" } o { value = \"\" form-pattern = \"|[a-z]+\" }"])?
         assert listed()? == ""
         set(parse_ref("beat.p"), "")?
-        assert listed()? == "beat.p: it has to be set" && wrong_with(load()?, parse_ref("beat.p"))? == .Some("it has to be set")
+        assert listed()? == "beat.p: it has to be set" && wrong_with(load()?, [], parse_ref("beat.p"))? == .Some("it has to be set")
         unset(parse_ref("beat.p"))?
         // In a kind it is for others to fill in.
         set(parse_ref("kinds.host.n"), "")?
         assert listed()? == ""
         set_isa("h", "kinds.host")?
-        assert wrong_with(load()?, parse_ref("kinds.host.n"))?.is_none()
+        assert wrong_with(load()?, [], parse_ref("kinds.host.n"))?.is_none()
         assert listed()? == "h.n: it has to be set; h.m: it has to be set"
         remove("h")?
         set(parse_ref("z"), "")?
-        assert listed()? == "z: it is empty, which is not of the form [a-z]+" && wrong_with(load()?, parse_ref("z"))?.is_some()
+        assert listed()? == "z: it is empty, which is not of the form [a-z]+" && wrong_with(load()?, [], parse_ref("z"))?.is_some()
     }
 }
 
@@ -236,7 +236,7 @@ test "what is read-only stays as its kind has it" {
         assert problems(load()?)?.is_empty()
         set(parse_ref("h.a.free"), "5000")?
         assert [("${p.path}: ${p.what}") for p in problems(load()?)?] == ["h.a.free: it is read-only, and takes the place of what k.host.free has"]
-        assert wrong_with(load()?, parse_ref("h.a.free"))?.is_some()
+        assert wrong_with(load()?, [], parse_ref("h.a.free"))?.is_some()
         // One with a rule of its own is free to say what it likes.
         for own in ["no", "yes"] {
             set(parse_ref("h.a.free#form-readonly"), own)?

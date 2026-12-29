@@ -49,6 +49,8 @@ pub struct Rule {
     pub list: bool
     /// What is wrong with the rule itself, or empty.
     pub broken: str
+    /// It is only broken because something isn't there that other nodes have, as a kind may lack it.
+    pub lacks: bool = false
 }
 
 pub fn rule_names() -> Vec<str> {
@@ -154,6 +156,7 @@ pub fn rule_of(t: Tree, path: str) -> Rule fails { Error } {
         } catch {
             e => {
                 rule.waits = rule.waits || name == "form-choices"
+                rule.lacks = e.kind == .NotFound && (rule.lacks || rule.broken.is_empty()) && is_known(t, missing_name(e))
                 rule.broken = "its $name can't be worked out: ${describe(e)}${beside(t, parts, e)}"
                 continue
             }
@@ -385,10 +388,21 @@ fn is_color(value: str) -> bool {
 }
 
 /// What is wrong with the value of `r` under a rule. A value that can't be worked out is let through:
-/// it may depend on what a template sets.
+/// it may depend on what a template sets. So is what a kind works out from what those of it say.
 pub fn complaint(t: Tree, r: Ref, rule: Rule) -> Option<str> fails { Error } {
+    complaint_in(t, r, rule, base_at(t, split_path(r.path)?))?
+}
+
+/// As [[xfg.complaint]], for a place that is known to be in a kind or not.
+fn complaint_in(t: Tree, r: Ref, rule: Rule, base: Base) -> Option<str> fails { Error } {
     let found = lookup(t, split_path(r.path)?, r.attr)
     let raw = if found is .Some(f) { f.value.clone() } else { "" }
+    if base == .Only && r.attr == "value" && raw.contains("$(") {
+        return .None
+    }
+    if base != .Free && rule.lacks {
+        return .None
+    }
     if rule.waits && raw.is_empty() {
         return if rule.required { .Some("it has to be set") } else { .None }
     }
@@ -416,7 +430,17 @@ pub fn complaint(t: Tree, r: Ref, rule: Rule) -> Option<str> fails { Error } {
         }
     }
     try {
-        unfit(t, rule, typed_value_of(t, r)?)?
+        let value = typed_value_of(t, r)?
+        if value.text.is_empty() || value.text == "[]" {
+            // What nothing is of yet, or what is placed on a kind, may well be empty.
+            if base != .Free {
+                return .None
+            }
+            if rule.required {
+                return .Some("it has to be set, and what it is worked out from gives nothing")
+            }
+        }
+        unfit(t, rule, value)?
     } catch {
         e => {
             // What isn't found may be set by a template. The others are wrong whatever a template does.
@@ -455,9 +479,14 @@ fn said_again(items: Vec<Value>) -> Option<str> {
     .None
 }
 
+/// The path that wasn't found, without what is said about it.
+fn missing_name(e: Error) -> str {
+    e.what[0..e.what.find(",") ?? e.what.len()].clone()
+}
+
 /// A rule sees paths from its own value, so one that is only beside that isn't found. Says how to write it.
 fn beside(t: Tree, parts: Vec<str>, e: Error) -> str {
-    let name = e.what[0..e.what.find(",") ?? e.what.len()].clone()
+    let name = missing_name(e)
     let there: Option<Option<Vec<str>>> = if e.kind == .NotFound && !name.starts_with("^") && !name.contains(" ") { try resolve(t, parts, "^.$name") } else { .None }
     if there is .Some(.Some(_)) { ". Did you mean '$$(^.$name)'?" } else { "" }
 }
@@ -543,6 +572,31 @@ fn misfit(t: Tree, rule: Rule, value: str) -> Option<str> {
     if fits { .None } else { .Some("'$value' is not ${expects(rule)}") }
 }
 
+/// Whether a place is in something that others are of, by what is stored alone.
+fn base_at(t: Tree, parts: Vec<str>) -> Base {
+    if is_new_kind(t, parts) {
+        return .Only
+    }
+    let at: u64 = 0
+    let base: Base = .Free
+    for name in parts {
+        let .Some(id) = own_child(t, at, name) else {
+            return base
+        }
+        at = id
+        let built_on = false
+        for n in t.nodes {
+            if n.isa is .Some(of) {
+                built_on = built_on || of == at
+            }
+        }
+        if built_on && base != .Only {
+            base = if is_something(t, at) { .Also } else { .Only }
+        }
+    }
+    base
+}
+
 /// Whether the place is stored in a node that others are a kind of. What is missing there is for those
 /// others to fill in.
 pub fn in_kind(t: Tree, path: str) -> bool fails { Error } {
@@ -613,6 +667,17 @@ pub fn problems(t: Tree) -> Vec<Problem> fails { Error } {
 
 /// As [[xfg.problems]], for what is in one stored node.
 pub fn problems_in(t: Tree, path: str) -> Vec<Problem> fails { Error } {
+    look_over(t, path)?.problems
+}
+
+/// What there is to say of the values in a place.
+struct Seen {
+    problems: Vec<Problem>
+    /// The places, not in a kind, with a value that refers to others and that no rule complains about.
+    loose: Vec<str>
+}
+
+fn look_over(t: Tree, path: str) -> Seen fails { Error } {
     let bases = Set.new<u64>()
     for n in t.nodes {
         if n.isa is .Some(base) {
@@ -621,12 +686,17 @@ pub fn problems_in(t: Tree, path: str) -> Vec<Problem> fails { Error } {
     }
     offered(t, mut bases)?
     unused(t, mut bases)
-    let out: Vec<Problem> = []
+    let seen = Seen { problems: [], loose: [] }
     let above: Vec<u64> = []
     let from: Vec<u64> = if path.is_empty() { [0] } else { sources(t, split_path(path)?) }
     if !from.is_empty() {
-        visit(t, bases, path, from, true, .Free, mut above, mut out)?
+        visit(t, bases, path, from, true, .Free, mut above, mut seen)?
     }
+    Seen { problems: only_written(t, seen.problems)?, loose: seen.loose.clone() }
+}
+
+/// Leaves out what is inherited from a place that the same is said of.
+fn only_written(t: Tree, out: Vec<Problem>) -> Vec<Problem> fails { Error } {
     let written = Set.new<str>()
     for p in out {
         let _ = written.insert("${p.path}: ${p.what}")
@@ -679,7 +749,7 @@ fn takes_away(t: Tree, from: Vec<u64>) -> bool {
 }
 
 /// `from` is what [[xfg.sources]] gives for `path`, and `own` whether the node is stored right there.
-fn visit(t: Tree, bases: Set<u64>, path: str, from: Vec<u64>, own: bool, around: Base, mut above: Vec<u64>, mut out: Vec<Problem>) -> () fails { Error } {
+fn visit(t: Tree, bases: Set<u64>, path: str, from: Vec<u64>, own: bool, around: Base, mut above: Vec<u64>, mut seen: Seen) -> () fails { Error } {
     // A node inside itself by way of its kind would go on forever.
     if above.contains(from[0]) {
         return
@@ -694,16 +764,20 @@ fn visit(t: Tree, bases: Set<u64>, path: str, from: Vec<u64>, own: bool, around:
             ruled = ruled || t.nodes[id].attrs.contains(name)
         }
     }
+    let found = lookup(t, split_path(path)?, "value")
+    let raw = if found is .Some(f) { f.value.clone() } else { "" }
+    let wrong = false
     if ruled {
-        let found = lookup(t, split_path(path)?, "value")
-        let raw = if found is .Some(f) { f.value.clone() } else { "" }
         // What a kind works out may need what those of it say.
         let bare = (raw.is_empty() || raw == "[]") && !(base == .Also && own && takes_away(t, from))
-        let skip = (base != .Free && bare) || (base == .Only && raw.contains("$("))
-        let what: Option<str> = if skip { .None } else { complaint(t, Ref { path: path.clone(), attr: "value" }, rule_of(t, path)?)? }
+        let what: Option<str> = if base != .Free && bare { .None } else { complaint_in(t, Ref { path: path.clone(), attr: "value" }, rule_of(t, path)?, base)? }
         if what is .Some(w) {
-            out.push(Problem { path: path.clone(), what: w.clone() })
+            wrong = true
+            seen.problems.push(Problem { path: path.clone(), what: w.clone() })
         }
+    }
+    if base == .Free && !wrong && raw.contains("$(") {
+        seen.loose.push(path.clone())
     }
     above.push(from[0])
     let names: Vec<str> = []
@@ -737,16 +811,16 @@ fn visit(t: Tree, bases: Set<u64>, path: str, from: Vec<u64>, own: bool, around:
                 let there: Option<Option<Vec<str>>> = if first == inner { .None } else { try allowed_names(t, above_of(first)) }
                 let elsewhere = if there is .Some(.Some(list)) { !list.contains(name) } else { false }
                 if !known.contains(name) && !elsewhere {
-                    out.push(Problem { path: inner, what: not_called(name, known), name: true })
+                    seen.problems.push(Problem { path: inner, what: not_called(name, known), name: true })
                 }
             }
         } catch {
-            e => if base != .Only { out.push(Problem { path: path.clone(), what: "its $NAMES can't be worked out: ${describe(e)}", name: true }) }
+            e => if base != .Only { seen.problems.push(Problem { path: path.clone(), what: "its $NAMES can't be worked out: ${describe(e)}", name: true }) }
         }
     }
     if wrong_each(t, split_path(path)?) is .Some(what) {
         if own && t.nodes[from[0]].attrs.contains(EACH) {
-            out.push(Problem { path: path.clone(), what: what.clone(), name: true })
+            seen.problems.push(Problem { path: path.clone(), what: what.clone(), name: true })
         }
     } else if each_kind(t, split_path(path)?).is_some() {
         for name in names {
@@ -755,7 +829,7 @@ fn visit(t: Tree, bases: Set<u64>, path: str, from: Vec<u64>, own: bool, around:
             // One that is inherited is listed where it is, if that is wrong too.
             if wrong_kind(t, inner)? is .Some(what) {
                 if first == inner || wrong_kind(t, first)?.is_none() {
-                    out.push(Problem { path: inner, what: what.clone(), name: true })
+                    seen.problems.push(Problem { path: inner, what: what.clone(), name: true })
                 }
             }
         }
@@ -763,7 +837,7 @@ fn visit(t: Tree, bases: Set<u64>, path: str, from: Vec<u64>, own: bool, around:
     for name in names {
         let list = below.remove(name) ?? []
         let here = own && t.nodes[list[0]].parent == from[0]
-        visit(t, bases, if path.is_empty() { name.clone() } else { "$path.$name" }, list, here, base, mut above, mut out)?
+        visit(t, bases, if path.is_empty() { name.clone() } else { "$path.$name" }, list, here, base, mut above, mut seen)?
     }
     let _ = above.pop() ?? 0
 }

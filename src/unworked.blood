@@ -1,0 +1,83 @@
+namespace xfg
+
+// A value that refers to what isn't there can't be worked out. Nothing says so until a template reads it, so
+// `xfg check` tells of those too. A template can set what a value refers to, and then it is as it should be.
+
+/// The last names of all that templates set, or nothing when one sets a name that is worked out: then it can be any.
+fn names_set(lib: Vec<Template>) -> Option<Set<str>> {
+    let out = Set.new<str>()
+    for x in lib {
+        for line in x.body.lines() {
+            let start = line.trim()
+            let parts: Vec<str> = if start.starts_with("%set:") { [start["%set:".len()..start.len()].clone()] } else if start.starts_with("%include:") { start.split("|") } else { [] }
+            // What comes before the first `|` is the template.
+            let first: u64 = if start.starts_with("%include:") { 1 } else { 0 }
+            for i in first..parts.len() {
+                let name = parts[i][0..parts[i].find("=") ?? parts[i].len()].trim().clone()
+                if name.contains("$(") {
+                    return .None
+                }
+                let _ = out.insert(last_part(name))
+            }
+        }
+    }
+    .Some(out)
+}
+
+/// The name that a reference ends with, that of an attribute if it has one.
+fn last_part(name: str) -> str {
+    let r = parse_ref(name)
+    if r.attr != "value" {
+        return r.attr.clone()
+    }
+    let parts = r.path.split(".")
+    parts[parts.len() - 1].clone()
+}
+
+/// Whether a template sets something that a value, or the one that is wrong in it, mentions.
+fn may_be_set(t: Tree, r: Ref, e: Error, names: Set<str>) -> bool fails { Error } {
+    let words = Set.new<str>()
+    add_words(missing_name(e), mut words)
+    if lookup(t, split_path(r.path)?, r.attr) is .Some(f) {
+        add_words(f.value, mut words)
+    }
+    let inside: Option<u64> = try e.what.find(IN_VALUE)
+    if inside is .Some(at) {
+        let inner = parse_ref(e.what[at + IN_VALUE.len()..e.what.len()].clone())
+        if lookup(t, split_path(inner.path)?, inner.attr) is .Some(f) {
+            add_words(f.value, mut words)
+        }
+    }
+    for w in words.items_view() {
+        if names.contains(w) {
+            return true
+        }
+    }
+    false
+}
+
+/// Why a value can't be worked out, unless a template may set what it needs.
+pub fn unworked(t: Tree, lib: Vec<Template>, r: Ref) -> Option<str> fails { Error } {
+    try {
+        let _ = typed_value_of(t, r)?
+        .None
+    } catch {
+        e => {
+            let sets = names_set(lib)
+            let let_through = if sets is .Some(names) { may_be_set(t, r, e, names)? } else { true }
+            if let_through { .None } else { .Some("it can't be worked out: ${describe(e)}") }
+        }
+    }
+}
+
+/// The values, not in a kind, that can't be worked out, and that no rule complains about. They don't stop the
+/// files, since those that are made may not need them.
+pub fn all_unworked(t: Tree, lib: Vec<Template>) -> Vec<Problem> fails { Error } {
+    let out: Vec<Problem> = []
+    for path in look_over(t, "")?.loose {
+        if unworked(t, lib, Ref { path: path.clone(), attr: "value" })? is .Some(what) {
+            out.push(Problem { path: path.clone(), what: what.clone() })
+        }
+    }
+    only_written(t, out)?
+}

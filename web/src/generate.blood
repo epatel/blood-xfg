@@ -118,6 +118,8 @@ struct ToFix {
     list: Vec<xfg.Problem>
     /// What is perhaps wrong, which stops nothing.
     doubts: Vec<xfg.Doubt>
+    /// What can't be worked out, which stops nothing either as long as no template reads it.
+    unworked: Vec<xfg.Problem>
     /// Why the files can't be made, or empty, and the line of the template that says so.
     wrong: str
     at: str
@@ -126,7 +128,7 @@ struct ToFix {
 
 fn to_fix(t: xfg.Tree, lib: Vec<xfg.Template>) -> ToFix fails { xfg.Error } {
     let made = xfg.make_files(t, lib)
-    ToFix { list: xfg.problems(t)?, doubts: xfg.doubts(t, lib)?, wrong: made.wrong.clone(), at: made.at.clone(), made: made.files.clone() }
+    ToFix { list: xfg.problems(t)?, doubts: xfg.doubts(t, lib)?, unworked: xfg.all_unworked(t, lib)?, wrong: made.wrong.clone(), at: made.at.clone(), made: made.files.clone() }
 }
 
 fn count_to_fix(x: ToFix) -> u64 {

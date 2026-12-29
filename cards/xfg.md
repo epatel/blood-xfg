@@ -20,7 +20,7 @@ setup files. One value can end up in many files, so change the description, not 
    `xfg from FILE:LINE` goes the other way: what made that line of a generated file, and how to change it.
 4. Put `try` before a command that changes something, `xfg try set PATH VALUE`, to see how the files would differ. It
    saves nothing. Then change it with `set`, `isa`, `rename`, `rm` or `template put`. Each is one change, and `xfg undo` takes back the last.
-5. `xfg check` lists the values that break their rules, why the files can't be made if so, and names that are perhaps written wrong. `xfg gen DIR` makes
+5. `xfg check` lists the values that break their rules or can't be worked out, why the files can't be made if so, and names that are perhaps written wrong. `xfg gen DIR` makes
    the files, unless a value breaks its rule. It replaces all of DIR,
    but only if xfg made it. If the project has a script for this, use that.
 6. When you find out why something is as it is, write it: `xfg set 'PATH#note' '…'`, or a `%note%` line at the
@@ -157,7 +157,8 @@ usual: `$(calc:($(n)+1)*2)`. Two sums with `<`, `>`, `<=` or `>=` between them g
 `$(item:N,PATH)` is what is at N in the list at PATH, and `$(index:TEXT,PATH)` where TEXT is in it, both counted from 0. If PATH has nodes and
 no list, it is their names: `$(index:$(this#name),sites)` is the place of a site. What isn't there is an error.
 With `where`, `all` and `sum` a host can say what services say of it, and have a rule about it: `needed` is `$(sum:memory,runs)`, with
-`#form-max` `$(^.memory)`. A node without the value is left out. A template goes through them with `%block:this.runs%` and `%local:$(this)%` in it.
+`#form-max` `$(^.memory)`. A node without the value is left out, and `$(runs#num)` counts the nodes in `runs`. In a template `%block:this.runs%` goes through the paths, so put `%local:$(this)%` inside it to read what each node has.
+A name is tried from the current node first: a value of your own called `hosts` hides the `hosts` at the top, which often ends in "refers to itself". Call it something else, such as `runs_on`.
 `$(format:04d,7)` is `0007`; also `x` for hexadecimal, and `s`.
 
 `\$(` is a plain `$(`, as a shell script needs: `cd "\$(dirname "$0")"`. A `$` without `(` is only that.

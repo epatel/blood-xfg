@@ -102,11 +102,14 @@ That is also how a rule goes for several nodes: work out a value from them, and 
 stop with `%fail`, which `xfg check` tells of as well.
 
 The nodes are those in a place, or those that a list names. What to read of each is a path from there, or `#name` and the like. A node
-that doesn't have it is left out. If nothing in the whole model has the name, that is an error, since it is then written wrong. In `where`, the
+that doesn't have it is left out, and `$(runs#num)` counts those in `runs`. If nothing in the whole model has the name, that is an error, since it is then written wrong. In `where`, the
 value is what is after the first `=`: a node, such as `this`, or a text or number that has to be the same.
 
 A template goes through them with `%block:this.runs%`, where `$(this)` is the path of one, and `%local:$(this)%` in it makes that the
 current node. `xfg from`, `xfg uses` and `xfg rename` follow all of these.
+
+A name is tried from the current node first. So if a service has a value called `hosts`, `$(where:hosts,runs=this)` beside it is about that
+value and not about the `hosts` at the top, and it can end in "refers to itself". Give the value another name, such as `runs_on`.
 
 ## Notes
 
@@ -247,8 +250,11 @@ A reference in a rule is seen from the value that has the rule, so `^` is the no
 The browser makes a fitting field of it, refuses a value that breaks its rule, and lists what is left under
 "To fix". `xfg set` says so when the value breaks its rule or can't be worked out, but saves it all the same, and `xfg gen`
 writes nothing until it is put right. `xfg check` also tells when the files can't be made for another reason, such as a `%fail`. What a
-kind itself lacks is not listed, since that is for the nodes of the kind to fill in. A value that can't be
-worked out without a template is not listed there.
+kind itself lacks is not listed, since that is for the nodes of the kind to fill in. The same goes for a rule that can't be worked
+out in a kind or a role because of that, and for what is worked out there and is empty.
+
+`xfg check` also lists each value that can't be worked out, and ends with 1 then, but `xfg gen` still makes the files if no template reads
+it. When a template sets something that the value refers to, with `%set` or `%include:..|NAME=..%`, it isn't listed.
 
 A node can have more in it than its kind says, for a template to ask for with `%ifdef:`. But when the kind doesn't
 have a name, and nothing reads it either, it is often written wrong. `xfg check` and "To fix" tell of those too:

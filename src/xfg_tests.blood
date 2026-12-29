@@ -144,8 +144,8 @@ test "template errors say what the line was run for, how it came there, and whic
         // Of values that refer to values it is the last one.
         assert why(t, "$$(a)\n") == "t:1: not found: gone, in the value of b"
         // Who asks for one value isn't told which.
-        assert wrong_with(t, parse_ref("b"))? == .Some("it can't be worked out, not found: gone")
-        assert wrong_with(t, parse_ref("a"))? == .Some("it can't be worked out, not found: gone, in the value of b")
+        assert wrong_with(t, [], parse_ref("b"))? == .Some("it can't be worked out: not found: gone")
+        assert wrong_with(t, [], parse_ref("a"))? == .Some("it can't be worked out: not found: gone, in the value of b")
     }
 }
 
