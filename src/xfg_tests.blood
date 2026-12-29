@@ -246,6 +246,12 @@ test "functions calculate, format and cut" {
     assert text_of("$(calc:()+1)").starts_with("syntax error: can't calculate")
     assert text_of("$(calc:(1/(2-2)))").contains("divides by zero")
     assert text_of("$(calc:(2147483647+1)-1)").starts_with("refused: ")
+    assert text_of("$(calc:1<2) $(calc:2<1) $(calc:2<2) $(calc:2<=2) $(calc:3>2) $(calc:2>2) $(calc:2>=2) $(calc:1>=2) $(calc:3<=2)") == "true false false true true false true false false"
+    assert text_of("$(calc:0.5<0.25) $(calc: -1.5 < 2*3 ) $(calc:(1+2)*3>=9) $(calc:10>9)") == "false true true true"
+    assert text_of("$(calc:1<2<3)") == "syntax error: can't calculate '1<2<3'"
+    assert text_of("$(calc:1<)") == "syntax error: can't calculate '1<'"
+    assert text_of("$(calc:(1<2))") == "syntax error: can't calculate '(1<2)'"
+    assert text_of("$(calc:1/0<2)") == "refused: '1/0' divides by zero"
     assert text_of("$(calc:1/0)") == "refused: '1/0' divides by zero"
     assert text_of("$(calc:2147483647*2)").starts_with("refused: ")
     assert text_of("$(calc:1+)").starts_with("syntax error: ")

@@ -57,7 +57,7 @@ const paint = root => {
   }
 };
 
-const TAKES = ['file', 'file+', 'include', 'answers', 'block', 'local', 'set', 'fail', 'ifdef', 'ifndef', 'ifreal', 'ifnreal', 'ifeq', 'ifneq', 'ifin', 'ifnin', 'ifisa', 'ifnisa'];
+const TAKES = ['file', 'file+', 'include', 'answers', 'block', 'local', 'set', 'fail', 'if', 'ifdef', 'ifndef', 'ifreal', 'ifnreal', 'ifeq', 'ifneq', 'ifin', 'ifnin', 'ifisa', 'ifnisa'];
 const BARE = ['endfile', 'endblock', 'endlocal', 'iflast', 'ifnlast', 'else', 'endif', 'note', 'answers'];
 // Where a tag begins and ends in its line, and what it says. As parse_tag in src/template.blood.
 const tagIn = line => {

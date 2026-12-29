@@ -134,3 +134,30 @@ test "a tag can say % and has nothing after it" {
         assert template("t")?.body == "%file:f%\n%set:S=5\\% $$(s.label) \\% $$(s.label)%\n$$(S)\n%endfile%\n"
     }
 }
+
+test "a template can ask which number is the lower one" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["s { port { value = 80 } big { value = 9007199254740993 } half { value = 0.5 } low { value = \"-3\" } day { value = \"2026-12-29\" } none { value = \"\" } sum { value = \"$$(calc:$$(s.port)+1)\" } }"])?
+        // Whether A is <, >, <= and >= B.
+        for (a, b, want) in [("s.port", "1024", "ynyn"), ("s.port", "80", "nnyy"), ("s.port", "9", "nyny"), ("9", "s.port", "ynyn"), ("s.half", "0.25", "nyny"), (" s.half ", " 1 ", "ynyn"), ("s.low", "-2", "ynyn"), ("s.port", "s.sum", "ynyn"), ("$$(s.port)", "$$(s.sum)", "ynyn"), ("s.port", "$$(calc:8*10-1)", "nyny"), ("s.big", "9007199254740992", "nyny"), ("calc:$$(s.port)/2", "41", "ynyn")] {
+            let body = ""
+            for sign in ["<", ">", "<=", ">="] {
+                body.push("%if:$a$sign$b%\ny\\\n%else%\nn\\\n%endif%\n")
+            }
+            assert written_by("$body\n")? == "$want\n"
+        }
+        for (asked, want) in [("s.day<5", "Refused: 's.day' is '2026-12-29', which is not a number"), ("5>s.none", "Refused: 's.none' is empty, and not a number"), ("s.x<1", "NotFound: s.x"), ("s.port=1", "Syntax: expected %if:a<b%"), ("s.port<", "Syntax: expected %if:a<b%"), ("<=1", "Syntax: expected %if:a<b%"), ("s.port<1<2", "NotFound: 1<2")] {
+            assert written_by("%if:$asked%\n%endif%\n")?.contains(want)
+        }
+        put_template(Template { name: "t", body: "%file:f%\n%if: s.port <= s.big%\nlow\n%endif%\n%if:$$(s.port)>$$(s.big)%\n%else%\nyes\n%endif%\n%endfile%\n", entry: true })?
+        let f = (generate_traced(load()?, templates()?)?)[0]
+        assert [x.place.clone() for x in f.marks[0].around[1].by] == ["s.port", "s.big"]
+        assert [x.place.clone() for x in f.marks[1].around[1].by] == ["s.port", "s.big"]
+        assert tag_words(f.marks[0].around[1]).starts_with("Only if ")
+        assert tag_words(f.marks[1].around[1]) == "Only if not 80>9007199254740993"
+        assert rename(load()?, "s.port", "door")?.look.is_empty()
+        assert rename(load()?, "s.big", "limit")?.look.is_empty()
+        assert template("t")?.body.contains("%if: s.door <= s.limit%\nlow\n%endif%\n%if:$$(s.door)>$$(s.limit)%")
+    }
+}

@@ -10,7 +10,20 @@
 
 $(machine.about#content)
 
-It plays at $(machine.tempo) beats a minute with the kit $($(machine.kit).title), which has $($(machine.kit).sounds#num) sounds.
+It plays at $(machine.tempo) beats a minute\
+%if:machine.tempo<90%
+, which is slow,\
+%endif%
+%if:machine.tempo>=140%
+, which is fast,\
+%endif%
+ with the kit $($(machine.kit).title), which has $($(machine.kit).sounds#num) sounds.
+%if:machine.swing>0%
+Every second step comes a little late, so it swings.
+%endif%
+%if:machine.volume<=0%
+Its volume is off, so nothing is heard.
+%endif%
 
 %ifnin:machine.rate=machine.usual_rates%
 Its sample rate is $(machine.rate), which some players don't take.

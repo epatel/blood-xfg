@@ -125,7 +125,7 @@ fn because(p: Place, more: Vec<Origin>) -> Vec<Origin> {
 const MAX_INCLUDES: u64 = 50
 
 fn with_arg() -> Vec<str> {
-    ["file", "file+", "include", "answers", "block", "local", "set", "fail", "ifdef", "ifndef", "ifreal", "ifnreal", "ifeq", "ifneq", "ifin", "ifnin", "ifisa", "ifnisa"]
+    ["file", "file+", "include", "answers", "block", "local", "set", "fail", "if", "ifdef", "ifndef", "ifreal", "ifnreal", "ifeq", "ifneq", "ifin", "ifnin", "ifisa", "ifnisa"]
 }
 
 fn without_arg() -> Vec<str> {
@@ -345,6 +345,10 @@ fn holds(t: Tree, r: Render, p: Place, tag: Tag) -> bool fails { Error } {
         }
         return there == (tag.word == "ifdef")
     }
+    if tag.word == "if" {
+        let o = order_in(tag.arg)?
+        return in_order(compared(t, r, p, o.left)?, o.sign, compared(t, r, p, o.right)?)
+    }
     let eq = tag.arg.find("=") ?? tag.arg.len()
     if eq == tag.arg.len() {
         fail error(.Syntax, "expected %${tag.word}:path=value%")
@@ -368,6 +372,65 @@ fn holds(t: Tree, r: Render, p: Place, tag: Tag) -> bool fails { Error } {
         return there == (tag.word == "ifin")
     }
     (left == right) == (tag.word == "ifeq")
+}
+
+/// What `%if:A<B%` compares, and where in it both are.
+struct Order {
+    left: str
+    left_at: u64
+    /// `<`, `>`, `<=` or `>=`.
+    sign: str
+    right: str
+    right_at: u64
+}
+
+/// Reads what `%if:..%` says. A sign inside of a `$(..)` belongs to that.
+fn order_in(arg: str) -> Order fails { Error } {
+    let at: u64 = 0
+    let depth: u64 = 0
+    while at < arg.len() && (depth > 0 || (arg.byte(at) != '<' && arg.byte(at) != '>')) {
+        if arg.byte(at) == '(' {
+            depth += 1
+        } else if arg.byte(at) == ')' && depth > 0 {
+            depth -= 1
+        }
+        at += 1
+    }
+    let after = if at + 1 < arg.len() && arg.byte(at + 1) == '=' { at + 2 } else { std.num.min(at + 1, arg.len()) }
+    let left = arg[0..at].trim().clone()
+    let right = arg[after..arg.len()].trim().clone()
+    if left.is_empty() || right.is_empty() {
+        fail error(.Syntax, "expected %if:a<b%, with <, >, <= or >=; %ifeq:path=value% asks if two are the same")
+    }
+    let right_at = after
+    while arg.byte(right_at) == ' ' || arg.byte(right_at) == '\t' {
+        right_at += 1
+    }
+    let left_at: u64 = 0
+    while arg.byte(left_at) == ' ' || arg.byte(left_at) == '\t' {
+        left_at += 1
+    }
+    Order { left, left_at, sign: arg[at..after].clone(), right, right_at }
+}
+
+/// Whether one side of `%if:A<B%` is a number as it is, or with its references worked out. Otherwise it is a path.
+fn is_plain_number(t: Tree, vars: Map<str, Value>, scope: Vec<str>, side: str) -> bool {
+    let made: Option<str> = try expand(t, vars, scope, side)
+    if made is .Some(n) { is_number(n.trim()) } else { false }
+}
+
+/// The number that one side of `%if:A<B%` stands for. A text such as a date isn't one, and comparing
+/// it as if it were would be wrong without a word.
+fn compared(t: Tree, r: Render, p: Place, side: str) -> str fails { Error } {
+    let made = expand(t, r.vars, p.scope, side)?.trim().clone()
+    if is_number(made) {
+        return made
+    }
+    let n = expand(t, r.vars, p.scope, "$($side)")?.trim().clone()
+    if !is_number(n) {
+        fail error(.Refused, if n.is_empty() { "'$side' is empty, and not a number" } else { "'$side' is '$n', which is not a number" })
+    }
+    n
 }
 
 /// Why something can't be gone through as a list: it isn't there, or it is something else.
@@ -413,6 +476,16 @@ fn is_of(t: Tree, r: Render, p: Place, what: str, kind: str) -> bool fails { Err
 fn reasons(t: Tree, r: Render, p: Place, tag: Tag) -> Vec<Origin> {
     if tag.word == "iflast" || tag.word == "ifnlast" {
         return []
+    }
+    if tag.word == "if" {
+        let read: Option<Order> = try order_in(tag.arg)
+        let out: Vec<Origin> = []
+        if read is .Some(o) {
+            for side in [o.left.clone(), o.right.clone()] {
+                join_origins(mut out, origins_of(t, r.vars, r.traces, p.scope, side, !is_plain_number(t, r.vars, p.scope, side)))
+            }
+        }
+        return out
     }
     let eq = tag.arg.find("=") ?? tag.arg.len()
     if !takes_two(tag.word) || eq == tag.arg.len() {

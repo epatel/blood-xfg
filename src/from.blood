@@ -147,6 +147,7 @@ pub fn tag_words(a: Around) -> str {
         "ifdef" | "ifndef" => if not { "Only if there is no ${a.says}" } else { "Only if there is ${a.says}" }
         "ifreal" | "ifnreal" => if not { "Only if ${a.says} is not set right there" } else { "Only if ${a.says} is set right there" }
         "ifeq" | "ifneq" => if not { "Only if ${a.says[0..eq]} is not $equal" } else { "Only if ${a.says[0..eq]} is $equal" }
+        "if" => "Only if ${if a.other { "not " } else { "" }}${a.says}"
         "ifin" | "ifnin" => if not { "Only if ${a.says[0..eq]} is not in $equal" } else { "Only if ${a.says[0..eq]} is in $equal" }
         "ifisa" | "ifnisa" => if not { "Only if ${a.says[0..eq]} is not of $equal" } else { "Only if ${a.says[0..eq]} is of $equal" }
         _ => if not { "Not for the last one" } else { "Only for the last one" }

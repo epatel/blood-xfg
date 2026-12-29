@@ -282,6 +282,17 @@ fn watch_line(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, line: 
     } else if (x.word == "ifin" || x.word == "ifnin" || x.word == "ifisa" || x.word == "ifnisa") && eq < x.arg.len() {
         watch_ref(t, vars, scope, left, base, key, if x.word.ends_with("in") { .Value } else { .Place }, 0, mut w)
         watch_ref(t, vars, scope, x.arg[eq + 1..x.arg.len()].clone(), base + eq + 1, key, .Place, 0, mut w)
+    } else if x.word == "if" {
+        let read: Option<Order> = try order_in(x.arg)
+        if read is .Some(o) {
+            for (side, at) in [(o.left.clone(), o.left_at), (o.right.clone(), o.right_at)] {
+                if is_plain_number(t, vars, scope, side) {
+                    watch_text(t, vars, scope, side, base + at, key, 0, mut w)
+                } else {
+                    watch_ref(t, vars, scope, side, base + at, key, .Value, 0, mut w)
+                }
+            }
+        }
     } else if x.word == "ifeq" || x.word == "ifneq" {
         watch_ref(t, vars, scope, left, base, key, .Value, 0, mut w)
         if eq < x.arg.len() {

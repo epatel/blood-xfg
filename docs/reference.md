@@ -65,7 +65,8 @@ parent. `#name`, `#path`, `#isa`, `#num` and `#subitems` are worked out. Write `
 `$(c:path)` writes the value for C: text as a quoted string, numbers and `true` or `false` as they are. `json`, `dart`, `blood`, `sh` and `sql` do the same for those, and
 `xml` escapes without adding quotes. `$(json:..)` also suits JavaScript, and Python except for `true` and `false`.
 
-`$(calc:$(n)+1)` calculates with `+ - * /` and `!` for the remainder, and with parentheses as in `$(calc:($(n)+1)*2)`. `$(format:04d,$(n))` pads like
+`$(calc:$(n)+1)` calculates with `+ - * /` and `!` for the remainder, and with parentheses as in `$(calc:($(n)+1)*2)`. With `<`, `>`, `<=` or `>=` between two
+sums it gives `true` or `false`, as in `$(calc:$(port)<1024)`. `$(format:04d,$(n))` pads like
 printf (`d`, `x`, `s`), and `$(substr:0,2,$(name))` cuts out characters. These three take text, not a path.
 
 `$(item:2,colours)` is what is at 2 in a list, and `$(index:red,colours)` is where `red` is, both counted from 0. For a place with nodes in it instead of a
@@ -146,6 +147,7 @@ A tag has a line to itself.
 | `%answers:NAME,NAME%` | At the top of a template that others include: of what it sets, only these variables are still set when it is done |
 | `%set:PATH#ATTR=VALUE%` | Sets an attribute for that place, for the rest of this template; the model stays as it is, and so do nodes that inherit from there |
 | `%ifin:PATH=LIST%` `%ifnin:PATH=LIST%` | If the value at PATH is one of those in the list at LIST |
+| `%if:A<B%` | If A is below B; also with `>`, `<=` and `>=`. Each is a number, a path or a `$(..)` |
 | `%ifisa:NODE=KIND%` `%ifnisa:NODE=KIND%` | If NODE is KIND, or a kind of it at any distance. If KIND is the path of a list of nodes, it is enough to be of one of them |
 | `%ifdef:PATH%` `%ifndef:PATH%` `%ifeq:PATH=VALUE%` `%ifneq:PATH=VALUE%` `%iflast%` `%ifnlast%` `%ifreal:PATH%` `%ifnreal:PATH%` | Chooses, with `%else%` and `%endif%` |
 
@@ -154,6 +156,9 @@ A tag has a line to itself.
 What an included template sets itself stays set, unless it begins with `%answers:NAME%`. Then only the variables that are
 named there do, and `%answers%` names none. So it can use any name inside, such as `SEP`, without disturbing who includes
 it, and its first lines tell what it gives back. What it sets on a node, as `PATH#ATTR`, stays in any case.
+
+In `%if:this.port<1024%` each side is a number, the path of one or a `$(..)`, so `%if:this.port<=site.limit%` compares two values. A sum is
+written with `calc`: `%if:this.port>$(calc:$(first)+10)%`. Decimals are fine. What isn't a number is an error, also a date.
 
 `%ifreal:` is true for what is stored at that place, and not for what is inherited there.
 

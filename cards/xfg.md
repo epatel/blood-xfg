@@ -146,7 +146,7 @@ as "perhaps a mistake". That alone doesn't make `check` fail, so read what it sa
 | `$(calc:$(n)+1)` `$(format:04d,$(n))` `$(substr:0,2,$(s))` | work on text, see below |
 
 `calc` has whole numbers only: `+ - *`, `/` which drops the rest, and `!` for that rest, so 7!4 is 3. Parentheses work as
-usual: `$(calc:($(n)+1)*2)`. `$(substr:FIRST,LAST,TEXT)` has the characters from FIRST to LAST, both included and counted from 0: `$(substr:0,1,E#2)` is `E#`.
+usual: `$(calc:($(n)+1)*2)`. Two sums with `<`, `>`, `<=` or `>=` between them give `true` or `false`: `$(calc:$(port)<1024)`. `$(substr:FIRST,LAST,TEXT)` has the characters from FIRST to LAST, both included and counted from 0: `$(substr:0,1,E#2)` is `E#`.
 `$(item:N,PATH)` is what is at N in the list at PATH, and `$(index:TEXT,PATH)` where TEXT is in it, both counted from 0. If PATH has nodes and
 no list, it is their names: `$(index:$(this#name),sites)` is the place of a site. What isn't there is an error.
 `$(format:04d,7)` is `0007`; also `x` for hexadecimal, and `s`.
@@ -173,6 +173,7 @@ A tag has a line to itself. `gen` runs the templates that are stored with `--ent
 | `%ifdef:PATH%` `%ifndef:PATH%` `%ifeq:PATH=VALUE%` `%ifneq:PATH=VALUE%` `%iflast%` `%ifnlast%` | chooses, with `%else%` and `%endif%` |
 | `%ifreal:PATH%` `%ifnreal:PATH%` | if PATH is stored right there, and not only inherited |
 | `%ifin:PATH=LIST%` `%ifnin:PATH=LIST%` | if the value at PATH is one of those in the list at LIST |
+| `%if:A<B%` | if A is below B; also with `>`, `<=` and `>=`. Each is a number, a path or a `$(..)` |
 | `%ifisa:NODE=KIND%` `%ifnisa:NODE=KIND%` | if NODE is KIND, or a kind of it at any distance. KIND can be the path of a list of nodes: then if it is of one of them |
 
 `%include:TEMPLATE|A=VALUE|B=VALUE%` sets variables that are put back as they were when that template is done.
@@ -181,5 +182,6 @@ sets can disturb who includes it. Without that line all that it sets stays set. 
 
 In `%ifeq:PATH=VALUE%` the left side is a path and the right side is text, so to compare with another value it is
 `%ifeq:this=$(other)%`. It fails if there is nothing at PATH; ask that with `%ifdef:PATH#value%` around it.
+In `%if:A<B%` both sides are numbers, with decimals or not: `%if:this.port<=site.limit%`. A sum needs `calc`: `%if:$(calc:$(port)+1)<1024%`.
 `%ifdef:this.icon#value%` asks if `icon` has a value. Without `#value`, a rule for `icon` in its kind is enough.
 A `\` at the end of a line joins it to the next. In a tag `\%` is a plain `%`: `%set:SIZE=50\%%`. After the last `%` of a tag there can be nothing.

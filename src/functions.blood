@@ -96,6 +96,42 @@ fn calc(text: str) -> i64 fails { Error } {
     n
 }
 
+/// What `$(calc:..)` gives: a number, or `true` or `false` when it compares two with `<`, `>`, `<=` or `>=`.
+fn calculated(text: str) -> str fails { Error } {
+    let at: u64 = 0
+    while at < text.len() && text.byte(at) != '<' && text.byte(at) != '>' {
+        at += 1
+    }
+    if at == text.len() {
+        return "${calc(text)?}"
+    }
+    let end = if at + 1 < text.len() && text.byte(at + 1) == '=' { at + 2 } else { at + 1 }
+    let yes = in_order(side(text, text[0..at])?, text[at..end], side(text, text[end..text.len()])?)
+    if yes { "true" } else { "false" }
+}
+
+/// Whether two numbers are as `sign` says: `<`, `>`, `<=` or `>=`.
+fn in_order(a: str, sign: str, b: str) -> bool {
+    match sign {
+        "<" => below(a, b)
+        ">" => below(b, a)
+        "<=" => !below(b, a)
+        _ => !below(a, b)
+    }
+}
+
+/// One side of a comparison in `whole`: a number, which can have decimals, or a sum.
+fn side(whole: str, text: str) -> str fails { Error } {
+    let one = text.trim().clone()
+    if is_number(one) {
+        return one
+    }
+    let n = try { calc(one)? } catch {
+        e => fail if e.kind == .Syntax { bad_calc(Calc { text: whole.clone(), at: 0 }) } else { Error { kind: e.kind, what: e.what.clone(), at: e.at.clone() } }
+    }
+    "$n"
+}
+
 /// What is added up from here, to where something else comes.
 fn sum(mut c: Calc) -> i64 fails { Error } {
     let n = product(mut c)?
@@ -193,7 +229,7 @@ fn substr(text: str, first: i64, last: i64) -> str {
 /// The functions that work on text, as in `$(calc:$(n)+1)`. `.None` for any other name.
 pub fn call_text(name: str, arg: str) -> Option<str> fails { Error } {
     if name == "calc" {
-        return .Some("${calc(arg)?}")
+        return .Some(calculated(arg)?)
     }
     if name != "format" && name != "substr" {
         return .None
