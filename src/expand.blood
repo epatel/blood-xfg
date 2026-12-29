@@ -163,7 +163,16 @@ fn refer(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, depth: u64)
 
 /// How many items the list in a place has. It has those instead of children.
 fn count_items(t: Tree, vars: Map<str, Value>, place: Vec<str>, depth: u64) -> Option<Value> fails { Error } {
-    let held: Option<Value> = try refer(t, vars, [], "${std.text.join(place, ".")}#value", depth + 1)
+    let held: Option<Value> = try {
+        .Some(refer(t, vars, [], "${std.text.join(place, ".")}#value", depth + 1)?)
+    } catch {
+        e => {
+            if e.kind == .Cycle {
+                fail e
+            }
+            .None
+        }
+    }
     if held is .Some(v) {
         if v.kind == .List {
             return .Some(Value { text: "${items_of(v)?.len()}", kind: .Number })
@@ -202,7 +211,15 @@ fn path_after(name: str, arg: str) -> Option<u64> fails { Error } {
 
 /// What there is to look among: the items of a list, or the names of the nodes in a place.
 fn things_in(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, depth: u64) -> Vec<Value> fails { Error } {
-    let held: Option<Value> = try refer(t, vars, scope, name, depth)
+    let wrong = error(.Refused, "'$name' is not a list, and has no nodes in it")
+    let held: Option<Value> = try {
+        .Some(refer(t, vars, scope, name, depth)?)
+    } catch {
+        e => {
+            wrong = e
+            .None
+        }
+    }
     if held is .Some(v) {
         if v.kind == .List {
             return items_of(v)?
@@ -220,9 +237,8 @@ fn things_in(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, depth: 
             }
         }
     }
-    // Says what is wrong with it.
-    let _ = refer(t, vars, scope, name, depth)?
-    fail error(.Refused, "'$name' is not a list, and has no nodes in it")
+    // Not worked out again to say what is wrong: values that refer to themselves would do so twice at each step.
+    fail wrong
 }
 
 /// `$(item:2,colours)` and `$(index:red,colours)`, both counted from 0.
@@ -266,6 +282,10 @@ fn expand_list(t: Tree, vars: Map<str, Value>, scope: Vec<str>, list: Value, dep
 
 /// What `$(NAME:ARG)` gives, such as `$(calc:1+2)` or `$(json:port)`.
 fn call(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, arg: str, depth: u64) -> Value fails { Error } {
+    let several = look_among(t, vars, scope, name, arg, depth)?
+    if several is .Some(v) {
+        return v.clone()
+    }
     let looked = look_up(t, vars, scope, name, arg, depth)?
     if looked is .Some(v) {
         return v.clone()

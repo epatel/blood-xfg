@@ -186,6 +186,14 @@ fn split_text(t: Tree, vars: Map<str, Value>, traces: Traces, scope: Vec<str>, t
         } else {
             let name = inner[0..colon].clone()
             let arg = inner[colon + 1..inner.len()].clone()
+            let several = origins_among(t, vars, traces, scope, name, arg, depth)?
+            if several is .Some(from_all) {
+                let by = from_all.clone()
+                join_origins(mut by, way)
+                out.push(Piece { text: plain(call(t, vars, scope, name, arg, depth)?)?, by })
+                from = close + 1
+                continue
+            }
             let looked = look_up(t, vars, scope, name, arg, depth)?
             if looked is .Some(v) {
                 // An item is from its list, and a number is first from what was looked for.

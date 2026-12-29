@@ -33,6 +33,21 @@ kinds {
     fqdn {
       value = "$(this#name).$(org.domain)"
     }
+    # Worked out from `on` of the services, as are the two below. Nothing sets these.
+    runs {
+      form-readonly = "yes"
+      value = "$(where:services,on=this)"
+    }
+    # The sites that nginx has here. Without any, nginx isn't used.
+    sites {
+      form-readonly = "yes"
+      value = "$(all:domain,runs)"
+    }
+    # All that is listened to here, so that no two want the same port. A role with nginx adds its ports.
+    ports {
+      form-unique = "yes"
+      value = ["$(ssh_port)", "$(all:port,runs)"]
+    }
   }
   # Something that runs on hosts. Use kinds.site, kinds.program, kinds.server or kinds.database.
   service {
@@ -42,6 +57,11 @@ kinds {
       form-kind = "kinds.host"
       form-required = "yes"
       value = []
+    }
+    # The hosts that it runs on, from `on`.
+    placed {
+      form-readonly = "yes"
+      value = "$(where:hosts,runs=this)"
     }
     description {
       form-help = "one line, for the inventory and systemd"
@@ -84,7 +104,7 @@ kinds {
   server {
     isa = "kinds.program"
     port {
-      form-help = "has to differ from the other ports on the same host; no rule can check that"
+      form-help = "has to differ from the other ports on the same host, which the rule of kinds.host.ports looks at"
       form-max = 65535
       form-min = 1024
       form-required = "yes"
@@ -109,6 +129,13 @@ kinds {
     on {
       form-help = "a list of exactly one host, by name: clients are given one address"
     }
+    # How many hosts it is on.
+    copies {
+      form-max = 1
+      form-min = 1
+      form-type = "int"
+      value = "$(placed#num)"
+    }
     database_name {
       form-required = "yes"
     }
@@ -122,6 +149,9 @@ roles {
   # Everything placed on roles.web runs on every host of this role, so a new web host needs only isa and address. A host of a kind of roles.web, for a special sort of web host, gets it too.
   web {
     isa = "kinds.host"
+    ports {
+      value = ["$(ssh_port)", 80, 443, "$(all:port,runs)"]
+    }
   }
   # A database is placed on one host by name, not on this role: a second host here must not get a second, empty database.
   database {

@@ -1,0 +1,304 @@
+namespace xfg
+
+// Functions that go through several nodes at once, so that a node can say what others say of it:
+//
+//   $(where:services,on=this)   the nodes in `services` whose `on` is or names this one, or a kind of it
+//   $(all:port,runs)            the `port` of each node that `runs` lists
+//   $(sum:memory,runs)          those added up
+//
+// The nodes are those in a place, or those that a list names. One that doesn't have the value is left out.
+
+/// What one of these functions is given, and where in it each part starts.
+struct Among {
+    /// Which nodes.
+    place: str
+    place_at: u64
+    /// What to read of each of them.
+    path: str
+    path_at: u64
+    /// What it has to be, for `where`.
+    value: str
+    value_at: u64
+}
+
+/// `text[from..to]` without the blanks around it, and where that starts.
+fn part_of(text: str, from: u64, to: u64) -> (str, u64) {
+    let part = text[from..to].trim().clone()
+    let at = text.find_from(part, from) ?? from
+    (part, at)
+}
+
+/// Reads what `$(NAME:ARG)` is given, or nothing when `name` isn't one of these.
+fn among_in(name: str, arg: str) -> Option<Among> fails { Error } {
+    if name == "where" {
+        // The value can have commas and signs in it, the others can't.
+        let comma = arg.find(",") ?? arg.len()
+        let eq = arg.find_from("=", comma) ?? arg.len()
+        if comma > 0 && eq > comma + 1 && eq < arg.len() {
+            let place = part_of(arg, 0, comma)
+            let path = part_of(arg, comma + 1, eq)
+            let value = part_of(arg, eq + 1, arg.len())
+            return .Some(Among { place: place.0.clone(), place_at: place.1, path: path.0.clone(), path_at: path.1, value: value.0.clone(), value_at: value.1 })
+        }
+        fail error(.Syntax, "expected $$(where:place,path=value), as in $$(where:services,on=this)")
+    }
+    if name != "all" && name != "sum" {
+        return .None
+    }
+    let comma = arg.find(",") ?? arg.len()
+    if comma == 0 || comma + 1 >= arg.len() {
+        fail error(.Syntax, "expected $$($name:path,place), as in $$($name:port,services)")
+    }
+    let path = part_of(arg, 0, comma)
+    let place = part_of(arg, comma + 1, arg.len())
+    .Some(Among { place: place.0.clone(), place_at: place.1, path: path.0.clone(), path_at: path.1, value: "", value_at: 0 })
+}
+
+/// The paths of the nodes in a place, or of those that a list names.
+fn nodes_among(t: Tree, vars: Map<str, Value>, scope: Vec<str>, place: str, depth: u64) -> Vec<Vec<str>> fails { Error } {
+    if vars.contains(place) || may_be_list(t, scope, place) {
+        let v = refer(t, vars, scope, place, depth)?
+        if v.kind == .List {
+            return listed_nodes(t, place, items_of(v)?)?
+        }
+    }
+    let there = resolve(t, scope, parse_ref(place).path)?
+    let .Some(path) = there else {
+        fail error(.NotFound, place)
+    }
+    let names = child_names(t, path)
+    if names.is_empty() && lookup(t, path, "value").is_some() {
+        fail error(.Refused, "'$place' is not a list of nodes, and has none in it")
+    }
+    [below_it(path, name) for name in names]
+}
+
+fn below_it(path: Vec<str>, name: str) -> Vec<str> {
+    let out = path.clone()
+    out.push(name.clone())
+    out
+}
+
+/// Whether there is a list at a path, or a reference that can give one.
+fn may_be_list(t: Tree, scope: Vec<str>, text: str) -> bool {
+    let ref = parse_ref(text)
+    let place: Option<Option<Vec<str>>> = try resolve(t, scope, ref.path)
+    let .Some(.Some(path)) = place else {
+        return false
+    }
+    if lookup(t, path, ref.attr) is .Some(f) { f.kind == .List || f.value.starts_with("$(") } else { false }
+}
+
+fn listed_nodes(t: Tree, place: str, items: Vec<Value>) -> Vec<Vec<str>> fails { Error } {
+    let out: Vec<Vec<str>> = []
+    for x in items {
+        let item = split_path(x.text)?
+        if item.is_empty() || sources(t, item).is_empty() {
+            fail error(.NotFound, "'${x.text}', which '$place' lists")
+        }
+        out.push(item)
+    }
+    out
+}
+
+/// `path` as it is read at the node `item`.
+fn read_at(item: Vec<str>, path: str) -> str {
+    "${std.text.join(item, ".")}${if path.starts_with("#") { "" } else { "." }}$path"
+}
+
+/// What a node has at `path`, or nothing if it has none or that is empty.
+fn had_at(t: Tree, vars: Map<str, Value>, item: Vec<str>, path: str, depth: u64) -> Option<Value> fails { Error } {
+    let name = read_at(item, path)
+    if fetch(t, vars, [], parse_ref(name))?.is_none() {
+        return .None
+    }
+    let v = refer(t, vars, [], name, depth)?
+    if v.text.is_empty() || v.text == "[]" { .None } else { .Some(v) }
+}
+
+/// Whether anything in the model has the name that `path` ends with. If not, it is written wrong, and
+/// leaving out what doesn't have it would hide that.
+fn is_known(t: Tree, path: str) -> bool {
+    let r = parse_ref(path)
+    if r.attr != "value" {
+        for n in t.nodes {
+            if n.attrs.contains(r.attr) {
+                return true
+            }
+        }
+        return is_builtin(r.attr) || r.attr == "content"
+    }
+    let parts = r.path.split(".")
+    let last = parts[parts.len() - 1].clone()
+    last == "^" || last == "this" || any_named(t, last)
+}
+
+/// The nodes that have something at the path, and what.
+fn found_among(t: Tree, vars: Map<str, Value>, scope: Vec<str>, a: Among, depth: u64) -> Vec<(Vec<str>, Value)> fails { Error } {
+    let out: Vec<(Vec<str>, Value)> = []
+    let nodes = nodes_among(t, vars, scope, a.place, depth)?
+    for item in nodes {
+        if had_at(t, vars, item, a.path, depth)? is .Some(v) {
+            out.push((item.clone(), Value { text: v.text.clone(), kind: v.kind }))
+        }
+    }
+    if out.is_empty() && !nodes.is_empty() && !is_known(t, a.path) {
+        fail error(.Refused, "nothing in the model is called '${a.path}', so none of '${a.place}' has it")
+    }
+    out
+}
+
+/// The texts that mean `value`: itself, and if it is a node also its path and those of its kinds.
+fn meant_by(t: Tree, scope: Vec<str>, value: str) -> Vec<str> {
+    let out: Vec<str> = [value.clone()]
+    if value.is_empty() {
+        return out
+    }
+    let place: Option<Option<Vec<str>>> = try resolve(t, scope, value)
+    if place is .Some(.Some(path)) {
+        out.push(std.text.join(path, "."))
+        for id in sources(t, path) {
+            out.push(path_of(t, id))
+        }
+    }
+    out
+}
+
+/// The items of a list, or the value itself.
+fn one_or_more(v: Value) -> Vec<Value> fails { Error } {
+    if v.kind == .List { items_of(v)? } else { [Value { text: v.text.clone(), kind: v.kind }] }
+}
+
+/// The nodes that a function is about, and what each has: for `where` only those that have the value.
+fn picked_among(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, a: Among, depth: u64) -> Vec<(Vec<str>, Value)> fails { Error } {
+    let found = found_among(t, vars, scope, a, depth)?
+    if name != "where" {
+        return found
+    }
+    let names = meant_by(t, scope, a.value)
+    let out: Vec<(Vec<str>, Value)> = []
+    for one in found {
+        let hit = false
+        for x in one_or_more(one.1)? {
+            hit = hit || names.contains(x.text)
+        }
+        if hit {
+            out.push((one.0.clone(), Value { text: one.1.text.clone(), kind: one.1.kind }))
+        }
+    }
+    out
+}
+
+/// What `$(where:..)`, `$(all:..)` or `$(sum:..)` gives, or nothing when `name` is another function.
+fn look_among(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, arg: str, depth: u64) -> Option<Value> fails { Error } {
+    let .Some(a) = among_in(name, arg)? else {
+        return .None
+    }
+    let picked = picked_among(t, vars, scope, name, a, depth)?
+    if name == "where" {
+        return .Some(list_value([text_value(std.text.join(p.0, ".")) for p in picked]))
+    }
+    let out: Vec<Value> = []
+    for p in picked {
+        for x in one_or_more(p.1)? {
+            if name == "sum" && !is_number(x.text.trim()) {
+                fail error(.Refused, "'${x.text}' in ${read_at(p.0, a.path)} is not a number, to add up")
+            }
+            out.push(x.clone())
+        }
+    }
+    .Some(if name == "sum" { Value { text: added([x.text.trim().clone() for x in out])?, kind: .Number } } else { list_value(out) })
+}
+
+fn decimals_of(number: str) -> u64 {
+    let dot = number.find(".") ?? number.len()
+    if dot == number.len() { 0 } else { number.len() - dot - 1 }
+}
+
+/// A sum of whole numbers stays below this, so that no step can overflow.
+const SUM_MAX: i64 = 1000000000000000000
+
+/// A number as a whole one, with `places` of its digits meant to be after the point.
+fn as_whole(number: str, places: u64) -> i64 fails { Error } {
+    let digits = number.replace(".", "")
+    for _ in decimals_of(number)..places {
+        digits.push("0")
+    }
+    let n = parse_int(digits) ?? SUM_MAX
+    if n >= SUM_MAX || n <= 0 - SUM_MAX {
+        fail error(.Refused, "'$number' has too many digits to add up")
+    }
+    n
+}
+
+/// The other way around, without zeros at the end.
+fn with_point(n: i64, places: u64) -> str {
+    let digits = "${if n < 0 { 0 - n } else { n }}"
+    while digits.len() <= places {
+        digits = "0$digits"
+    }
+    let point = digits.len() - places
+    let end = digits.len()
+    while end > point && digits.byte(end - 1) == '0' {
+        end -= 1
+    }
+    let rest = if end > point { ".${digits[point..end]}" } else { "" }
+    "${if n < 0 { "-" } else { "" }}${digits[0..point]}$rest"
+}
+
+/// Numbers added up, exactly, also those with decimals.
+fn added(numbers: Vec<str>) -> str fails { Error } {
+    let places: u64 = 0
+    for n in numbers {
+        places = std.num.max(places, decimals_of(n))
+    }
+    let total: i64 = 0
+    for n in numbers {
+        total += as_whole(n, places)?
+        if total >= SUM_MAX || total <= 0 - SUM_MAX {
+            fail error(.Refused, "the sum has too many digits")
+        }
+    }
+    with_point(total, places)
+}
+
+/// The values that the result of one of these functions was made of, or nothing when `name` isn't one.
+fn origins_among(t: Tree, vars: Map<str, Value>, traces: Traces, scope: Vec<str>, name: str, arg: str, depth: u64) -> Option<Vec<Origin>> fails { Error } {
+    let .Some(a) = among_in(name, arg)? else {
+        return .None
+    }
+    let out: Vec<Origin> = []
+    for p in picked_among(t, vars, scope, name, a, depth)? {
+        join_origins(mut out, all_origins(pieces_at(t, vars, traces, [], read_at(p.0, a.path), [], depth)?))
+    }
+    // A place with nodes in it has no value of its own.
+    let list: Option<Vec<Piece>> = try pieces_at(t, vars, traces, scope, a.place, [], depth)
+    join_origins(mut out, all_origins(list ?? []))
+    .Some(out)
+}
+
+/// Looks for the old name in what one of these functions is given, `r` from `from` on.
+fn watch_among(t: Tree, vars: Map<str, Value>, scope: Vec<str>, r: Traced, from: u64, name: str, a: Among, key: str, depth: u64, mut w: Watch) -> () {
+    let place_end = from + a.place_at + a.place.len()
+    watch_named(t, vars, scope, r, from + a.place_at, place_end, key, if may_be_list(t, scope, a.place) { .Value } else { .Place }, depth, mut w)
+    if name == "where" && meant_by(t, scope, a.value).len() > 1 {
+        watch_named(t, vars, scope, r, from + a.value_at, from + a.value_at + a.value.len(), key, .Place, depth, mut w)
+    }
+    let path = parse_ref(a.path).path
+    let path_from = from + a.path_at
+    let nodes: Option<Vec<Vec<str>>> = try nodes_among(t, vars, scope, a.place, depth)
+    let read = false
+    for item in nodes ?? [] {
+        let full: Option<Vec<str>> = try split_path(read_at(item, path))
+        if full is .Some(p) {
+            if !sources(t, p).is_empty() {
+                read = true
+                watch_path(t, .Some(item.clone()), r, path_from, path_from + path.len(), key, mut w)
+            }
+        }
+    }
+    // Here nothing has it, so whether it is meant is decided where something does.
+    if !read {
+        watch_path(t, .None, r, path_from, path_from + path.len(), key, mut w)
+    }
+}

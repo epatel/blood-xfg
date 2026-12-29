@@ -179,13 +179,23 @@ fn watch_ref(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str, base: u
                 return
             }
             from = colon + 1
+            let several: Option<Option<Among>> = try among_in(word, r.text[from..r.text.len()].clone())
+            if several is .Some(.Some(a)) {
+                watch_among(t, vars, scope, r, from, word, a, key, depth, mut w)
+                return
+            }
             let after: Option<Option<u64>> = try path_after(word, r.text[from..r.text.len()].clone())
             if after is .Some(.Some(at)) {
                 from += at
             }
         }
     }
-    let name = r.text[from..r.text.len()].clone()
+    watch_named(t, vars, scope, r, from, r.text.len(), key, use, depth, mut w)
+}
+
+/// Looks at the path `r.text[from..end]`, and at the values it leads to.
+fn watch_named(t: Tree, vars: Map<str, Value>, scope: Vec<str>, r: Traced, from: u64, end: u64, key: str, use: Use, depth: u64, mut w: Watch) -> () {
+    let name = r.text[from..end].clone()
     let to = from + (name.find("#") ?? name.len())
     if !name.contains("#") && vars.contains(name) {
         if name == w.old && r.from.len() > from && r.from[from] != NOWHERE {

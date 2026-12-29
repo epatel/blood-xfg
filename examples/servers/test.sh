@@ -101,6 +101,24 @@ echo "ok: a host of a kind of a role has all that the role has"
 if ./xfg check > wrong.txt 2>&1 || ! grep -q "hosts.web4.address: '192.0.2.x' is not of the form" wrong.txt; then echo "FAILED: a wrong address"; cat wrong.txt; exit 1; fi
 echo "ok: a wrong address is found"
 
+# So is what no service can know by itself. Nothing is made then.
+finds() { # WHAT SAID, with the changes on stdin
+    rm -f "$work/wrong.db"
+    make wrong > /dev/null
+    ./xfg do > /dev/null 2>&1
+    if ./xfg check > wrong.txt 2>&1 || ! grep -q "$2" wrong.txt || ./xfg gen all/refused > /dev/null 2>&1; then echo "FAILED: $1"; cat wrong.txt; exit 1; fi
+    echo "ok: $1 is found"
+}
+finds "a port that two want" "hosts.web2.ports: '8080' is there twice" <<END
+isa services.second kinds.server
+set services.second.description Another
+set services.second.on '["hosts.web2"]'
+set services.second.port 8080
+END
+finds "a database on two hosts" "services.shopdb.copies: '2' is above 1" <<END
+set services.shopdb.on '["hosts.db1", "hosts.web1"]'
+END
+
 [ "$1" = --docker ] || exit 0
 docker build -q -t xfg-server-check "$here/check" > /dev/null
 docker run --rm --network none --cap-add NET_ADMIN -v "$work/all:/all:ro" xfg-server-check

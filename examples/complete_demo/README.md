@@ -36,6 +36,7 @@ Try one before it is done: `xfg try do examples/complete_demo/changes/cowbell.do
 | Numbers, yes and no, lists, text of several lines, colours, files | `machine` |
 | Values worked out from others | `machine.step`, and `chokes` of the closed hat, which stays within each kit |
 | How a text has to look, and what nodes can be called | `kinds.note`, and `notes` in `kinds.line` |
+| What others say of a node: the sounds of each bus, and how many bars there are | `sounds` and `from` in `kinds.bus`, [`entry/a_readme`](entry/a_readme) and [`entry/names`](entry/names) |
 | Rules, sliders and knobs | `kinds.sound` and `machine` |
 | Pages for people: lists in lists, boxes to tick, names made up by themselves | `ui` |
 | Is it of this kind? Is it in this list? | [`include/stops`](include/stops) and [`include/row`](include/row) |

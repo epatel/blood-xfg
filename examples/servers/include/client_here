@@ -1,8 +1,8 @@
 %note% Asks if anything on host HOST connects to service TO, and answers in CLIENT.
 %answers:CLIENT%
 %set:CLIENT=no%
-%block:services%
-%ifisa:$(HOST)=this.on%
+%block:$(HOST).runs%
+%local:$(this)%
 %ifdef:this.database#value%
 %ifeq:this.database=$(TO)%
 %set:CLIENT=yes%
@@ -12,5 +12,5 @@
 %ifeq:BACK=$(TO)%
 %set:CLIENT=yes%
 %endif%
-%endif%
+%endlocal%
 %endblock%

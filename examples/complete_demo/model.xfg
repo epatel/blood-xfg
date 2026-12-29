@@ -11,7 +11,7 @@ machine {
   kit { value = "kits.studio" form-type = "node" form-kind = "kinds.kit" form-help = "Which sounds are used, everywhere." }
   rate { value = 22050 form-type = "int" form-choices = "11025, 22050, 44100" form-label = "Sample rate" }
   # Those that every player takes. Another one works too, and the README then says so.
-  usual_rates { value = [44100, 48000] form-type = "int" }
+  usual_rates { value = [44100, 48000] form-type = "int" form-unique = "yes" }
   loop { value = true form-label = "Start again at the end" }
   paper { value = "#f4efe6" form-type = "color" form-label = "Background" }
   ink { value = "#2b2622" form-type = "color" form-label = "Text" }
@@ -100,6 +100,9 @@ kinds {
   }
   # A bus is mixed when all that goes into it is ready, so the programs need them in that order: include/buses.
   bus {
+    # Worked out from what the sounds and the other buses say.
+    sounds { value = "$(where:$(machine.kit).sounds,bus=this)" form-readonly = "yes" }
+    from { value = "$(where:buses,into=this)" form-readonly = "yes" }
     into { value = "" form-kind = "kinds.bus" form-help = "Empty for the last one." }
     drive { value = 1 form-type = "number" form-min = 0.5 form-max = 8 form-step = 0.5 form-look = "knob" }
     gain { value = 1 form-type = "number" form-min = 0 form-max = 1 form-step = 0.05 form-look = "slider" }

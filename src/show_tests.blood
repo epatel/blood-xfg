@@ -60,7 +60,7 @@ test "the card has every command and is short" {
     for want in ["| `xfg set <path> <value> [--type …]` | ", "| `xfg template put <name> <file> [--entry] [--part]` | ", "| `xfg gen [dir]` | ", "| `xfg card` | ", "|---|---|\n| `xfg init` | ", " |\n\n`<…>`", "`$$(path#attr)`", "A `\\` at the end"] {
         assert text.contains(want)
     }
-    assert text.starts_with("# xfg\n") && !text.contains("xfg template` |") && text.lines().len() < 190
+    assert text.starts_with("# xfg\n") && !text.contains("xfg template` |") && text.lines().len() < 200
 }
 
 test "the lines that something ends up in are told" {

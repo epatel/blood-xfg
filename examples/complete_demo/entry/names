@@ -1,9 +1,6 @@
 %note% Three small programs that print the name of the machine and how many bars it plays. The test compares what they say,
 %note% so that every language gets the quotes in the name right.
-%set:BARS=0%
-%block:song.parts%
-%set:BARS=$(calc:$(BARS)+$(this.times))%
-%endblock%
+%set:BARS=$(sum:times,song.parts)%
 %include:listed|FILE=dart/song.dart|WHAT=prints its name%
 %include:listed|FILE=blood/src/main.blood|WHAT=prints its name%
 %file:dart/song.dart%

@@ -76,6 +76,38 @@ list, it is about their names: `$(index:$(this#name),sites)` is the place of a s
 In a parameter's value, `this` is the node that has the parameter, even when the value is
 inherited: `$(port)` in `shop.url` is the shop's port.
 
+## Several nodes at once
+
+A service says which hosts it runs on. These let the host say what runs on it, so that nobody has to write it twice:
+
+| Reference | Gives |
+|---|---|
+| `$(where:services,on=this)` | a list of the nodes in `services` whose `on` is this node or names it in a list, or names a kind of it such as `roles.web` |
+| `$(all:port,runs)` | a list of the `port` of each node that `runs` lists |
+| `$(sum:memory,runs)` | their `memory` added up, exactly also with decimals; 0 if there are none |
+
+```
+kinds {
+  host {
+    memory { value = 1024 }
+    runs   { value = "$(where:services,on=this)" }
+    needed { value = "$(sum:memory,runs)" form-max = "$(^.memory)" }
+    ports  { value = ["$(ssh_port)", "$(all:port,runs)"] form-unique = "yes" }
+  }
+}
+```
+
+That is also how a rule goes for several nodes: work out a value from them, and give that a rule. `xfg check` then says
+`hosts.web2.needed: '1100' is above 1024`, or `hosts.web2.ports: '8080' is there twice`. For what this can't say, a template can
+stop with `%fail`, which `xfg check` tells of as well.
+
+The nodes are those in a place, or those that a list names. What to read of each is a path from there, or `#name` and the like. A node
+that doesn't have it is left out. If nothing in the whole model has the name, that is an error, since it is then written wrong. In `where`, the
+value is what is after the first `=`: a node, such as `this`, or a text or number that has to be the same.
+
+A template goes through them with `%block:this.runs%`, where `$(this)` is the path of one, and `%local:$(this)%` in it makes that the
+current node. `xfg from`, `xfg uses` and `xfg rename` follow all of these.
+
 ## Notes
 
 A node can have a note that says why it is the way it is. It is an attribute, so it is in the history, and undo
@@ -187,7 +219,7 @@ rule on a kind covers every node of that kind:
 |---|---|
 | `form-help` | what the value is for |
 | `form-type` | `int`, `number` (which can have decimals), `node` (the path of a node), `lines` (text of several lines), `color` (`#2f5d8c` or `0xFF2F5D8C`, with a picker beside it) or `file` (see [Files that values point at](#files-that-values-point-at)) |
-| `form-min`, `form-max` | limits for an `int` or a `number` |
+| `form-min`, `form-max` | limits for an `int` or a `number`. It has to be a number then, also without `form-type` |
 | `form-step` | how far a slider or knob moves at a time, such as `0.05`; it doesn't limit what is typed |
 | `form-look` | `slider` or `knob`, beside an `int` or a `number` with both limits. Drag a knob up or down, with Shift for small steps; double-click for what it was |
 | `form-choices` | what it can be, as a list, or separated by commas or lines; `$(databases#subitems)` offers the names below a node |
@@ -195,6 +227,7 @@ rule on a kind covers every node of that kind:
 | `form-names` | on a node and not on a value: what the nodes in it can be called, given like `form-choices` |
 | `form-each` | on a node: the path of the kind that everything in it is, so that none of them needs an `isa`. What has another kind has to be a kind of that one. If the node has `form-names` too, there is something by each of those names from the start, and nothing of that is stored |
 | `form-kind` | the path of a kind: it has to name a node of that kind, and forms offer those there are |
+| `form-unique` | `yes` or `true`: no two items of the list are the same |
 | `form-label` | what to call it, instead of its name |
 | `form-required` | `yes` or `true`: it has to be set |
 | `form-readonly` | `yes` or `true`: it stays as its kind has it. It can't be changed in the browser, and a value that takes its place elsewhere is something to fix |
@@ -207,6 +240,9 @@ xfg check                                    # lists what breaks its rules, and 
 
 A value that is a number has to stay one, and `true` or `false` is a choice of the two, without a rule. In a list each item
 has to follow the rule, and a form has an item on each line, or boxes to tick when there are choices.
+
+A reference in a rule is seen from the value that has the rule, so `^` is the node that the value is in: `form-max = "$(^.memory)"` is the
+`memory` beside it.
 
 The browser makes a fitting field of it, refuses a value that breaks its rule, and lists what is left under
 "To fix". `xfg set` says so when the value breaks its rule or can't be worked out, but saves it all the same, and `xfg gen`

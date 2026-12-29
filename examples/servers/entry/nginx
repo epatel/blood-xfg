@@ -1,9 +1,9 @@
 %note% One nginx site for each service with a domain, on each host that it runs on.
 %block:hosts%
 %set:HOST=$(this#path)%
-%block:services%
+%block:this.runs%
+%local:$(this)%
 %ifdef:this.domain#value%
-%ifisa:$(HOST)=this.on%
 %set:SITE=$(this#path)%
 %include:proxied%
 %file:$($(HOST)#name)/nginx/$(this#name).conf%
@@ -12,10 +12,8 @@
 %note% The upstream has the name of the site in it: two sites on one host may have the same service behind them.
 
 upstream $(this#name)_to_$($(BACK)#name) {
-%block:hosts%
-%ifisa:this=$(BACK).on%
-    server $(this.address):$($(BACK).port);  # $(this#name)
-%endif%
+%block:$(BACK).placed%
+    server $($(this).address):$($(BACK).port);  # $($(this)#name)
 %endblock%
 }
 %endif%
@@ -57,6 +55,6 @@ server {
 }
 %endfile%
 %endif%
-%endif%
+%endlocal%
 %endblock%
 %endblock%

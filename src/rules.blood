@@ -6,7 +6,7 @@ namespace xfg
 //   form-label     what to call it, instead of its name
 //   form-type      int, number (which can have decimals), node (the path of a node), lines (text of several lines), color,
 //                  or file (its path from the folder of the database)
-//   form-min, form-max   limits for an int or a number
+//   form-min, form-max   limits for an int or a number, which it is then without form-type too
 //   form-step      how far a slider or knob moves at a time
 //   form-look      slider or knob, beside an int or a number that has both limits
 //   form-choices   what it can be, a list, or separated by commas or lines; $(path#subitems) gives the names below a node
@@ -14,6 +14,7 @@ namespace xfg
 //   form-names     on a node: what those in it can be called, given like form-choices
 //   form-each      on a node: the kind that all in it are of; see each.blood
 //   form-kind      it has to be the path of a node that is a kind of this one
+//   form-unique    yes or true: no two items of the list are the same
 //   form-required  yes or true: it has to be set
 //   form-readonly  yes or true: only the kind can change it, and not in a form
 //
@@ -41,6 +42,8 @@ pub struct Rule {
     pub waits: bool
     pub required: bool
     pub readonly: bool
+    /// No two items of the list are the same.
+    pub unique: bool
     pub pattern: str
     /// It is a list, and the rest is about each item.
     pub list: bool
@@ -49,7 +52,7 @@ pub struct Rule {
 }
 
 pub fn rule_names() -> Vec<str> {
-    ["form-help", "form-label", "form-type", "form-min", "form-max", "form-step", "form-look", "form-choices", "form-pattern", "form-kind", "form-required", "form-readonly"]
+    ["form-help", "form-label", "form-type", "form-min", "form-max", "form-step", "form-look", "form-choices", "form-pattern", "form-kind", "form-unique", "form-required", "form-readonly"]
 }
 
 /// Those above, and those that are about what is in a node.
@@ -63,7 +66,7 @@ pub fn all_rule_names() -> Vec<str> {
 const NAMES: str = "form-names"
 
 fn no_rule() -> Rule {
-    Rule { any: false, help: "", label: "", kind: "", min: .None, max: .None, step: .None, look: "", choices: [], of: "", waits: false, required: false, readonly: false, pattern: "", list: false, broken: "" }
+    Rule { any: false, help: "", label: "", kind: "", min: .None, max: .None, step: .None, look: "", choices: [], of: "", waits: false, required: false, readonly: false, unique: false, pattern: "", list: false, broken: "" }
 }
 
 fn split_choices(text: str) -> Vec<str> {
@@ -151,7 +154,7 @@ pub fn rule_of(t: Tree, path: str) -> Rule fails { Error } {
         } catch {
             e => {
                 rule.waits = rule.waits || name == "form-choices"
-                rule.broken = "its $name can't be worked out: ${describe(e)}"
+                rule.broken = "its $name can't be worked out: ${describe(e)}${beside(t, parts, e)}"
                 continue
             }
         }
@@ -187,6 +190,8 @@ pub fn rule_of(t: Tree, path: str) -> Rule fails { Error } {
         } else if name == "form-pattern" {
             rule.pattern = text.trim().clone()
             rule.broken = wrong_pattern(rule.pattern)
+        } else if name == "form-unique" {
+            rule.unique = is_yes(text)
         } else if name == "form-required" {
             rule.required = is_yes(text)
         } else {
@@ -294,14 +299,14 @@ fn below(a: str, b: str) -> bool {
     (x ?? 0.0) < (y ?? 0.0)
 }
 
-/// Asks for a number where there is one, and offers true and false where there is one of them, unless
+/// Asks for a number where there is one, or where there are limits for one, and offers true and false where there is one of them, unless
 /// the rule already says what the value can be.
 fn follow_kind(mut rule: Rule, kind: Kind) -> () {
     rule.list = kind == .List
     if !rule.kind.is_empty() || !rule.choices.is_empty() || rule.waits {
         return
     }
-    if kind == .Number {
+    if kind == .Number || rule.min.is_some() || rule.max.is_some() {
         rule.kind = "number"
     } else if kind == .Bool {
         rule.choices = ["true", "false"]
@@ -325,7 +330,7 @@ pub fn attribute_rule(attr: str) -> Rule {
         rule.choices = ["int", "number", "node", "lines", "color", "file"]
     } else if attr == "form-look" {
         rule.choices = ["slider", "knob"]
-    } else if attr == "form-required" || attr == "form-readonly" {
+    } else if attr == "form-required" || attr == "form-unique" || attr == "form-readonly" {
         rule.choices = ["yes", "no"]
     } else if attr == "form-min" || attr == "form-max" || attr == "form-step" {
         rule.kind = "number"
@@ -410,10 +415,18 @@ pub fn complaint(t: Tree, r: Ref, rule: Rule) -> Option<str> fails { Error } {
             }
         }
     }
-    let worked: Option<Value> = try typed_value_of(t, r)
-    let .Some(value) = worked else {
-        return .None
+    try {
+        unfit(t, rule, typed_value_of(t, r)?)?
+    } catch {
+        e => {
+            // What isn't found may be set by a template. The others are wrong whatever a template does.
+            if e.kind == .Cycle || e.kind == .Refused { .Some("it can't be worked out: ${describe(e)}") } else { .None }
+        }
     }
+}
+
+/// What is wrong with a value that is worked out.
+fn unfit(t: Tree, rule: Rule, value: Value) -> Option<str> fails { Error } {
     if value.kind != .List {
         return misfit(t, rule, value.text)
     }
@@ -423,7 +436,30 @@ pub fn complaint(t: Tree, r: Ref, rule: Rule) -> Option<str> fails { Error } {
             return what.clone()
         }
     }
+    if rule.unique { said_again(items_of(value)?) } else { .None }
+}
+
+/// The first item that is there more than once.
+fn said_again(items: Vec<Value>) -> Option<str> {
+    for x in items {
+        let count: u64 = 0
+        for y in items {
+            if x.text == y.text {
+                count += 1
+            }
+        }
+        if count > 1 {
+            return .Some("'${x.text}' is there ${if count == 2 { "twice" } else { "$count times" }}")
+        }
+    }
     .None
+}
+
+/// A rule sees paths from its own value, so one that is only beside that isn't found. Says how to write it.
+fn beside(t: Tree, parts: Vec<str>, e: Error) -> str {
+    let name = e.what[0..e.what.find(",") ?? e.what.len()].clone()
+    let there: Option<Option<Vec<str>>> = if e.kind == .NotFound && !name.starts_with("^") && !name.contains(" ") { try resolve(t, parts, "^.$name") } else { .None }
+    if there is .Some(.Some(_)) { ". Did you mean '$$(^.$name)'?" } else { "" }
 }
 
 /// Whether `text` is a number as nearly every language writes it, so not `007` or `+7`, and a whole one for `int`.

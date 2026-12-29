@@ -29,6 +29,21 @@ Its volume is off, so nothing is heard.
 Its sample rate is $(machine.rate), which some players don't take.
 
 %endif%
+## The mixer
+
+%block:buses%
+- $(this#name): \
+%ifneq:this.sounds=%
+$(all:label,this.sounds)\
+%else%
+no sound of its own\
+%endif%
+%ifneq:this.from=%
+, and what comes from $(all:#name,this.from)\
+%endif%
+.
+%endblock%
+
 ## The song
 
 %block:song.parts%

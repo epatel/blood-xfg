@@ -1,0 +1,209 @@
+namespace xfg
+
+const SERVERS: str = """
+kinds {
+  host {
+    port { value = 22 }
+    memory { value = 1024 }
+    runs { value = "$(where:services,on=this)" }
+    needed { value = "$(sum:memory,runs)" form-max = "$(^.memory)" }
+    ports { value = ["$(port)", "$(all:port,runs)"] form-unique = "yes" }
+  }
+  service { on { value = [] } port { } memory { } }
+}
+roles { web { isa = "kinds.host" ports { value = ["$(port)", 80, "$(all:port,runs)"] } } }
+hosts { w1 { isa = "roles.web" } w2 { isa = "roles.web" memory { value = 512 } } d1 { isa = "kinds.host" } }
+services {
+  api { isa = "kinds.service" on { value = ["roles.web"] } port { value = 8080 } memory { value = 500 } }
+  mail { isa = "kinds.service" on { value = ["hosts.w1"] } memory { value = 0.5 } }
+  db { isa = "kinds.service" on { value = "hosts.d1" } port { value = 5432 } }
+}
+"""
+
+fn servers() -> () needs { sql.Db } fails { sql.Error, Error } {
+    create()?
+    read_texts([SERVERS])?
+}
+
+/// What a value is, or what is wrong with it.
+fn worked_out(text: str) -> str needs { sql.Db } fails { sql.Error } {
+    try {
+        value_of(load()?, parse_ref(text))?
+    } catch {
+        Error { kind, what, at } => what.clone()
+        e => fail e
+    }
+}
+
+/// What a text gives, as seen from a place, or what is wrong with it.
+fn gives(place: str, text: str) -> str needs { sql.Db } fails { sql.Error } {
+    try {
+        expand(load()?, Map.new<str, Value>(), split_path(place)?, text)?
+    } catch {
+        Error { kind, what, at } => what.clone()
+        e => fail e
+    }
+}
+
+test "a node can say what others say of it" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        servers()?
+        assert worked_out("hosts.w1.runs")? == "services.api,services.mail"
+        assert worked_out("hosts.w2.runs")? == "services.api"
+        // A value that isn't a list can name it too.
+        assert worked_out("hosts.d1.runs")? == "services.db"
+        assert worked_out("hosts.w1.ports")? == "22,80,8080"
+        assert worked_out("hosts.w1.needed")? == "500.5"
+        assert worked_out("hosts.w1.runs#num")? == "2"
+        // One without the value is left out, and nothing at all adds up to 0.
+        assert worked_out("hosts.d1.needed")? == "0"
+        assert typed_value_of(load()?, parse_ref("hosts.w1.needed"))?.kind == .Number
+        assert typed_value_of(load()?, parse_ref("hosts.w1.ports"))?.text == "[22, 80, 8080]"
+        // A new host has it all from the start, and one that is a kind of a host with a service as well.
+        set_isa("hosts.w3", "roles.web")?
+        assert worked_out("hosts.w3.needed")? == "500"
+        set_isa("hosts.w4", "hosts.w1")?
+        assert worked_out("hosts.w4.runs")? == "services.api,services.mail"
+    }
+}
+
+test "where, all and sum take places and lists, texts and attributes" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        servers()?
+        assert gives("", "$$(where:services,port=8080)")? == "services.api"
+        assert gives("", "$$(where:services, on = hosts.w1)")? == "services.api,services.mail"
+        assert gives("", "$$(where:services,port=$$(services.db.port))")? == "services.db"
+        assert gives("", "$$(where:services,port=1)")? == ""
+        assert gives("", "$$(where:services,#name=mail)")? == "services.mail"
+        assert gives("hosts", "$$(where:services,on=w1)")? == "services.api,services.mail"
+        assert gives("", "$$(all:#name,services)")? == "api,mail,db"
+        assert gives("", "$$(all:on,services)")? == "roles.web,hosts.w1,hosts.d1"
+        assert gives("", "$$(json:hosts.w1.ports)")? == "[22, 80, 8080]"
+        assert gives("", "$$(sum:port,services)")? == "13512"
+        set(parse_ref("bus.a.to"), "x, y=z")?
+        assert gives("", "$$(where:bus,to=x, y=z)")? == "bus.a"
+        assert gives("", "$$(all:to,bus)")? == "x, y=z"
+    }
+}
+
+test "numbers are added up exactly" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        for (numbers, want) in [(["0.1", "0.2"], "0.3"), (["0.25", "0.75"], "1"), (["-0.5", "0.25"], "-0.25"), (["10", "-10"], "0"), (["1.05", "2"], "3.05"), (["-3", "1"], "-2"), (["100", "200"], "300"), (["-0.05", "0.05"], "0")] {
+            set(parse_ref("n.a.v"), numbers[0])?
+            set(parse_ref("n.b.v"), numbers[1])?
+            assert gives("", "$$(sum:v,n)")? == want
+        }
+        set(parse_ref("n.a.v"), "99999999999999999999")?
+        assert gives("", "$$(sum:v,n)")? == "'99999999999999999999' has too many digits to add up"
+        for name in ["a", "b"] {
+            set(parse_ref("n.$name.v"), "900000000000000000")?
+        }
+        assert gives("", "$$(sum:v,n)")? == "the sum has too many digits"
+    }
+}
+
+test "what is written wrong is told of" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        servers()?
+        assert gives("", "$$(sum:memroy,services)")? == "nothing in the model is called 'memroy', so none of 'services' has it"
+        assert gives("", "$$(where:services,onn=hosts.w1)")? == "nothing in the model is called 'onn', so none of 'services' has it"
+        assert gives("", "$$(all:port,servces)")? == "servces"
+        assert gives("", "$$(sum:on,services)")? == "'roles.web' in services.api.on is not a number, to add up"
+        assert gives("", "$$(all:port,hosts.w1.ports)")? == "'22', which 'hosts.w1.ports' lists"
+        assert gives("", "$$(all:port,hosts.w1.port)")? == "'hosts.w1.port' is not a list of nodes, and has none in it"
+        assert gives("", "$$(where:services)")?.starts_with("expected $$(where:place,path=value)")
+        assert gives("", "$$(where:services,on)")?.starts_with("expected $$(where:place,path=value)")
+        assert gives("", "$$(sum:port)")?.starts_with("expected $$(sum:path,place)")
+        assert gives("", "$$(som:hosts.w1.port)")?.contains("item, index, where, all, sum, blood")
+    }
+}
+
+test "values that go through several and come back to themselves are found, and soon" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["a { value = \"$$(item:0,a)\" } n { x { v = \"$$(sum:#v,n)\" } y { v = \"$$(sum:#v,n)\" } } h { runs { value = \"$$(where:s,on=h)\" } } s { p { on { value = [\"$$(h.runs#num)\"] } } q { on { value = [\"$$(h.runs#num)\"] } } } l { value = [\"$$(l)\", \"$$(l)\"] }"])?
+        for place in ["a", "n.x#v", "h.runs", "l"] {
+            let cycle = try {
+                let _ = value_of(load()?, parse_ref(place))?
+                false
+            } catch {
+                Error { kind, what, at } => kind == .Cycle
+                e => fail e
+            }
+            assert cycle
+        }
+    }
+}
+
+test "rules across several nodes" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        servers()?
+        assert problems(load()?)?.is_empty()
+        set(parse_ref("services.api.memory"), "513")?
+        assert [("${p.path}: ${p.what}") for p in problems(load()?)?] == ["hosts.w2.needed: '513' is above 512"]
+        set(parse_ref("services.api.memory"), "500")?
+        set(parse_ref("services.mail.port"), "80")?
+        assert [("${p.path}: ${p.what}") for p in problems(load()?)?] == ["hosts.w1.ports: '80' is there twice"]
+        set(parse_ref("services.api.port"), "80")?
+        assert [("${p.path}: ${p.what}") for p in problems(load()?)?] == ["roles.web.ports: '80' is there twice", "hosts.w1.ports: '80' is there 3 times"]
+        set(parse_ref("kinds.host.ports#form-unique"), "no")?
+        assert problems(load()?)?.is_empty()
+        // What can't be added up isn't passed over.
+        set(parse_ref("services.mail.memory"), "much")?
+        assert [("${p.path}: ${p.what}") for p in problems(load()?)? if p.path == "hosts.w1.needed"] == ["hosts.w1.needed: it can't be worked out: refused: 'much' in services.mail.memory is not a number, to add up, in the value of kinds.host.needed"]
+    }
+}
+
+test "a limit makes it a number, without form-type too" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["a { value = \"x\" form-max = 5 } b { value = \"$$(c)\" form-min = 2 } c { value = 1 } d { value = \"3\" form-max = 5 } e { form-max = 5 }"])?
+        assert [("${p.path}: ${p.what}") for p in problems(load()?)?] == ["a: 'x' is not a number, at most 5", "b: '1' is below 2"]
+    }
+}
+
+test "a rule says how to write what is beside its value" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        servers()?
+        set(parse_ref("kinds.host.needed#form-max"), "$$(memory)")?
+        assert problems(load()?)?[0].what == "its form-max can't be worked out: not found: memory, in the value of kinds.host.needed#form-max. Did you mean '$$(^.memory)'?"
+        set(parse_ref("kinds.host.needed#form-max"), "$$(momery)")?
+        assert !problems(load()?)?[0].what.contains("Did you mean")
+    }
+}
+
+test "renaming follows what these functions are given" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        servers()?
+        let before = worked_out("hosts.w1.ports")?
+        for (path, name) in [("kinds.service.on", "placed"), ("kinds.service.port", "listens"), ("kinds.host.runs", "holds"), ("services", "programs")] {
+            let plan = plan_rename(load()?, [], path, name)?
+            assert plan.look.is_empty()
+            let _ = rename(load()?, path, name)?
+            assert worked_out("hosts.w1.ports")? == before
+            assert worked_out("hosts.w1.needed")? == "500.5"
+        }
+        assert worked_out("hosts.w1.holds")? == "programs.api,programs.mail"
+        // Nothing has it, so whether that is meant can't be told.
+        set(parse_ref("odd.zone"), "x")?
+        set(parse_ref("total"), "$$(sum:zone,hosts)")?
+        assert plan_rename(load()?, [], "odd.zone", "area")?.look.len() == 1
+    }
+}
+
+test "a line is traced to all that was added up" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        servers()?
+        put_template(Template { name: "t", body: "%file:t%\n$$(hosts.w1.needed) $$(all:port,hosts.w1.runs)\n%endfile%\n", entry: true })?
+        let files = generate_traced(load()?, templates()?)?
+        assert files[0].text == "500.5 8080\n"
+        for place in ["services.api.memory", "services.mail.memory", "services.api.port", "services.mail.on"] {
+            let direct = false
+            for m in files[0].marks {
+                direct = direct || made_of(m, place)
+            }
+            assert direct
+        }
+    }
+}
