@@ -135,3 +135,16 @@ test "a number can have decimals, and so can its limits" {
         assert complaint(load()?, parse_ref("big"), rule_of(load()?, "big")?)?.is_some()
     }
 }
+
+test "what is worked out is a number, or true or false" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["port { value = 80 } next { value = \"$$(calc:$$(port)+1)\" } low { value = \"$$(calc:$$(port)<1024)\" } also { value = \"$$(next)\" } text { value = \"$$(calc:1+1)!\" } wide { value = \"$$(format:04d,7)\" } all { value = [\"$$(calc:2*3)\", \"x\"] } many { value = \"$$(all#num)\" } at { value = \"$$(index:x,all)\" } site { a { } b { } nodes { value = \"$$(site#num)\" } named { value = \"$$(site.a#name)\" } }"])?
+        let t = load()?
+        for (name, want) in [("next", "81"), ("low", "true"), ("also", "81"), ("text", "\"2!\""), ("wide", "\"0007\""), ("all", "[6, \"x\"]"), ("many", "2"), ("at", "1"), ("site.nodes", "4"), ("site.named", "\"a\""), ("site#num", "4"), ("all#num", "2")] {
+            assert expand(t, Map.new<str, Value>(), [], "$$(json:$name)")? == want
+        }
+        let body = "%file:f%\n%set:n=$$(calc:$$(port)*2)%\n%set:far=$$(calc:$$(n)>=1024)%\n$$(json:n) $$(json:far) $$(n)\n%endfile%\n"
+        assert generate(t, [Template { name: "t", body, entry: true }])?[0].text == "160 false 160\n"
+    }
+}

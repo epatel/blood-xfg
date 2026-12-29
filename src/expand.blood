@@ -79,7 +79,7 @@ pub fn fetch(t: Tree, vars: Map<str, Value>, scope: Vec<str>, r: Ref) -> Option<
         }
         let made = builtin(t, path, r.attr)
         if made is .Some(text) {
-            return .Some(Scoped { text: text.clone(), kind: .Text, scope: path.clone(), done: true, from: "" })
+            return .Some(Scoped { text: text.clone(), kind: if r.attr == "num" { .Number } else { .Text }, scope: path.clone(), done: true, from: "" })
         }
         let hit = lookup(t, path, r.attr)
         if hit is .Some(found) {
@@ -137,7 +137,7 @@ fn refer(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, depth: u64)
         let held: Option<Value> = try refer(t, vars, [], "${std.text.join(s.scope, ".")}#value", depth + 1)
         if held is .Some(v) {
             if v.kind == .List {
-                return text_value("${items_of(Value { text: v.text.clone(), kind: .List })?.len()}")
+                return Value { text: "${items_of(Value { text: v.text.clone(), kind: .List })?.len()}", kind: .Number }
             }
         }
     }
@@ -216,7 +216,7 @@ fn look_up(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, arg: str,
     }
     for i in 0..list.len() {
         if list[i].text == what {
-            return .Some(text_value("$i"))
+            return .Some(Value { text: "$i", kind: .Number })
         }
     }
     fail error(.NotFound, "'$what' among those in '$path'")
@@ -239,7 +239,7 @@ fn expand_list(t: Tree, vars: Map<str, Value>, scope: Vec<str>, list: Value, dep
 }
 
 /// A text that is one reference and nothing else is what it refers to, so `$(port)` is a number if
-/// `port` is. Anything around it makes it text.
+/// `port` is, and `$(calc:..)` is a number, or true or false. Anything around it makes it text.
 fn expand_at(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str, depth: u64) -> Value fails { Error } {
     if depth > MAX_DEPTH {
         fail error(.Cycle, text)
@@ -282,6 +282,9 @@ fn expand_at(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str, depth: 
             }
             let made = call_text(name, arg)?
             if made is .Some(result) {
+                if name == "calc" && open == 0 && close + 1 == text.len() {
+                    return Value { text: result.clone(), kind: if result == "true" || result == "false" { .Bool } else { .Number } }
+                }
                 out.push(result)
             } else {
                 out.push(quote_value(name, refer(t, vars, scope, arg, depth)?)?)

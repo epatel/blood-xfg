@@ -127,7 +127,7 @@ as "perhaps a mistake". That alone doesn't make `check` fail, so read what it sa
 | `$$(calc:$$(n)+1)` `$$(format:04d,$$(n))` `$$(substr:0,2,$$(s))` | work on text, see below |
 
 `calc` has whole numbers only: `+ - *`, `/` which drops the rest, and `!` for that rest, so 7!4 is 3. Parentheses work as
-usual: `$$(calc:($$(n)+1)*2)`. Two sums with `<`, `>`, `<=` or `>=` between them give `true` or `false`: `$$(calc:$$(port)<1024)`. `$$(substr:FIRST,LAST,TEXT)` has the characters from FIRST to LAST, both included and counted from 0: `$$(substr:0,1,E#2)` is `E#`.
+usual: `$$(calc:($$(n)+1)*2)`. Two sums with `<`, `>`, `<=` or `>=` between them give `true` or `false`: `$$(calc:$$(port)<1024)`. A value that is only a `$$(calc:..)` is a number or true or false, so `$$(json:..)` of it has no quotes. `$$(substr:FIRST,LAST,TEXT)` has the characters from FIRST to LAST, both included and counted from 0: `$$(substr:0,1,E#2)` is `E#`.
 `$$(item:N,PATH)` is what is at N in the list at PATH, and `$$(index:TEXT,PATH)` where TEXT is in it, both counted from 0. If PATH has nodes and
 no list, it is their names: `$$(index:$$(this#name),sites)` is the place of a site. What isn't there is an error.
 `$$(format:04d,7)` is `0007`; also `x` for hexadecimal, and `s`.

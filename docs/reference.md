@@ -66,7 +66,8 @@ parent. `#name`, `#path`, `#isa`, `#num` and `#subitems` are worked out. Write `
 `xml` escapes without adding quotes. `$(json:..)` also suits JavaScript, and Python except for `true` and `false`.
 
 `$(calc:$(n)+1)` calculates with `+ - * /` and `!` for the remainder, and with parentheses as in `$(calc:($(n)+1)*2)`. With `<`, `>`, `<=` or `>=` between two
-sums it gives `true` or `false`, as in `$(calc:$(port)<1024)`. `$(format:04d,$(n))` pads like
+sums it gives `true` or `false`, as in `$(calc:$(port)<1024)`. A value or variable that is only a `$(calc:..)` is a number, or
+true or false, so `$(json:..)` of it has no quotes. So are `$(index:..)` and `#num`; what `format` and `substr` give is text. `$(format:04d,$(n))` pads like
 printf (`d`, `x`, `s`), and `$(substr:0,2,$(name))` cuts out characters. These three take text, not a path.
 
 `$(item:2,colours)` is what is at 2 in a list, and `$(index:red,colours)` is where `red` is, both counted from 0. For a place with nodes in it instead of a
