@@ -1,0 +1,348 @@
+namespace xfg.web
+
+// What the forms change in the model. Each first looks if what it is about is still as the page showed it.
+
+/// The text as typed, with the line ends the stored one has.
+fn with_ends(text: str, stored: str) -> str {
+    if stored.contains("\r\n") { text.replace("\n", "\r\n") } else { text.clone() }
+}
+
+/// The template in the form. Fails unless the stored one is still as the page showed it.
+fn typed_template(lib: Vec<xfg.Template>, form: Vec<(str, str)>) -> xfg.Template fails { xfg.Error } {
+    let name = text_in(form, "name")
+    xfg.check_template_name(name)?
+    let known = text_in(form, "known")
+    let stored = find_one(lib, name)
+    let same = if stored is .Some(s) { known == (if s.entry { "entry" } else { "part" }) && s.body.replace("\r\n", "\n") == text_in(form, "was") } else { known.is_empty() }
+    if !same {
+        fail xfg.error(.Refused, "the template $name was changed by someone else meanwhile")
+    }
+    let old = if stored is .Some(s) { s.body.clone() } else { "" }
+    xfg.Template { name, body: with_ends(text_in(form, "value"), old), entry: text_in(form, "entry") == "yes" }
+}
+
+/// Fails if a rule says that nothing there can be called that.
+fn check_name_there(t: xfg.Tree, path: str) -> () fails { xfg.Error } {
+    if xfg.wrong_name(t, path)? is .Some(what) {
+        fail xfg.error(.Refused, "$path: $what")
+    }
+}
+
+/// The path of a node after it is given another name.
+fn with_name(path: str, name: str) -> str {
+    let parts = path.split(".")
+    let _ = parts.pop() ?? ""
+    parts.push(name.clone())
+    std.text.join(parts, ".")
+}
+
+/// Fails unless `place` is still as the page showed it.
+fn check_seen(t: xfg.Tree, form: Vec<(str, str)>, r: xfg.Ref) -> () fails { xfg.Error } {
+    let now = xfg.lookup(t, xfg.split_path(r.path)?, r.attr)
+    if now is .Some(f) {
+        if xfg.shown(xfg.Value { text: f.value.clone(), kind: f.kind }).replace("\r\n", "\n") == text_in(form, "was") && xfg.path_of(t, f.node) == text_in(form, "from") {
+            return
+        }
+        fail xfg.error(.Refused, "${r.path} was changed by someone else meanwhile, to '${f.value}'")
+    }
+    if text_in(form, "from").is_empty() {
+        return
+    }
+    fail xfg.error(.Refused, "${r.path} was removed by someone else meanwhile")
+}
+
+fn check_writable(t: xfg.Tree, r: xfg.Ref) -> () fails { xfg.Error } {
+    if xfg.rule_at(t, r)?.readonly {
+        fail xfg.error(.Refused, "${r.path} is read-only; change its form-readonly rule first")
+    }
+}
+
+/// Fails if the value breaks its rule.
+fn check_rule(t: xfg.Tree, r: xfg.Ref) -> () fails { xfg.Error } {
+    if xfg.complaint(t, r, xfg.rule_at(t, r)?)? is .Some(what) {
+        fail xfg.error(.Refused, "${r.path}: $what")
+    }
+}
+
+/// Sets a value and refuses it if it breaks its rule. The transaction then takes it back.
+fn set_checked(r: xfg.Ref, value: str) -> () needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    xfg.assign(r, xfg.draft_for(xfg.load_with_files()?, r, value)?)?
+    check_rule(xfg.load_with_files()?, r)?
+}
+
+fn check_change(next: Option<xfg.Change>, form: Vec<(str, str)>) -> () fails { xfg.Error } {
+    let id = if next is .Some(c) { "${c.id}" } else { "" }
+    if id != text_in(form, "id") {
+        fail xfg.error(.Refused, "something else was changed meanwhile; look at the history first")
+    }
+}
+
+/// A value in a sent form that differs from what the page showed.
+struct Typed {
+    place: str
+    value: str
+    /// What the page showed, as `check_seen` reads it.
+    was: Vec<(str, str)>
+}
+
+/// The changed values in a form from a node's page: the one it is about, and `also.N.` for others on
+/// the page that weren't saved.
+fn typed_in(form: Vec<(str, str)>) -> Vec<Typed> {
+    let out: Vec<Typed> = []
+    let more: Vec<str> = [""]
+    for pair in form {
+        if pair.0.starts_with("also.") && pair.0.ends_with(".place") {
+            more.push(pair.0[0..pair.0.len() - "place".len()].clone())
+        }
+    }
+    for at in more {
+        let place = text_in(form, "${at}place")
+        let was = text_in(form, "${at}was")
+        let value = text_in(form, "${at}value")
+        if !place.is_empty() && value != was {
+            out.push(Typed { place, value, was: [("was", was), ("from", text_in(form, "${at}from"))] })
+        }
+    }
+    out
+}
+
+/// Stores changed values, whatever their rules say of them.
+fn put_typed(t: xfg.Tree, list: Vec<Typed>) -> () needs { sql.Db } fails { sql.Error, xfg.Error } {
+    for x in list {
+        let r = xfg.parse_ref(x.place)
+        check_seen(t, x.was, r)?
+        check_writable(t, r)?
+        let old = xfg.lookup(t, xfg.split_path(r.path)?, r.attr)
+        xfg.assign(r, xfg.draft_for(t, r, if old is .Some(f) { with_ends(x.value, f.value) } else { x.value })?)?
+    }
+}
+
+/// Whether a form takes away what it is about, instead of changing it.
+fn is_cut(form: Vec<(str, str)>) -> bool {
+    !text_in(form, "cut").is_empty()
+}
+
+/// Makes one change. Gives the place on the page to go back to, or the page itself for something new in a list.
+fn apply(act: Act, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    match act {
+        .Set => if is_cut(form) { reset_value(form)? } else { set_values(form)? }
+        .Reset => reset_value(form)?
+        .Add => add_place(form)?
+        .Rule => add_rule(form)?
+        .Note => write_note(form)?
+        .Template => save_template(form)?
+        .RemoveTemplate => remove_template(form)?
+        .Line => save_line(form)?
+        .Another => add_another(form)?
+        .Kind => set_kind(form)?
+        .Move => move_place(form)?
+        .Rename => rename_place(form)?
+        .Remove => remove_place(form)?
+        .SaveItem => save_item(xfg.load_with_files()?, form)?
+        .AddItem => return add_item(xfg.load_with_files()?, form)?
+        .Undo => {
+            check_change(xfg.next_undo()?, form)?
+            let _ = xfg.undo()?
+        }
+        .Redo => {
+            check_change(xfg.next_redo()?, form)?
+            let _ = xfg.redo()?
+        }
+    }
+    if act is .Set | .Reset { mark_of(form) } else { "" }
+}
+
+/// The place on the page that the value which was changed has.
+fn mark_of(form: Vec<(str, str)>) -> str {
+    let r = xfg.parse_ref(text_in(form, "place"))
+    let label = if r.attr != "value" { "#${r.attr}" } else if r.path == text_in(form, "at") { "value" } else { last_name(r.path) }
+    "v-$label"
+}
+
+fn set_values(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    let r = xfg.parse_ref(text_in(form, "place"))
+    let t = xfg.load_with_files()?
+    check_seen(t, form, r)?
+    check_writable(t, r)?
+    let list = typed_in(form)
+    if list.is_empty() {
+        return
+    }
+    xfg.open_change("web: set ${std.text.join(["${x.place} ${x.value}" for x in list], ", ")}")?
+    put_typed(t, list)?
+    // Only now, since what one can be may follow from another.
+    let after = xfg.load_with_files()?
+    for x in list {
+        check_rule(after, xfg.parse_ref(x.place))?
+    }
+    let _ = xfg.close_change()?
+}
+
+fn reset_value(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    let place = text_in(form, "place")
+    let r = xfg.parse_ref(place)
+    let t = xfg.load_with_files()?
+    check_seen(t, form, r)?
+    // What isn't allowed there can be taken away all the same.
+    if xfg.wrong_place(t, r, xfg.rule_at(t, r)?)?.is_none() {
+        check_writable(t, r)?
+    }
+    xfg.open_change("web: reset $place")?
+    xfg.reset(r)?
+    let _ = xfg.close_change()?
+}
+
+fn add_place(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    let name = text_in(form, "name").trim().clone()
+    let path = join(text_in(form, "at"), name)
+    let value = text_in(form, "value")
+    let kind = text_in(form, "type")
+    let parts = xfg.split_path(path)?
+    let t = xfg.load_with_files()?
+    if name.is_empty() {
+        fail xfg.error(.Refused, "a new place needs a name")
+    }
+    if !xfg.sources(t, parts).is_empty() {
+        fail xfg.error(.Refused, "'$path' is already there")
+    }
+    check_name_there(t, path)?
+    xfg.open_change("web: add $path $value")?
+    if value.is_empty() && kind != "list" {
+        let _ = xfg.ensure_path(path)?
+    } else {
+        xfg.assign(xfg.Ref { path, attr: "value" }, xfg.value_as(value, if kind.is_empty() { .Text } else { xfg.named_kind(kind)? })?)?
+    }
+    let _ = xfg.close_change()?
+}
+
+fn add_rule(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    let name = text_in(form, "name")
+    let path = text_in(form, "at")
+    let value = text_in(form, "value")
+    if path.is_empty() || !xfg.all_rule_names().contains(name) {
+        fail xfg.error(.Refused, "'$name' is not a rule for a value")
+    }
+    let had = xfg.lookup(xfg.load_with_files()?, xfg.split_path(path)?, name)
+    if had is .Some(f) {
+        fail xfg.error(.Refused, "$path has a $name already, '${f.value}'; change it on its page")
+    }
+    xfg.open_change("web: set $path#$name $value")?
+    set_checked(xfg.Ref { path, attr: name }, value)?
+    let _ = xfg.close_change()?
+}
+
+fn write_note(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    let path = text_in(form, "at")
+    let t = xfg.load_with_files()?
+    let found: Option<u64> = if path.is_empty() { .Some(0) } else { node_at(t, path)? }
+    let .Some(n) = found else {
+        fail xfg.error(.NotFound, "there is no '$path' to write about any more")
+    }
+    let now = if t.nodes[n].attrs.get_view(xfg.NOTE) is .Some(v) { xfg.shown(v) } else { "" }
+    let next = text_in(form, "value").trim().clone()
+    if now.replace("\r\n", "\n") != text_in(form, "was") {
+        fail xfg.error(.Refused, "the note was changed by someone else meanwhile, to '$now'")
+    }
+    if next == now {
+        return
+    }
+    xfg.open_change("web: note ${if path.is_empty() { "on the model" } else { path }}")?
+    let r = xfg.Ref { path, attr: xfg.NOTE }
+    if next.is_empty() {
+        xfg.unset(r)?
+    } else {
+        xfg.set(r, next)?
+    }
+    let _ = xfg.close_change()?
+}
+
+fn save_template(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error } {
+    let lib = xfg.templates()?
+    let typed = typed_template(lib, form)?
+    if find_one(lib, typed.name) is .Some(old) {
+        if old.body == typed.body && old.entry == typed.entry {
+            return
+        }
+    }
+    xfg.open_change("web: template ${typed.name}")?
+    xfg.put_template(typed)?
+    let _ = xfg.close_change()?
+}
+
+fn remove_template(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error } {
+    let typed = typed_template(xfg.templates()?, form)?
+    xfg.open_change("web: template rm ${typed.name}")?
+    xfg.remove_template(typed.name)?
+    let _ = xfg.close_change()?
+}
+
+/// Fails if the files can't be made any more, which takes the change back.
+fn check_made() -> () needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    let made = xfg.make_files(xfg.load_with_files()?, xfg.templates()?)
+    if !made.wrong.is_empty() {
+        fail xfg.error(.Refused, "the files can't be made with that: ${made.wrong}")
+    }
+}
+
+fn save_line(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    let next = with_line(xfg.templates()?, form)?
+    if text_in(form, "value") == text_in(form, "was") && !is_cut(form) {
+        return
+    }
+    xfg.open_change("web: template ${next.name}, line ${text_in(form, "line")}")?
+    xfg.put_template(next)?
+    let _ = xfg.close_change()?
+    check_made()?
+}
+
+fn set_kind(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    let place = text_in(form, "place")
+    let base = text_in(form, "value").trim().clone()
+    let was = text_in(form, "was")
+    if own_kind(xfg.load_with_files()?, place)? != was {
+        fail xfg.error(.Refused, "the kind of $place was changed by someone else meanwhile")
+    }
+    if base == was {
+        return
+    }
+    xfg.open_change(if base.is_empty() { "web: isa $place" } else { "web: isa $place $base" })?
+    if base.is_empty() { xfg.clear_isa(place)? } else { xfg.set_isa(place, base)? }
+    let _ = xfg.close_change()?
+}
+
+fn move_place(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    let place = text_in(form, "place")
+    let before = text_in(form, "value")
+    let was = text_in(form, "was")
+    let t = xfg.load_with_files()?
+    let .Some(node) = node_at(t, place)? else {
+        fail xfg.error(.NotFound, "'$place' is not stored here")
+    }
+    if order_of(t, node).next != was {
+        fail xfg.error(.Refused, "the order around $place was changed by someone else meanwhile")
+    }
+    if before == was {
+        return
+    }
+    xfg.open_change(if before.is_empty() { "web: move $place" } else { "web: move $place $before" })?
+    xfg.move_node(place, if before.is_empty() { .None } else { .Some(before) })?
+    let _ = xfg.close_change()?
+}
+
+fn rename_place(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    let place = text_in(form, "place")
+    let name = text_in(form, "value").trim().clone()
+    check_change(xfg.next_undo()?, form)?
+    check_name_there(xfg.load_with_files()?, with_name(place, name))?
+    xfg.open_change("web: rename $place $name")?
+    let _ = xfg.rename(xfg.load_with_files()?, place, name)?
+    let _ = xfg.close_change()?
+}
+
+fn remove_place(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error } {
+    let place = text_in(form, "place")
+    check_change(xfg.next_undo()?, form)?
+    xfg.open_change("web: rm $place")?
+    xfg.remove(place)?
+    let _ = xfg.close_change()?
+}

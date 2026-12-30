@@ -101,7 +101,7 @@ fn show_ui(view: str, item: str, did: i64) -> http.Response needs { sql.Db, std.
     }
     let near = nearest(t, view, item)?
     if near != here {
-        return http.Response.empty(303).with_header("Location", with_did(near, if did == 0 { "" } else { "$did" }))
+        return see_other(with_did(near, if did == 0 { "" } else { "$did" }))
     }
     http.Response.html(200, item_page(t, frame(last_name(item), "", here, did)?, view, item)?)
 }
@@ -124,25 +124,6 @@ fn show_template(name: str, did: i64) -> http.Response needs { sql.Db, std.sys.F
     f.editor = true
     let made = xfg.make_files(xfg.load_with_files()?, lib)
     http.Response.html(200, template_page(f, lib, typed, stored, made, made)?)
-}
-
-/// The text as typed, with the line ends the stored one has.
-fn with_ends(text: str, stored: str) -> str {
-    if stored.contains("\r\n") { text.replace("\n", "\r\n") } else { text.clone() }
-}
-
-/// The template in the form. Fails unless the stored one is still as the page showed it.
-fn typed_template(lib: Vec<xfg.Template>, form: Vec<(str, str)>) -> xfg.Template fails { xfg.Error } {
-    let name = text_in(form, "name")
-    xfg.check_template_name(name)?
-    let known = text_in(form, "known")
-    let stored = find_one(lib, name)
-    let same = if stored is .Some(s) { known == (if s.entry { "entry" } else { "part" }) && s.body.replace("\r\n", "\n") == text_in(form, "was") } else { known.is_empty() }
-    if !same {
-        fail xfg.error(.Refused, "the template $name was changed by someone else meanwhile")
-    }
-    let old = if stored is .Some(s) { s.body.clone() } else { "" }
-    xfg.Template { name, body: with_ends(text_in(form, "value"), old), entry: text_in(form, "entry") == "yes" }
 }
 
 /// Shows what a template would do, without storing it.
@@ -171,9 +152,9 @@ struct Tried {
 }
 
 /// Always fails, with the files before and after when the change itself can be made.
-fn try_change(id: u32, form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error, Tried } {
+fn try_change(act: Act, form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error, Tried } {
     let before = xfg.make_files(xfg.load_with_files()?, xfg.templates()?)
-    let _ = apply(id, form)?
+    let _ = apply(act, form)?
     fail Tried { before, after: xfg.make_files(xfg.load_with_files()?, xfg.templates()?) }
 }
 
@@ -196,59 +177,58 @@ fn told_renaming(r: xfg.Renaming, name: str) -> Vec<xfg.Line> {
     out
 }
 
-/// Fails if a rule says that nothing there can be called that.
-fn check_name_there(t: xfg.Tree, path: str) -> () fails { xfg.Error } {
-    if xfg.wrong_name(t, path)? is .Some(what) {
-        fail xfg.error(.Refused, "$path: $what")
+/// What a change to a value or more says, before it is made.
+fn plan_values(form: Vec<(str, str)>) -> Plan {
+    let was = text_in(form, "was")
+    let value = text_in(form, "value")
+    let path = xfg.parse_ref(text_in(form, "place")).path
+    if is_cut(form) {
+        return Plan { path, lines: xfg.compare("$was\n", ""), action: "/set", button: "Save" }
     }
+    let list = typed_in(form)
+    if list.len() < 2 && value != was {
+        return Plan { path, lines: xfg.compare("$was\n", "$value\n"), action: "/set", button: "Save" }
+    }
+    let lines: Vec<xfg.Line> = []
+    for x in list {
+        lines.push(xfg.Line { mark: "-", text: "${x.place} = ${text_in(x.was, "was")}" })
+        lines.push(xfg.Line { mark: "+", text: "${x.place} = ${x.value}" })
+    }
+    Plan { path: text_in(form, "at"), lines, action: "/set", button: if list.len() > 1 { "Save all ${list.len()}" } else { "Save" } }
 }
 
-/// The path of a node after it is given another name.
-fn with_name(path: str, name: str) -> str {
-    let parts = path.split(".")
-    let _ = parts.pop() ?? ""
-    parts.push(name.clone())
-    std.text.join(parts, ".")
+fn kind_line(kind: str) -> str {
+    if kind.is_empty() { "" } else { "is a $kind\n" }
 }
 
-fn plan_of(t: xfg.Tree, lib: Vec<xfg.Template>, id: u32, form: Vec<(str, str)>) -> Plan fails { xfg.Error } {
+fn order_line(next: str) -> str {
+    if next.is_empty() { "is last\n" } else { "comes before $next\n" }
+}
+
+fn plan_of(t: xfg.Tree, lib: Vec<xfg.Template>, act: Act, form: Vec<(str, str)>) -> Plan fails { xfg.Error } {
     let place = text_in(form, "place")
     let was = text_in(form, "was")
     let value = text_in(form, "value")
-    match id {
-        18 => Plan { path: place, lines: xfg.compare(if was.is_empty() { "" } else { "is a $was\n" }, if value.is_empty() { "" } else { "is a $value\n" }), action: "/kind", button: "Save" }
-        19 => Plan { path: place, lines: xfg.compare(if was.is_empty() { "is last\n" } else { "comes before $was\n" }, if value.is_empty() { "is last\n" } else { "comes before $value\n" }), action: "/move", button: "Save" }
-        26 => {
+    match act {
+        .Kind => Plan { path: place, lines: xfg.compare(kind_line(was), kind_line(value)), action: "/kind", button: "Save" }
+        .Move => Plan { path: place, lines: xfg.compare(order_line(was), order_line(value)), action: "/move", button: "Save" }
+        .Rename => {
             let r = xfg.plan_rename(t, lib, place, value.trim())?
             Plan { path: place, lines: told_renaming(r, value.trim()), action: "/rename", button: "Rename", look: r.look.clone() }
         }
-        30 => Plan { path: place, lines: told_edits(t, form)?, action: "/ui/save", button: "Save" }
-        37 => Plan { path: "", lines: xfg.compare("${text_in(form, "was")}\n", if text_in(form, "cut").is_empty() { "$value\n" } else { "" }), action: "/line", button: "Save" }
-        39 => Plan { path: "", lines: told_another(form), action: "/another", button: "Add" }
-        22 => Plan { path: place, lines: xfg.compare("$place\n${xfg.show_tree(t, place)?}", ""), action: "/remove", button: "Delete", refer: xfg.referring(t, lib, place) }
-        _ => {
-            if !text_in(form, "cut").is_empty() {
-                return Plan { path: xfg.parse_ref(place).path, lines: xfg.compare("$was\n", ""), action: "/set", button: "Save" }
-            }
-            let list = typed_in(form)
-            if list.len() < 2 && value != was {
-                return Plan { path: xfg.parse_ref(place).path, lines: xfg.compare("$was\n", "$value\n"), action: "/set", button: "Save" }
-            }
-            let lines: Vec<xfg.Line> = []
-            for x in list {
-                lines.push(xfg.Line { mark: "-", text: "${x.place} = ${text_in(x.was, "was")}" })
-                lines.push(xfg.Line { mark: "+", text: "${x.place} = ${x.value}" })
-            }
-            Plan { path: text_in(form, "at"), lines, action: "/set", button: if list.len() > 1 { "Save all ${list.len()}" } else { "Save" } }
-        }
+        .Remove => Plan { path: place, lines: xfg.compare("$place\n${xfg.show_tree(t, place)?}", ""), action: "/remove", button: "Delete", refer: xfg.referring(t, lib, place) }
+        .SaveItem => Plan { path: place, lines: told_edits(t, form)?, action: "/ui/save", button: "Save" }
+        .Line => Plan { path: "", lines: xfg.compare("$was\n", if is_cut(form) { "" } else { "$value\n" }), action: "/line", button: "Save" }
+        .Another => Plan { path: "", lines: told_another(form), action: "/another", button: "Add" }
+        _ => plan_values(form)
     }
 }
 
-fn preview(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+fn preview(act: Act, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
     let before = xfg.Made { files: [], wrong: "", at: "" }
     let after = before.clone()
     try {
-        sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { try_change(id, form)? } }?
+        sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { try_change(act, form)? } }?
     } catch {
         Tried { before: was, after: then } => {
             before = was.clone()
@@ -256,139 +236,69 @@ fn preview(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.
         }
         e => fail e
     }
-    let plan = plan_of(xfg.load_with_files()?, xfg.templates()?, id, form)?
+    let plan = plan_of(xfg.load_with_files()?, xfg.templates()?, act, form)?
     let f = frame("Preview", "", text_in(form, "at"))?
     f.code = true
     http.Response.html(200, preview_page(f, plan, form, before, after)?)
 }
 
-fn show(id: u32, query: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
-    match id {
-        1 => http.Response.html(200, find_page(xfg.load_with_files()?, frame("Find", text_in(query, "q"), "")?)?)
-        2 => {
-            let path = text_in(query, "path")
-            http.Response.html(200, log_page(frame("History", "", path)?, path, xfg.show_log(path)?)?)
-        }
-        5 => {
-            let t = xfg.load_with_files()?
-            http.Response.html(200, problems_page(frame("To fix", "", "/problems", did_in(query))?, t, to_fix(t, xfg.templates()?)?, [])?)
-        }
-        6 => {
-            let lib = xfg.templates()?
-            http.Response.html(200, files_page(frame("Files", "", "/files", did_in(query))?, xfg.make_files(xfg.load_with_files()?, lib), lib)?)
-        }
-        7 => {
-            let name = text_in(query, "name")
-            let t = xfg.load_with_files()?
-            let lib = xfg.templates()?
-            let made = xfg.trace_files(t, lib)
-            let part: Option<u64> = try std.num.parse_u64(text_in(query, "part"))
-            let plain = text_in(query, "as") == "text"
-            for i in 0..made.files.len() {
-                if made.files[i].path == name {
-                    let page = frame(name, "", look_link(name, part, text_in(query, "left"), plain), did_in(query))?
-                    page.code = true
-                    page.wide = true
-                    return http.Response.html(200, file_page(page, t, lib, made.files, i, Look { part, of: text_in(query, "of"), left: text_in(query, "left"), plain })?)
-                }
-            }
-            fail xfg.error(.NotFound, if made.wrong.is_empty() { "file '$name'" } else { "file '$name'; the files can't be made: ${made.wrong}" })
-        }
-        47 => download(to_fix(xfg.load_with_files()?, xfg.templates()?)?, xfg.Home.name())?
-        46 => picture(text_in(query, "name"))?
-        8 => show_template(text_in(query, "name"), did_in(query))?
-        0 => show_tab(text_in(query, "tab"), did_in(query))?
-        36 => http.Response.html(200, picks(text_in(query, "in"))?)
-        35 => {
-            let of = text_in(query, "of")
-            let path = xfg.parse_ref(of).path
-            let t = xfg.load_with_files()?
-            if path.is_empty() || xfg.sources(t, xfg.split_path(path)?).is_empty() {
-                fail xfg.error(.NotFound, "'$of'")
-            }
-            let made = xfg.trace_files(t, xfg.templates()?)
-            http.Response.html(200, reach_page(t, frame("Where $of ends up", "", path)?, of, made.files, made.wrong)?)
-        }
-        29 => show_ui(text_in(query, "view"), text_in(query, "item"), did_in(query))?
-        _ => show_node(text_in(query, "path"), did_in(query))?
-    }
+fn show_log(path: str) -> http.Response needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    http.Response.html(200, log_page(frame("History", "", path)?, path, xfg.show_log(path)?)?)
 }
 
-/// Fails unless `place` is still as the page showed it.
-fn check_seen(t: xfg.Tree, form: Vec<(str, str)>, r: xfg.Ref) -> () fails { xfg.Error } {
-    let now = xfg.lookup(t, xfg.split_path(r.path)?, r.attr)
-    if now is .Some(f) {
-        if xfg.shown(xfg.Value { text: f.value.clone(), kind: f.kind }).replace("\r\n", "\n") == text_in(form, "was") && xfg.path_of(t, f.node) == text_in(form, "from") {
-            return
-        }
-        fail xfg.error(.Refused, "${r.path} was changed by someone else meanwhile, to '${f.value}'")
-    }
-    if text_in(form, "from").is_empty() {
-        return
-    }
-    fail xfg.error(.Refused, "${r.path} was removed by someone else meanwhile")
-}
-
-fn check_writable(t: xfg.Tree, r: xfg.Ref) -> () fails { xfg.Error } {
-    if xfg.rule_at(t, r)?.readonly {
-        fail xfg.error(.Refused, "${r.path} is read-only; change its form-readonly rule first")
-    }
-}
-
-/// Sets a value and refuses it if it breaks its rule. The transaction then takes it back.
-fn set_checked(r: xfg.Ref, value: str) -> () needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
-    xfg.assign(r, xfg.draft_for(xfg.load_with_files()?, r, value)?)?
+fn show_problems(did: i64) -> http.Response needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
     let t = xfg.load_with_files()?
-    let wrong = xfg.complaint(t, r, xfg.rule_at(t, r)?)?
-    if wrong is .Some(what) {
-        fail xfg.error(.Refused, "${r.path}: $what")
-    }
+    http.Response.html(200, problems_page(frame("To fix", "", "/problems", did)?, t, to_fix(t, xfg.templates()?)?, [])?)
 }
 
-fn check_change(next: Option<xfg.Change>, form: Vec<(str, str)>) -> () fails { xfg.Error } {
-    let id = if next is .Some(c) { "${c.id}" } else { "" }
-    if id != text_in(form, "id") {
-        fail xfg.error(.Refused, "something else was changed meanwhile; look at the history first")
-    }
+fn show_files(did: i64) -> http.Response needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    let lib = xfg.templates()?
+    http.Response.html(200, files_page(frame("Files", "", "/files", did)?, xfg.make_files(xfg.load_with_files()?, lib), lib)?)
 }
 
-/// A value in a sent form that differs from what the page showed.
-struct Typed {
-    place: str
-    value: str
-    /// What the page showed, as `check_seen` reads it.
-    was: Vec<(str, str)>
-}
-
-/// The changed values in a form from a node's page: the one it is about, and `also.N.` for others on
-/// the page that weren't saved.
-fn typed_in(form: Vec<(str, str)>) -> Vec<Typed> {
-    let out: Vec<Typed> = []
-    let more: Vec<str> = [""]
-    for pair in form {
-        if pair.0.starts_with("also.") && pair.0.ends_with(".place") {
-            more.push(pair.0[0..pair.0.len() - "place".len()].clone())
+fn show_file(query: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    let name = text_in(query, "name")
+    let t = xfg.load_with_files()?
+    let lib = xfg.templates()?
+    let made = xfg.trace_files(t, lib)
+    let look = Look { part: try std.num.parse_u64(text_in(query, "part")), of: text_in(query, "of"), left: text_in(query, "left"), plain: text_in(query, "as") == "text" }
+    for i in 0..made.files.len() {
+        if made.files[i].path == name {
+            let page = frame(name, "", look_link(name, look.part, look.left, look.plain), did_in(query))?
+            page.code = true
+            page.wide = true
+            return http.Response.html(200, file_page(page, t, lib, made.files, i, look)?)
         }
     }
-    for at in more {
-        let place = text_in(form, "${at}place")
-        let was = text_in(form, "${at}was")
-        let value = text_in(form, "${at}value")
-        if !place.is_empty() && value != was {
-            out.push(Typed { place, value, was: [("was", was), ("from", text_in(form, "${at}from"))] })
-        }
-    }
-    out
+    fail xfg.error(.NotFound, if made.wrong.is_empty() { "file '$name'" } else { "file '$name'; the files can't be made: ${made.wrong}" })
 }
 
-/// Stores changed values, whatever their rules say of them.
-fn put_typed(t: xfg.Tree, list: Vec<Typed>) -> () needs { sql.Db } fails { sql.Error, xfg.Error } {
-    for x in list {
-        let r = xfg.parse_ref(x.place)
-        check_seen(t, x.was, r)?
-        check_writable(t, r)?
-        let old = xfg.lookup(t, xfg.split_path(r.path)?, r.attr)
-        xfg.assign(r, xfg.draft_for(t, r, if old is .Some(f) { with_ends(x.value, f.value) } else { x.value })?)?
+/// Where what is at `of` ends up in the files.
+fn show_reach(of: str) -> http.Response needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    let path = xfg.parse_ref(of).path
+    let t = xfg.load_with_files()?
+    if path.is_empty() || xfg.sources(t, xfg.split_path(path)?).is_empty() {
+        fail xfg.error(.NotFound, "'$of'")
+    }
+    let made = xfg.trace_files(t, xfg.templates()?)
+    http.Response.html(200, reach_page(t, frame("Where $of ends up", "", path)?, of, made.files, made.wrong)?)
+}
+
+fn show(page: Page, query: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    match page {
+        .Home => show_tab(text_in(query, "tab"), did_in(query))?
+        .Node => show_node(text_in(query, "path"), did_in(query))?
+        .Ui => show_ui(text_in(query, "view"), text_in(query, "item"), did_in(query))?
+        .Find => http.Response.html(200, find_page(xfg.load_with_files()?, frame("Find", text_in(query, "q"), "")?)?)
+        .Log => show_log(text_in(query, "path"))?
+        .Problems => show_problems(did_in(query))?
+        .Files => show_files(did_in(query))?
+        .Zip => download(to_fix(xfg.load_with_files()?, xfg.templates()?)?, xfg.Home.name())?
+        .File => show_file(query)?
+        .Picture => picture(text_in(query, "name"))?
+        .Template => show_template(text_in(query, "name"), did_in(query))?
+        .Reach => show_reach(text_in(query, "of"))?
+        .Pick => http.Response.html(200, picks(text_in(query, "in"))?)
     }
 }
 
@@ -437,288 +347,6 @@ fn supposed_node(form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys
     http.Response.html(200, node_page(t, frame("", "", at)?, at, xfg.templates()?)?)
 }
 
-/// Makes one change. Gives the place on the page to go back to.
-fn apply(id: u32, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
-    let place = text_in(form, "place")
-    let value = text_in(form, "value")
-    let r = xfg.parse_ref(place)
-    match if id == 10 && !text_in(form, "cut").is_empty() { 11 } else { id } {
-        10 => {
-            let t = xfg.load_with_files()?
-            check_seen(t, form, r)?
-            check_writable(t, r)?
-            let list = typed_in(form)
-            if !list.is_empty() {
-                xfg.open_change("web: set ${std.text.join(["${x.place} ${x.value}" for x in list], ", ")}")?
-                put_typed(t, list)?
-                // Only now, since what one can be may follow from another.
-                let after = xfg.load_with_files()?
-                for x in list {
-                    let one = xfg.parse_ref(x.place)
-                    let wrong = xfg.complaint(after, one, xfg.rule_at(after, one)?)?
-                    if wrong is .Some(what) {
-                        fail xfg.error(.Refused, "${one.path}: $what")
-                    }
-                }
-                let _ = xfg.close_change()?
-            }
-        }
-        11 => {
-            let t = xfg.load_with_files()?
-            check_seen(t, form, r)?
-            if xfg.wrong_place(t, r, xfg.rule_at(t, r)?)?.is_none() {
-                check_writable(t, r)?
-            }
-            xfg.open_change("web: reset $place")?
-            xfg.reset(r)?
-            let _ = xfg.close_change()?
-        }
-        12 => {
-            let name = text_in(form, "name").trim().clone()
-            let path = join(text_in(form, "at"), name)
-            let parts = xfg.split_path(path)?
-            let t = xfg.load_with_files()?
-            if name.is_empty() {
-                fail xfg.error(.Refused, "a new place needs a name")
-            }
-            if !xfg.sources(t, parts).is_empty() {
-                fail xfg.error(.Refused, "'$path' is already there")
-            }
-            check_name_there(t, path)?
-            xfg.open_change("web: add $path $value")?
-            if value.is_empty() && text_in(form, "type") != "list" {
-                let _ = xfg.ensure_path(path)?
-            } else {
-                let kind = text_in(form, "type")
-                xfg.assign(xfg.Ref { path, attr: "value" }, xfg.value_as(value, if kind.is_empty() { .Text } else { xfg.named_kind(kind)? })?)?
-            }
-            let _ = xfg.close_change()?
-        }
-        15 => {
-            let name = text_in(form, "name")
-            let path = text_in(form, "at")
-            let rule = xfg.Ref { path: path.clone(), attr: name.clone() }
-            if path.is_empty() || !xfg.all_rule_names().contains(name) {
-                fail xfg.error(.Refused, "'$name' is not a rule for a value")
-            }
-            let had = xfg.lookup(xfg.load_with_files()?, xfg.split_path(path)?, name)
-            if had is .Some(f) {
-                fail xfg.error(.Refused, "$path has a $name already, '${f.value}'; change it on its page")
-            }
-            xfg.open_change("web: set $path#$name $value")?
-            set_checked(rule, value)?
-            let _ = xfg.close_change()?
-        }
-        44 => {
-            let path = text_in(form, "at")
-            let t = xfg.load_with_files()?
-            let found: Option<u64> = if path.is_empty() { .Some(0) } else { node_at(t, path)? }
-            let .Some(n) = found else {
-                fail xfg.error(.NotFound, "there is no '$path' to write about any more")
-            }
-            let now = if t.nodes[n].attrs.get_view(xfg.NOTE) is .Some(v) { xfg.shown(v) } else { "" }
-            let next = value.replace("\r\n", "\n").trim().clone()
-            if now.replace("\r\n", "\n") != text_in(form, "was").replace("\r\n", "\n") {
-                fail xfg.error(.Refused, "the note was changed by someone else meanwhile, to '$now'")
-            }
-            if next != now {
-                let r = xfg.Ref { path: path.clone(), attr: xfg.NOTE }
-                xfg.open_change("web: note ${if path.is_empty() { "on the model" } else { path }}")?
-                if next.is_empty() {
-                    xfg.unset(r)?
-                } else {
-                    xfg.set(r, next)?
-                }
-                let _ = xfg.close_change()?
-            }
-        }
-        16 => {
-            let lib = xfg.templates()?
-            let typed = typed_template(lib, form)?
-            let old = find_one(lib, typed.name)
-            let same = if old is .Some(s) { s.body == typed.body && s.entry == typed.entry } else { false }
-            if !same {
-                xfg.open_change("web: template ${typed.name}")?
-                xfg.put_template(typed)?
-                let _ = xfg.close_change()?
-            }
-        }
-        37 => {
-            let lib = xfg.templates()?
-            let next = with_line(lib, form)?
-            if value != text_in(form, "was") || !text_in(form, "cut").is_empty() {
-                xfg.open_change("web: template ${next.name}, line ${text_in(form, "line")}")?
-                xfg.put_template(next)?
-                let _ = xfg.close_change()?
-                let made = xfg.make_files(xfg.load_with_files()?, xfg.templates()?)
-                if !made.wrong.is_empty() {
-                    fail xfg.error(.Refused, "the files can't be made with that: ${made.wrong}")
-                }
-            }
-        }
-        39 => add_another(form)?
-        17 => {
-            let typed = typed_template(xfg.templates()?, form)?
-            xfg.open_change("web: template rm ${typed.name}")?
-            xfg.remove_template(typed.name)?
-            let _ = xfg.close_change()?
-        }
-        18 => {
-            if own_kind(xfg.load_with_files()?, place)? != text_in(form, "was") {
-                fail xfg.error(.Refused, "the kind of $place was changed by someone else meanwhile")
-            }
-            if value.trim() != text_in(form, "was") {
-                let base = value.trim().clone()
-                xfg.open_change(if base.is_empty() { "web: isa $place" } else { "web: isa $place $base" })?
-                if base.is_empty() { xfg.clear_isa(place)? } else { xfg.set_isa(place, base)? }
-                let _ = xfg.close_change()?
-            }
-        }
-        19 => {
-            let t = xfg.load_with_files()?
-            let here = node_at(t, place)?
-            let .Some(node) = here else {
-                fail xfg.error(.NotFound, "'$place' is not stored here")
-            }
-            if order_of(t, node).next != text_in(form, "was") {
-                fail xfg.error(.Refused, "the order around $place was changed by someone else meanwhile")
-            }
-            if value != text_in(form, "was") {
-                xfg.open_change(if value.is_empty() { "web: move $place" } else { "web: move $place $value" })?
-                xfg.move_node(place, if value.is_empty() { .None } else { .Some(value) })?
-                let _ = xfg.close_change()?
-            }
-        }
-        26 => {
-            check_change(xfg.next_undo()?, form)?
-            let name = value.trim().clone()
-            check_name_there(xfg.load_with_files()?, with_name(place, name))?
-            xfg.open_change("web: rename $place $name")?
-            let _ = xfg.rename(xfg.load_with_files()?, place, name)?
-            let _ = xfg.close_change()?
-        }
-        30 => save_item(xfg.load_with_files()?, form)?
-        31 => {
-            return add_item(xfg.load_with_files()?, form)?
-        }
-        22 => {
-            check_change(xfg.next_undo()?, form)?
-            xfg.open_change("web: rm $place")?
-            xfg.remove(place)?
-            let _ = xfg.close_change()?
-        }
-        13 => {
-            check_change(xfg.next_undo()?, form)?
-            let _ = xfg.undo()?
-        }
-        _ => {
-            check_change(xfg.next_redo()?, form)?
-            let _ = xfg.redo()?
-        }
-    }
-    if id > 11 {
-        return ""
-    }
-    let last = r.path.split(".")
-    let label = if r.attr != "value" { "#${r.attr}" } else if r.path == text_in(form, "at") { "value" } else { last[last.len() - 1].clone() }
-    "v-$label"
-}
-
-fn with_did(page: str, did: str) -> str {
-    if did.is_empty() {
-        return page.clone()
-    }
-    let out = ""
-    std.url.push_with_query(mut out, page, "did", did)
-    out
-}
-
-fn change(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
-    let at = text_in(form, "at")
-    // Asked for beside a file, which has to be there afterwards.
-    let cut = at.starts_with("/file?") && !text_in(form, "cut").is_empty()
-    let before = if at.starts_with("/file?") { xfg.make_files(xfg.load_with_files()?, xfg.templates()?).files } else { [] }
-    let mark = sql.tx_write { mut tx =>
-        provide { sql.InTx(tx.id()) } { apply(id, form)? }
-    }?
-    if id == 17 {
-        return http.Response.empty(303).with_header("Location", "/files")
-    }
-    // An undo can take away the node the page was about; go to the nearest one that is left.
-    if id == 26 && !at.starts_with("/file?") {
-        at = with_name(text_in(form, "place"), text_in(form, "value").trim())
-    }
-    if id == 31 {
-        return http.Response.empty(303).with_header("Location", mark)
-    }
-    if at.starts_with("/file?") {
-        let query = http.Form.parse(at["/file?".len()..at.len()])
-        let name = text_in(query, "name")
-        let part: Option<u64> = try std.num.parse_u64(text_in(query, "part"))
-        let to = "/files"
-        let now = xfg.trace_files(xfg.load_with_files()?, xfg.templates()?)
-        let after = now.files
-        // Without files there is no page to come back to.
-        if cut && !now.wrong.is_empty() {
-            to = "/problems"
-        }
-        // The file may be called something else now. They are still made in the same order.
-        for i in 0..before.len() {
-            if before[i].path == name && before.len() == after.len() {
-                name = after[i].path.clone()
-            }
-        }
-        for x in after {
-            if x.path == name {
-                let left = text_in(query, "left")
-                to = look_link(name, part, left)
-                if cut && id != 37 && (left.is_empty() || left == "all") {
-                    // The part may be gone, and then its number is of another.
-                    let same: Option<u64> = if id == 10 { part_after(x, form, part ?? 0) } else { .None }
-                    to = look_link(name, .None, left)
-                    if same is .Some(n) {
-                        if x.marks[n].scope == text_in(form, "scope") {
-                            to = look_link(name, same, left)
-                        }
-                    }
-                }
-                if left.is_empty() || left == "all" {
-                    if id == 37 {
-                        to = look_link(name, .Some(part_after(x, form, part ?? 0) ?? part ?? 0), left)
-                    }
-                } else if !text_in(form, "near_line").is_empty() {
-                    // It may be in the file now.
-                    to = look_link(name, .None, "all")
-                    if part_after(x, form, 0) is .Some(n) {
-                        if x.marks[n].scope == text_in(form, "scope") {
-                            to = look_link(name, .Some(n), "all")
-                        }
-                    }
-                }
-            }
-        }
-        if id == 39 {
-            to = shown_at(after, form, name) ?? to
-        }
-        at = to
-    }
-    let did = if id == 13 || id == 14 { text_in(form, "id") } else { "" }
-    if link(at) == at {
-        return http.Response.empty(303).with_header("Location", with_did(at, did))
-    }
-    let t = xfg.load_with_files()?
-    while !at.is_empty() && xfg.sources(t, xfg.split_path(at)?).is_empty() {
-        let parts = at.split(".")
-        at = std.text.join([parts[i].clone() for i in 0..parts.len() - 1], ".")
-    }
-    let to = with_did(link(at), did)
-    if !mark.is_empty() {
-        to.push("#")
-        std.url.encode_component(mut to, mark)
-    }
-    http.Response.empty(303).with_header("Location", to)
-}
-
 /// A page that says what went wrong. It must not fail itself.
 fn trouble(status: u16, what: str, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Fs, xfg.Home } {
     let bare = Frame { title: "Trouble", query: "", undo: .None, redo: .None, at: text_in(form, "at") }
@@ -752,55 +380,47 @@ fn show_generate(done: bool, did: i64) -> http.Response needs { sql.Db, std.sys.
     http.Response.html(200, generate_page(f, to_fix(xfg.load_with_files()?, xfg.templates()?)?, text_copy()?, done)?)
 }
 
-fn answer(req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home, Target } {
-    let post = req.method() == .Post
-    let form = aimed(http.Form.parse(std.text.from_utf8_slice(if post { req.body_bytes() } else { req.query() }) ?? ""))
-    try {
-        if req.route_id() == 20 {
-            preview(10, form)?
-        } else if req.route_id() == 23 {
-            preview(18, form)?
-        } else if req.route_id() == 24 {
-            preview(19, form)?
-        } else if req.route_id() == 25 {
-            preview(22, form)?
-        } else if req.route_id() == 27 {
-            preview(26, form)?
-        } else if req.route_id() == 32 {
-            preview(30, form)?
-        } else if req.route_id() == 38 {
-            preview(37, form)?
-        } else if req.route_id() == 40 {
-            preview(39, form)?
-        } else if req.route_id() == 41 {
-            http.Response.html(200, another_page(frame("Add", "", text_in(form, "at"))?, xfg.load_with_files()?, form)?)
-        } else if req.route_id() == 42 {
+/// What a request gives that isn't one of the fixed files.
+fn respond(way: Way, req: http.Request, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home, Target } fails { sql.Error, xfg.Error } {
+    match way {
+        .Show(page) => sql.tx { mut tx => provide { sql.InTx(tx.id()) } { show(page, form)? } }?
+        .Change(act) => change(act, form)?
+        .Preview(act) => preview(act, form)?
+        .PreviewTemplate => sql.tx { mut tx => provide { sql.InTx(tx.id()) } { preview_template(form)? } }?
+        .NodeForm => supposed_node(form)?
+        .UiForm => supposed_page(form)?
+        .AnotherForm => http.Response.html(200, another_page(frame("Add", "", text_in(form, "at"))?, xfg.load_with_files()?, form)?)
+        .Generate => {
             // It may run the script, which no other site should be able to make it do.
             let from = req.header("Sec-Fetch-Site") ?? ""
             if from == "cross-site" || from == "same-site" {
                 fail xfg.error(.Refused, "open this page from xfg-web itself")
             }
             show_generate(!text_in(form, "done").is_empty(), did_in(form))?
-        } else if req.route_id() == 43 {
+        }
+        .WriteFiles => {
             check_change(xfg.next_undo()?, form)?
             write_files(to_fix(xfg.load_with_files()?, xfg.templates()?)?, form)?
-            http.Response.empty(303).with_header("Location", "/generate?done=1")
-        } else if req.route_id() == 45 {
+            see_other("/generate?done=1")
+        }
+        .TakeText => {
             check_change(xfg.next_undo()?, form)?
             take_changes(form)?
-            http.Response.empty(303).with_header("Location", "/generate")
-        } else if req.route_id() == 33 {
-            supposed_page(form)?
-        } else if req.route_id() == 34 {
-            supposed_node(form)?
-        } else if req.route_id() == 21 {
-            sql.tx { mut tx => provide { sql.InTx(tx.id()) } { preview_template(form)? } }?
-        } else if post {
-            change(req.route_id(), form)?
-        } else {
-            sql.tx { mut tx => provide { sql.InTx(tx.id()) } { show(req.route_id(), form)? } }?
+            see_other("/generate")
         }
-    } catch {
+        .Style => http.Response.text(200, STYLE.clone()).with_content_type("text/css; charset=utf-8")
+        .Live => http.Response.text(200, "$COLOUR$LENS$DIAL$PICK$LIVE").with_content_type(SCRIPT)
+        .Highlight => http.Response.text(200, HIGHLIGHT.clone()).with_content_type(SCRIPT)
+    }
+}
+
+const SCRIPT: str = "text/javascript; charset=utf-8"
+
+/// As [[xfg.web.respond]], with a page that says so when something is wrong.
+fn answer(way: Way, req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home, Target } {
+    let sent = if req.method() == .Post { req.body_bytes() } else { req.query() }
+    let form = aimed(http.Form.parse(std.text.from_utf8_slice(sent) ?? ""))
+    try { respond(way, req, form)? } catch {
         xfg.Error { kind, what, at } => {
             let status: u16 = match kind {
                 .NotFound => 404
@@ -818,54 +438,10 @@ fn answer(req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock, std
 /// The editor as an app. `port` is the one it is reached at.
 pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home, Target } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
-        b.add(.Get, "/", 0)?
-        b.add(.Get, "/node", 4)?
-        b.add(.Get, "/find", 1)?
-        b.add(.Get, "/log", 2)?
-        b.add(.Get, "/problems", 5)?
-        b.add(.Get, "/style.css", 3)?
-        b.add(.Post, "/set", 10)?
-        b.add(.Post, "/reset", 11)?
-        b.add(.Post, "/add", 12)?
-        b.add(.Post, "/rule", 15)?
-        b.add(.Post, "/note", 44)?
-        b.add(.Get, "/files", 6)?
-        b.add(.Get, "/files.zip", 47)?
-        b.add(.Get, "/file", 7)?
-        b.add(.Get, "/picture", 46)?
-        b.add(.Get, "/reach", 35)?
-        b.add(.Get, "/pick", 36)?
-        b.add(.Post, "/line", 37)?
-        b.add(.Post, "/preview/line", 38)?
-        b.add(.Post, "/another", 39)?
-        b.add(.Get, "/generate", 42)?
-        b.add(.Post, "/generate", 43)?
-        b.add(.Post, "/take", 45)?
-        b.add(.Post, "/preview/another", 40)?
-        b.add(.Post, "/another/form", 41)?
-        b.add(.Get, "/template", 8)?
-        b.add(.Get, "/live.js", 9)?
-        b.add(.Get, "/highlight.js", 28)?
-        b.add(.Post, "/template", 16)?
-        b.add(.Post, "/template/remove", 17)?
-        b.add(.Post, "/preview/set", 20)?
-        b.add(.Post, "/preview/template", 21)?
-        b.add(.Post, "/kind", 18)?
-        b.add(.Post, "/move", 19)?
-        b.add(.Post, "/remove", 22)?
-        b.add(.Post, "/preview/kind", 23)?
-        b.add(.Post, "/preview/move", 24)?
-        b.add(.Post, "/preview/remove", 25)?
-        b.add(.Post, "/rename", 26)?
-        b.add(.Post, "/preview/rename", 27)?
-        b.add(.Get, "/ui", 29)?
-        b.add(.Post, "/ui/save", 30)?
-        b.add(.Post, "/ui/new", 31)?
-        b.add(.Post, "/preview/ui/save", 32)?
-        b.add(.Post, "/ui/form", 33)?
-        b.add(.Post, "/node/form", 34)?
-        b.add(.Post, "/undo", 13)?
-        b.add(.Post, "/redo", 14)?
+        let all = all_routes()
+        for i in 0..all.len() {
+            b.add(all[i].method, all[i].path, i.to_u32())?
+        }
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -875,17 +451,13 @@ pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock, std.sys.Fs, x
         if http.unmatched_response(req) is .Some(other) {
             return other
         }
-        if req.route_id() == 3 {
-            return http.Response.text(200, STYLE.clone()).with_content_type("text/css; charset=utf-8")
+        let way = all_routes()[req.route_id().to_u64()].way
+        let sent = answer(way, req)
+        if way is .Style | .Live | .Highlight {
+            return sent
         }
-        if req.route_id() == 9 {
-            return http.Response.text(200, "$COLOUR$LENS$DIAL$PICK$LIVE").with_content_type("text/javascript; charset=utf-8")
-        }
-        if req.route_id() == 28 {
-            return http.Response.text(200, HIGHLIGHT.clone()).with_content_type("text/javascript; charset=utf-8")
-        }
-        let policy = if req.route_id() == 46 { PICTURE_POLICY } else { PAGE_POLICY }
+        let policy = if way == .Show(.Picture) { PICTURE_POLICY } else { PAGE_POLICY }
         // Not `no-referrer`: with that, browsers hide the Origin that is checked above.
-        answer(req).with_header("Content-Security-Policy", policy).with_header("Referrer-Policy", "same-origin").with_header("X-Content-Type-Options", "nosniff").with_header("Cache-Control", "no-store")
+        sent.with_header("Content-Security-Policy", policy).with_header("Referrer-Policy", "same-origin").with_header("X-Content-Type-Options", "nosniff").with_header("Cache-Control", "no-store")
     }
 }

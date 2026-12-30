@@ -1,0 +1,136 @@
+namespace xfg.web
+
+// Every address that the editor answers to, and what each is for.
+
+/// What a form changes.
+@derive(Copy, Eq)
+enum Act {
+    Set
+    Reset
+    Add
+    Rule
+    Note
+    Kind
+    Move
+    Rename
+    Remove
+    Template
+    RemoveTemplate
+    /// One line of a template, from beside a file that it writes.
+    Line
+    /// One more like what a file was made for.
+    Another
+    /// These two are from the pages that the model describes.
+    SaveItem
+    AddItem
+    Undo
+    Redo
+}
+
+/// A page that is only looked at.
+@derive(Copy, Eq)
+enum Page {
+    Home
+    Node
+    Ui
+    Find
+    Log
+    Problems
+    Files
+    Zip
+    File
+    Picture
+    Template
+    Reach
+    /// The files that a value can point at.
+    Pick
+}
+
+/// What to do with a request.
+@derive(Copy, Eq)
+enum Way {
+    Style
+    Live
+    Highlight
+    Show { page: Page }
+    Change { act: Act }
+    /// Shows what a change would do, and takes it back.
+    Preview { act: Act }
+    PreviewTemplate
+    /// These give a form again, as it is with what is typed in it so far.
+    NodeForm
+    UiForm
+    AnotherForm
+    Generate
+    WriteFiles
+    /// Takes what someone else has changed in the text.
+    TakeText
+}
+
+struct Route {
+    method: http.Method
+    path: str
+    way: Way
+}
+
+/// A route is known to the server by its place in this list.
+fn all_routes() -> Vec<Route> {
+    let out: Vec<Route> = []
+    for (path, way) in [
+        ("/style.css", Way.Style),
+        ("/live.js", .Live),
+        ("/highlight.js", .Highlight),
+        ("/", .Show(.Home)),
+        ("/node", .Show(.Node)),
+        ("/ui", .Show(.Ui)),
+        ("/find", .Show(.Find)),
+        ("/log", .Show(.Log)),
+        ("/problems", .Show(.Problems)),
+        ("/files", .Show(.Files)),
+        ("/files.zip", .Show(.Zip)),
+        ("/file", .Show(.File)),
+        ("/picture", .Show(.Picture)),
+        ("/template", .Show(.Template)),
+        ("/reach", .Show(.Reach)),
+        ("/pick", .Show(.Pick)),
+        ("/generate", .Generate),
+    ] {
+        out.push(Route { method: .Get, path: path.clone(), way })
+    }
+    for (path, way) in [
+        ("/set", Way.Change(.Set)),
+        ("/reset", .Change(.Reset)),
+        ("/add", .Change(.Add)),
+        ("/rule", .Change(.Rule)),
+        ("/note", .Change(.Note)),
+        ("/kind", .Change(.Kind)),
+        ("/move", .Change(.Move)),
+        ("/rename", .Change(.Rename)),
+        ("/remove", .Change(.Remove)),
+        ("/template", .Change(.Template)),
+        ("/template/remove", .Change(.RemoveTemplate)),
+        ("/line", .Change(.Line)),
+        ("/another", .Change(.Another)),
+        ("/ui/save", .Change(.SaveItem)),
+        ("/ui/new", .Change(.AddItem)),
+        ("/undo", .Change(.Undo)),
+        ("/redo", .Change(.Redo)),
+        ("/preview/set", .Preview(.Set)),
+        ("/preview/kind", .Preview(.Kind)),
+        ("/preview/move", .Preview(.Move)),
+        ("/preview/rename", .Preview(.Rename)),
+        ("/preview/remove", .Preview(.Remove)),
+        ("/preview/line", .Preview(.Line)),
+        ("/preview/another", .Preview(.Another)),
+        ("/preview/ui/save", .Preview(.SaveItem)),
+        ("/preview/template", .PreviewTemplate),
+        ("/node/form", .NodeForm),
+        ("/ui/form", .UiForm),
+        ("/another/form", .AnotherForm),
+        ("/generate", .WriteFiles),
+        ("/take", .TakeText),
+    ] {
+        out.push(Route { method: .Post, path: path.clone(), way })
+    }
+    out
+}

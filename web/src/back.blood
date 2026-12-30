@@ -1,0 +1,121 @@
+namespace xfg.web
+
+// Where the browser goes once a change is made.
+
+/// What the pages beside a file are called in `at`, before their query.
+const BESIDE: str = "/file?"
+
+fn with_did(page: str, did: str) -> str {
+    if did.is_empty() {
+        return page.clone()
+    }
+    let out = ""
+    std.url.push_with_query(mut out, page, "did", did)
+    out
+}
+
+/// Makes a change, and leads to the page it was asked for on.
+fn change(act: Act, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    let at = text_in(form, "at")
+    let beside = at.starts_with(BESIDE)
+    let before = if beside { xfg.make_files(xfg.load_with_files()?, xfg.templates()?).files } else { [] }
+    let mark = sql.tx_write { mut tx =>
+        provide { sql.InTx(tx.id()) } { apply(act, form)? }
+    }?
+    let did = if act is .Undo | .Redo { text_in(form, "id") } else { "" }
+    if act == .RemoveTemplate {
+        return see_other("/files")
+    }
+    if act == .AddItem {
+        return see_other(mark)
+    }
+    if beside {
+        return see_other(with_did(back_to_file(act, form, before)?, did))
+    }
+    if act == .Rename {
+        at = with_name(text_in(form, "place"), text_in(form, "value").trim())
+    }
+    if link(at) == at {
+        return see_other(with_did(at, did))
+    }
+    let to = with_did(link(nearest_left(at)?), did)
+    if !mark.is_empty() {
+        to.push("#")
+        std.url.encode_component(mut to, mark)
+    }
+    see_other(to)
+}
+
+fn see_other(to: str) -> http.Response {
+    http.Response.empty(303).with_header("Location", to)
+}
+
+/// An undo can take away the node the page was about; this is the nearest one that is left.
+fn nearest_left(path: str) -> str needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    let t = xfg.load_with_files()?
+    let at = path.clone()
+    while !at.is_empty() && xfg.sources(t, xfg.split_path(at)?).is_empty() {
+        at = above(at, 1)
+    }
+    at
+}
+
+/// The page of a file, for a change that was made beside it. `before` is what the files were.
+fn back_to_file(act: Act, form: Vec<(str, str)>, before: Vec<xfg.OutFile>) -> str needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    let query = http.Form.parse(text_in(form, "at")[BESIDE.len()..])
+    let now = xfg.trace_files(xfg.load_with_files()?, xfg.templates()?)
+    let name = name_now(text_in(query, "name"), before, now.files)
+    let new: Option<str> = if act == .Another { shown_at(now.files, form, name) } else { .None }
+    if new is .Some(to) {
+        return to
+    }
+    for x in now.files {
+        if x.path == name {
+            return part_now(act, form, x, query)
+        }
+    }
+    // Without files there is no page to come back to.
+    if is_cut(form) && !now.wrong.is_empty() { "/problems" } else { "/files" }
+}
+
+/// The file may be called something else now. They are still made in the same order.
+fn name_now(name: str, before: Vec<xfg.OutFile>, after: Vec<xfg.OutFile>) -> str {
+    if before.len() == after.len() {
+        for i in 0..before.len() {
+            if before[i].path == name {
+                return after[i].path.clone()
+            }
+        }
+    }
+    name.clone()
+}
+
+/// The page of a file with the part chosen that the change was about, if it is still there.
+fn part_now(act: Act, form: Vec<(str, str)>, file: xfg.OutFile, query: Vec<(str, str)>) -> str {
+    let part: Option<u64> = try std.num.parse_u64(text_in(query, "part"))
+    let left = text_in(query, "left")
+    if !left.is_empty() && left != "all" {
+        // It was about a line that is left out, which may be in the file now.
+        let moved = !text_in(form, "near_line").is_empty()
+        return if moved { look_link(file.path, same_part(file, form, 0), "all") } else { look_link(file.path, part, left) }
+    }
+    if act == .Line {
+        return look_link(file.path, .Some(part_after(file, form, part ?? 0) ?? part ?? 0), left)
+    }
+    if is_cut(form) {
+        // The part may be gone, and then its number is of another.
+        return look_link(file.path, if act == .Set { same_part(file, form, part ?? 0) } else { .None }, left)
+    }
+    look_link(file.path, part, left)
+}
+
+/// As [[xfg.web.part_after]], but only if it is for the same node.
+fn same_part(file: xfg.OutFile, form: Vec<(str, str)>, was: u64) -> Option<u64> {
+    let found = part_after(file, form, was)
+    if found is .Some(n) {
+        if file.marks[n].scope != text_in(form, "scope") {
+            return .None
+        }
+    }
+    found
+}

@@ -200,10 +200,7 @@ fn add_another(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.s
         fail xfg.error(.Refused, "${wrong[0].path}: ${wrong[0].what}")
     }
     let _ = xfg.close_change()?
-    let made = xfg.make_files(xfg.load_with_files()?, xfg.templates()?)
-    if !made.wrong.is_empty() {
-        fail xfg.error(.Refused, "the files can't be made with that: ${made.wrong}")
-    }
+    check_made()?
 }
 
 /// Where the new one shows: by the line that was chosen for the one beside it, in the same file if it can be.
