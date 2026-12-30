@@ -388,7 +388,7 @@ fn generate_page(f: Frame, x: ToFix, c: TextCopy, done: bool) -> html.Html needs
             b.element("p", [], "The files there are what the model gives.")
         } else {
             b.element("p", [], "This is how the files there would change. What was written in them by hand is lost.")
-            effect(mut b, before, after, "", "")
+            effect(mut b, Turn { before, after }, "", "")
         }
     }
     end(move b)?

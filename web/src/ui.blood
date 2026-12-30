@@ -275,31 +275,28 @@ struct Pick {
 }
 
 fn picks_of(t: xfg.Tree, l: Level, holder: str) -> Vec<Pick> fails { xfg.Error } {
-    let place = place_in(l, holder)
+    if l.pick.is_empty() { level_picks(t, l, holder)? } else { named_picks(t, l, place_in(l, holder))? }
+}
+
+/// The names in the node `l.pick`. One is ticked when `place` has a node with that name.
+fn named_picks(t: xfg.Tree, l: Level, place: str) -> Vec<Pick> fails { xfg.Error } {
     let out: Vec<Pick> = []
-    if !l.pick.is_empty() {
-        for name in xfg.child_names(t, xfg.split_path(l.pick)?) {
-            if !l.skip.contains(name) {
-                let node = join(place, name)
-                let there = !xfg.sources(t, xfg.split_path(node)?).is_empty()
-                out.push(Pick { what: name.clone(), name: name.clone(), node: if there { node.clone() } else { "" }, fixed: there && node_at(t, node)?.is_none() })
-            }
-        }
-        return out
-    }
-    let ticked = Map.new<str, str>()
-    for name in xfg.child_names(t, xfg.split_path(place)?) {
-        let node = join(place, name)
-        let value: Option<str> = try xfg.value_of(t, xfg.Ref { path: node.clone(), attr: "value" })
-        if value is .Some(v) {
-            if !l.skip.contains(name) {
-                ticked.insert(v.clone(), node.clone())
-            }
+    for name in xfg.child_names(t, xfg.split_path(l.pick)?) {
+        if !l.skip.contains(name) {
+            let node = join(place, name)
+            let there = !xfg.sources(t, xfg.split_path(node)?).is_empty()
+            out.push(Pick { what: name.clone(), name: name.clone(), node: if there { node.clone() } else { "" }, fixed: there && node_at(t, node)?.is_none() })
         }
     }
+    out
+}
+
+/// The nodes of the level `l.pick_level`. One is ticked when a value in `l` is its path.
+fn level_picks(t: xfg.Tree, l: Level, holder: str) -> Vec<Pick> fails { xfg.Error } {
+    let ticked = ticked_nodes(t, l, place_in(l, holder))?
     let from = level_at(t, l.pick_level)?
-    let up = outer(l.view)
-    let shared = if l.pick_within.is_empty() { "" } else { item_at(t, up, holder, l.pick_within)? }
+    let shared = if l.pick_within.is_empty() { "" } else { item_at(t, outer(l.view), holder, l.pick_within)? }
+    let out: Vec<Pick> = []
     for item in items_of(t, from)? {
         if !shared.is_empty() && item_at(t, from.view, item, l.pick_within)? != shared {
             continue
@@ -310,6 +307,22 @@ fn picks_of(t: xfg.Tree, l: Level, holder: str) -> Vec<Pick> fails { xfg.Error }
         }
         let node = ticked.get_cloned(item) ?? ""
         out.push(Pick { what: item.clone(), name: pick_name(t, from, item, l.pick_within)?, node: node.clone(), fixed: !node.is_empty() && node_at(t, node)?.is_none() })
+    }
+    out
+}
+
+/// The nodes in `place`, each by the path that it has as its value.
+fn ticked_nodes(t: xfg.Tree, l: Level, place: str) -> Map<str, str> fails { xfg.Error } {
+    let out = Map.new<str, str>()
+    for name in xfg.child_names(t, xfg.split_path(place)?) {
+        if l.skip.contains(name) {
+            continue
+        }
+        let node = join(place, name)
+        let value: Option<str> = try xfg.value_of(t, xfg.Ref { path: node.clone(), attr: "value" })
+        if value is .Some(v) {
+            out.insert(v.clone(), node.clone())
+        }
     }
     out
 }
@@ -388,36 +401,36 @@ struct Ticks {
     changed: Vec<Pick>
 }
 
+/// The boxes in a sent form that differ, for each level that the page showed boxes of.
 fn ticks_in(t: xfg.Tree, form: Vec<(str, str)>) -> Vec<Ticks> fails { xfg.Error } {
-    let page = text_in(form, "view")
-    let holder = text_in(form, "place")
     let out: Vec<Ticks> = []
     for pair in form {
-        if !pair.0.starts_with("had.") {
-            continue
-        }
-        let view = pair.0[4..pair.0.len()].clone()
-        let l = level_at(t, view)?
-        if !is_picked(l) || (if holder.is_empty() { view } else { outer(view) }) != page {
-            fail xfg.error(.NotFound, "something to tick in ${l.title}")
-        }
-        check_holder(t, l, holder)?
-        let list = picks_of(t, l, holder)?
-        if ticked_in(list) != pair.1 {
-            fail xfg.error(.Refused, "${l.title} was changed by someone else meanwhile")
-        }
-        let sent = Set.new<str>()
-        for other in form {
-            if other.0 == "pick.${l.view}" {
-                let _ = sent.insert(other.1.clone())
+        if pair.0.starts_with("had.") {
+            let x = ticks_of(t, form, pair.0[4..pair.0.len()].clone(), pair.1)?
+            if !x.changed.is_empty() {
+                out.push(x)
             }
-        }
-        let changed = [p.clone() for p in list if !p.fixed && sent.contains(p.what) != !p.node.is_empty()]
-        if !changed.is_empty() {
-            out.push(Ticks { place: place_in(l, holder), level: l, changed })
         }
     }
     out
+}
+
+/// The boxes of the level `view`. `had` is what was ticked when the page was shown, which has to be so still.
+fn ticks_of(t: xfg.Tree, form: Vec<(str, str)>, view: str, had: str) -> Ticks fails { xfg.Error } {
+    let holder = text_in(form, "place")
+    let l = level_at(t, view)?
+    let page = if holder.is_empty() { view.clone() } else { outer(view) }
+    if !is_picked(l) || page != text_in(form, "view") {
+        fail xfg.error(.NotFound, "something to tick in ${l.title}")
+    }
+    check_holder(t, l, holder)?
+    let list = picks_of(t, l, holder)?
+    if ticked_in(list) != had {
+        fail xfg.error(.Refused, "${l.title} was changed by someone else meanwhile")
+    }
+    let sent = [other.1.clone() for other in form if other.0 == "pick.$view"]
+    let changed = [p.clone() for p in list if !p.fixed && sent.contains(p.what) == p.node.is_empty()]
+    Ticks { place: place_in(l, holder), level: l, changed }
 }
 
 fn save_ticks(x: Ticks) -> () needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
@@ -427,16 +440,13 @@ fn save_ticks(x: Ticks) -> () needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql
         }
     }
     let names = xfg.child_names(xfg.load_with_files()?, xfg.split_path(x.place)?)
-    for p in x.changed {
-        if !p.node.is_empty() {
-            continue
-        }
-        if !x.level.pick.is_empty() {
-            let _ = xfg.ensure_path(join(x.place, p.what))?
-        } else {
+    for p in [p.clone() for p in x.changed if p.node.is_empty()] {
+        if x.level.pick.is_empty() {
             let name = free_letter(names, "")?
             xfg.set(xfg.Ref { path: join(x.place, name), attr: "value" }, p.what)?
             names.push(name)
+        } else {
+            let _ = xfg.ensure_path(join(x.place, p.what))?
         }
     }
 }
@@ -531,29 +541,35 @@ fn ui_crumbs(mut b: html.Buffer, t: xfg.Tree, l: Level, item: str) -> () fails {
     b.close("nav")
 }
 
+/// A model, and what has to be filled in or mended in it.
+@derive(Copy)
+struct State {
+    t: view xfg.Tree
+    wrong: view Vec<xfg.Problem>
+}
+
 /// The nodes of a level, and a form for another.
-fn level_list(mut b: html.Buffer, t: xfg.Tree, l: Level, holder: str, wrong: Vec<xfg.Problem>) -> () fails { xfg.Error } {
+fn level_list(mut b: html.Buffer, s: State, l: Level, holder: str) -> () fails { xfg.Error } {
     if !l.help.is_empty() {
         b.element("p", [("class", "lead")], l.help)
     }
     if is_picked(l) {
         // On a page about something these are part of its form instead.
         open_sheet(mut b, l.view, "")
-        pick_boxes(mut b, t, l, holder)?
+        pick_boxes(mut b, s.t, l, holder)?
         close_sheet(mut b)
         return
     }
     let place = place_in(l, holder)
-    let names = [n.clone() for n in xfg.child_names(t, xfg.split_path(place)?) if !l.skip.contains(n)]
-    if names.is_empty() {
+    let items = [join(place, n) for n in xfg.child_names(s.t, xfg.split_path(place)?) if !l.skip.contains(n)]
+    if items.is_empty() {
         b.element("p", [("class", "lead")], "None yet.")
     } else {
-        list_table(mut b, t, l, place, names, wrong)?
+        list_table(mut b, s, l, items)?
     }
-    if l.news.is_empty() {
-        return
+    if !l.news.is_empty() {
+        level_form(mut b, l, holder)
     }
-    level_form(mut b, l, holder)
 }
 
 /// Whether something new has to be given a name.
@@ -575,14 +591,7 @@ fn open_add(mut b: html.Buffer, l: Level, holder: str) -> () {
 fn level_form(mut b: html.Buffer, l: Level, holder: str) -> () {
     open_add(mut b, l, holder)
     if l.news.len() > 1 {
-        b.element_with("select", { mut tag =>
-            tag.attr("name", "kind")
-            tag.attr("aria-label", "What to add to ${l.title}")
-        }, { mut b =>
-            for n in l.news {
-                choice(mut b, n.kind, words(n.name), false)
-            }
-        })
+        kind_choice(mut b, l)
     }
     if asks_name(l) {
         let hint = if l.name_help.is_empty() { "name" } else { "name, ${l.name_help}" }
@@ -592,49 +601,65 @@ fn level_form(mut b: html.Buffer, l: Level, holder: str) -> () {
     b.close("form")
 }
 
-fn list_table(mut b: html.Buffer, t: xfg.Tree, l: Level, place: str, names: Vec<str>, wrong: Vec<xfg.Problem>) -> () fails { xfg.Error } {
-    let kinds = l.news.len() > 1
-    let heads = [show_head(t, place, names, s)? for s in l.show]
+fn kind_choice(mut b: html.Buffer, l: Level) -> () {
+    b.element_with("select", { mut tag =>
+        tag.attr("name", "kind")
+        tag.attr("aria-label", "What to add to ${l.title}")
+    }, { mut b =>
+        for n in l.news {
+            choice(mut b, n.kind, words(n.name), false)
+        }
+    })
+}
+
+/// The nodes of a level, with a column for each value that it shows.
+fn list_table(mut b: html.Buffer, s: State, l: Level, items: Vec<str>) -> () fails { xfg.Error } {
+    let heads: Vec<str> = ["Name"]
+    if l.news.len() > 1 {
+        heads.push("Kind")
+    }
+    for value in l.show {
+        heads.push(show_head(s.t, items, value)?)
+    }
+    heads.push("")
     b.open("div", [("class", "scroll")])
     b.open("table", [])
     b.open("thead", [])
     b.open("tr", [])
-    b.element("th", [], "Name")
-    if kinds {
-        b.element("th", [], "Kind")
-    }
     for h in heads {
         b.element("th", [], h)
     }
-    b.element("th", [], "")
     b.close("tr")
     b.close("thead")
     b.open("tbody", [])
-    for name in names {
-        let item = join(place, name)
-        b.open("tr", [])
-        b.open("td", [])
-        b.element("a", [("href", ui_link(l.view, item))], called(t, l, item))
-        b.close("td")
-        if kinds {
-            b.element("td", [], kind_name(t, l, item)?)
-        }
-        for s in l.show {
-            let found = row(t, s, join(item, s), "value")?
-            b.element("td", [], if found is .Some(r) { plain(r.rule, if r.broken { r.raw } else { r.result }) } else { "" })
-        }
-        let n = count_in(wrong, item)
-        b.element("td", [("class", "wrong")], if n == 0 { "" } else { "$n to fill in" })
-        b.close("tr")
+    for item in items {
+        item_row(mut b, s, l, item)?
     }
     b.close("tbody")
     b.close("table")
     b.close("div")
 }
 
-fn show_head(t: xfg.Tree, place: str, names: Vec<str>, value: str) -> str fails { xfg.Error } {
-    for name in names {
-        let label = xfg.rule_of(t, join(join(place, name), value))?.label
+fn item_row(mut b: html.Buffer, s: State, l: Level, item: str) -> () fails { xfg.Error } {
+    b.open("tr", [])
+    b.open("td", [])
+    b.element("a", [("href", ui_link(l.view, item))], called(s.t, l, item))
+    b.close("td")
+    if l.news.len() > 1 {
+        b.element("td", [], kind_name(s.t, l, item)?)
+    }
+    for value in l.show {
+        let found = row(s.t, value, join(item, value), "value")?
+        b.element("td", [], if found is .Some(r) { plain(r.rule, if r.broken { r.raw } else { r.result }) } else { "" })
+    }
+    let n = count_in(s.wrong, item)
+    b.element("td", [("class", "wrong")], if n == 0 { "" } else { "$n to fill in" })
+    b.close("tr")
+}
+
+fn show_head(t: xfg.Tree, items: Vec<str>, value: str) -> str fails { xfg.Error } {
+    for item in items {
+        let label = xfg.rule_of(t, join(item, value))?.label
         if !label.is_empty() {
             return label
         }
@@ -653,10 +678,18 @@ fn kind_name(t: xfg.Tree, l: Level, item: str) -> str fails { xfg.Error } {
     if kind.is_empty() { "" } else { words(last_name(kind)) }
 }
 
+/// A page that the model describes: its tab, and the level and the node that it is about, if any.
+@derive(Copy)
+struct Here {
+    tab: view Tab
+    view: view str
+    item: view str
+}
+
 /// Begins a page that the model describes, with the list of its tab.
-fn begin_own(mut b: html.Buffer, t: xfg.Tree, f: Frame, tab: Tab, view: str, item: str) -> () fails { xfg.Error } {
+fn begin_own(mut b: html.Buffer, t: xfg.Tree, f: Frame, here: Here) -> () fails { xfg.Error } {
     top(mut b, f)
-    own_side(mut b, t, tab, view, item)?
+    own_side(mut b, t, here)?
     open_main(mut b, f)
 }
 
@@ -664,7 +697,7 @@ fn begin_own(mut b: html.Buffer, t: xfg.Tree, f: Frame, tab: Tab, view: str, ite
 fn home_page(t: xfg.Tree, f: Frame, lib: Vec<xfg.Template>, tab: Tab) -> html.Html fails { xfg.Error } {
     let b = html.Buffer.new()
     let wrong = xfg.problems(t)?
-    begin_own(mut b, t, f, tab, "", "")?
+    begin_own(mut b, t, f, Here { tab, view: "", item: "" })?
     b.element("h1", [], tab.name)
     if tab.link == "/" {
         let intro = ui_text(t, UI, "intro")?
@@ -674,19 +707,25 @@ fn home_page(t: xfg.Tree, f: Frame, lib: Vec<xfg.Template>, tab: Tab) -> html.Ht
         files_state(mut b, xfg.make_files(t, lib), wrong.len())
     }
     for view in tab.views {
-        let l = level_at(t, view)?
-        b.open("h2", [])
-        b.element("a", [("href", ui_link(view, if l.one { l.place } else { "" }))], l.title)
-        b.close("h2")
-        if l.one {
-            if !l.help.is_empty() {
-                b.element("p", [("class", "lead")], l.help)
-            }
-        } else {
-            level_list(mut b, t, l, "", wrong)?
-        }
+        home_level(mut b, State { t, wrong }, level_at(t, view)?)?
     }
     end(move b)?
+}
+
+/// A level on the page of its tab.
+fn home_level(mut b: html.Buffer, s: State, l: Level) -> () fails { xfg.Error } {
+    linked_title(mut b, l, if l.one { l.place } else { "" })
+    if !l.one {
+        level_list(mut b, s, l, "")?
+    } else if !l.help.is_empty() {
+        b.element("p", [("class", "lead")], l.help)
+    }
+}
+
+fn linked_title(mut b: html.Buffer, l: Level, item: str) -> () {
+    b.open("h2", [])
+    b.element("a", [("href", ui_link(l.view, item))], l.title)
+    b.close("h2")
 }
 
 fn files_state(mut b: html.Buffer, made: xfg.Made, to_fix: u64) -> () {
@@ -707,10 +746,12 @@ fn level_page(t: xfg.Tree, f: Frame, view: str) -> html.Html fails { xfg.Error }
         fail xfg.error(.NotFound, "the page '$view' without what it is about")
     }
     let b = html.Buffer.new()
-    begin_own(mut b, t, f, tab_with(own_tabs(t), view), view, "")?
+    let tab = tab_with(own_tabs(t), view)
+    begin_own(mut b, t, f, Here { tab, view, item: "" })?
     ui_crumbs(mut b, t, l, "")?
     b.element("h1", [], l.title)
-    level_list(mut b, t, l, "", xfg.problems(t)?)?
+    let wrong = xfg.problems(t)?
+    level_list(mut b, State { t, wrong }, l, "")?
     end(move b)?
 }
 
@@ -739,77 +780,86 @@ fn item_page(t: xfg.Tree, f: Frame, view: str, item: str) -> html.Html fails { x
     check_item(t, l, item)?
     let wrong = xfg.problems(t)?
     let b = html.Buffer.new()
-    begin_own(mut b, t, f, tab_with(own_tabs(t), view), view, item)?
+    let tab = tab_with(own_tabs(t), view)
+    begin_own(mut b, t, f, Here { tab, view, item })?
     ui_crumbs(mut b, t, l, item)?
     b.element("h1", [], called(t, l, item))
     let kind = kind_name(t, l, item)?
     if !kind.is_empty() {
         b.element("p", [("class", "kind")], kind)
     }
-    let list = item_rows(t, l, item)?
-    let picked: Vec<Level> = []
-    let others: Vec<Level> = []
-    for inner in levels_in(t, join(view, "inside"))? {
-        if has_level(t, inner, item)? {
-            let deeper = level_at(t, inner)?
-            if is_picked(deeper) { picked.push(deeper) } else { others.push(deeper) }
-        }
-    }
-    if !list.is_empty() || !picked.is_empty() {
-        open_sheet(mut b, view, item)
-        let usual: Vec<Row> = []
-        for r in list {
-            if list.len() > MANY && !r.own && r.complaint.is_empty() {
-                usual.push(r.clone())
-            } else {
-                sheet_row(mut b, r)
-            }
-        }
-        if !usual.is_empty() {
-            b.open("details", [])
-            b.element("summary", [], count_of(usual.len(), "value is as usual", "values are as usual"))
-            for r in usual {
-                sheet_row(mut b, r)
-            }
-            b.close("details")
-        }
-        for deeper in picked {
-            b.element("h2", [], deeper.title)
-            if !deeper.help.is_empty() {
-                b.element("p", [("class", "lead")], deeper.help)
-            }
-            pick_boxes(mut b, t, deeper, item)?
-        }
-        close_sheet(mut b)
-    }
-    for deeper in others {
-        if deeper.one {
-            b.open("h2", [])
-            b.element("a", [("href", ui_link(deeper.view, place_in(deeper, item)))], deeper.title)
-            b.close("h2")
+    let inner = [level_at(t, name)? for name in levels_in(t, join(view, "inside"))? if has_level(t, name, item)?]
+    item_sheet(mut b, t, l, item, [x.clone() for x in inner if is_picked(x)])?
+    for x in [x.clone() for x in inner if !is_picked(x)] {
+        if x.one {
+            linked_title(mut b, x, place_in(x, item))
         } else {
-            b.element("h2", [], deeper.title)
-            level_list(mut b, t, deeper, item, wrong)?
+            b.element("h2", [], x.title)
+            level_list(mut b, State { t, wrong }, x, item)?
         }
     }
-    if l.order {
-        if node_at(t, item)? is .Some(id) {
-            move_form(mut b, order_of(t, id), item, ui_link(view, item), l.skip)
+    let stored = node_at(t, item)?
+    if stored is .Some(id) {
+        if l.order {
+            move_form(mut b, Order { skip: l.skip.clone(), ..order_of(t, id) }, item, ui_link(view, item))
         }
     }
     b.open("div", [("class", "foot")])
-    if !l.one && node_at(t, item)?.is_some() {
-        b.open("form", [("method", "post"), ("action", "/preview/remove")])
-        hidden(mut b, "place", item)
-        hidden(mut b, "at", ui_link(view, item))
-        hidden(mut b, "id", if f.undo is .Some(c) { "${c.id}" } else { "" })
-        b.element("button", [], "Delete…")
-        b.close("form")
+    if !l.one && stored.is_some() {
+        delete_form(mut b, f, view, item)
     }
     b.element("a", [("href", reach_link(item))], "Where it ends up")
     b.element("a", [("href", link(item))], "Open in the model")
     b.close("div")
     end(move b)?
+}
+
+/// The values of a node and the boxes of the levels in `picked`, in one form.
+fn item_sheet(mut b: html.Buffer, t: xfg.Tree, l: Level, item: str, picked: Vec<Level>) -> () fails { xfg.Error } {
+    let list = item_rows(t, l, item)?
+    if list.is_empty() && picked.is_empty() {
+        return
+    }
+    open_sheet(mut b, l.view, item)
+    sheet_rows(mut b, list)
+    for x in picked {
+        b.element("h2", [], x.title)
+        if !x.help.is_empty() {
+            b.element("p", [("class", "lead")], x.help)
+        }
+        pick_boxes(mut b, t, x, item)?
+    }
+    close_sheet(mut b)
+}
+
+/// The values, with those that are as usual folded away if there are many.
+fn sheet_rows(mut b: html.Buffer, list: Vec<Row>) -> () {
+    let usual: Vec<Row> = []
+    for r in list {
+        if list.len() > MANY && !r.own && r.complaint.is_empty() {
+            usual.push(r.clone())
+        } else {
+            sheet_row(mut b, r)
+        }
+    }
+    if usual.is_empty() {
+        return
+    }
+    b.open("details", [])
+    b.element("summary", [], count_of(usual.len(), "value is as usual", "values are as usual"))
+    for r in usual {
+        sheet_row(mut b, r)
+    }
+    b.close("details")
+}
+
+fn delete_form(mut b: html.Buffer, f: Frame, view: str, item: str) -> () {
+    b.open("form", [("method", "post"), ("action", "/preview/remove")])
+    hidden(mut b, "place", item)
+    hidden(mut b, "at", ui_link(view, item))
+    hidden(mut b, "id", latest(f))
+    b.element("button", [], "Delete…")
+    b.close("form")
 }
 
 /// One value in the form. What the page showed goes along, so that a save can tell if that changed.
@@ -824,7 +874,8 @@ fn sheet_row(mut b: html.Buffer, r: Row) -> () {
     if !r.complaint.is_empty() {
         b.element("div", [("class", "wrong")], if r.raw.is_empty() { "To fill in" } else if r.rule.waits { "What it can be follows from the others. Choose those first." } else { r.complaint })
     }
-    if !r.broken && r.result != r.raw && !is_usual(r) {
+    let says_more = !r.broken && r.result != r.raw
+    if says_more && !is_usual(r) {
         b.element("output", [("class", "result")], r.result)
     }
     if !r.rule.help.is_empty() {
@@ -836,42 +887,48 @@ fn sheet_row(mut b: html.Buffer, r: Row) -> () {
 
 fn sheet_field(mut b: html.Buffer, r: Row, id: str) -> () {
     let name = "value.${r.label}"
-    if r.rule.waits && r.raw.is_empty() {
+    let unset = r.raw.is_empty()
+    let chooses = !r.rule.choices.is_empty() || !r.rule.of.is_empty() || r.rule.waits
+    if r.rule.waits && unset {
         b.element("div", [("class", "fixed")], "What there is to choose from follows from the others. Fill them in first.")
-        return
-    }
-    if r.rule.list {
+    } else if r.rule.list {
         list_field(mut b, r, [("id", id.clone()), ("name", name)], true)
-    } else if !r.rule.choices.is_empty() || !r.rule.of.is_empty() || r.rule.waits {
-        if r.rule.choices.is_empty() && r.raw.is_empty() {
-            b.element("div", [("class", "fixed")], "There is nothing to choose from yet.")
-            return
-        }
-        b.element_with("select", { mut tag =>
-            tag.attr("id", id)
-            tag.attr("name", name)
-        }, { mut b =>
-            if !r.raw.is_empty() && !r.rule.choices.contains(r.raw) {
-                choice(mut b, r.raw, plain(r.rule, r.raw), true)
-            }
-            if r.raw.is_empty() || !r.rule.required || r.own {
-                choice(mut b, "", if r.rule.required { "choose" } else { "none" }, r.raw.is_empty())
-            }
-            for c in r.rule.choices {
-                choice(mut b, c, plain(r.rule, c), c == r.raw)
-            }
-        })
+    } else if chooses && unset && r.rule.choices.is_empty() {
+        b.element("div", [("class", "fixed")], "There is nothing to choose from yet.")
+    } else if chooses {
+        sheet_choice(mut b, r, id)
     } else if r.rule.kind == "lines" || r.raw.contains("\n") {
         let rows = std.num.min(r.raw.split("\n").len() + 2, 20)
         b.element("textarea", [("id", id.clone()), ("name", name), ("rows", "$rows"), ("spellcheck", "false")], "\n${r.raw}")
     } else {
-        let hint = if is_usual(r) && !r.broken { r.result.clone() } else { xfg.expects(r.rule) }
-        let attrs: Vec<(str, str)> = [("id", id.clone()), ("name", name), ("value", if is_usual(r) { "" } else { r.raw.clone() }), ("spellcheck", "false"), ("autocomplete", "off"), ("placeholder", hint)]
-        for a in beside(r.rule) {
-            attrs.push(a.clone())
-        }
-        b.void_element("input", attrs)
+        sheet_input(mut b, r, id)
     }
+}
+
+fn sheet_choice(mut b: html.Buffer, r: Row, id: str) -> () {
+    b.element_with("select", { mut tag =>
+        tag.attr("id", id)
+        tag.attr("name", "value.${r.label}")
+    }, { mut b =>
+        if !r.raw.is_empty() && !r.rule.choices.contains(r.raw) {
+            choice(mut b, r.raw, plain(r.rule, r.raw), true)
+        }
+        if r.raw.is_empty() || !r.rule.required || r.own {
+            choice(mut b, "", if r.rule.required { "choose" } else { "none" }, r.raw.is_empty())
+        }
+        for c in r.rule.choices {
+            choice(mut b, c, plain(r.rule, c), c == r.raw)
+        }
+    })
+}
+
+/// A field of one line. A value as usual is only told of in it, until something else is typed.
+fn sheet_input(mut b: html.Buffer, r: Row, id: str) -> () {
+    let usual = is_usual(r)
+    let hint = if usual && !r.broken { r.result.clone() } else { xfg.expects(r.rule) }
+    let attrs: Vec<(str, str)> = [("id", id.clone()), ("name", "value.${r.label}"), ("value", if usual { "" } else { r.raw.clone() }), ("spellcheck", "false"), ("autocomplete", "off"), ("placeholder", hint)]
+    attrs.append_move(beside(r.rule))
+    b.void_element("input", attrs)
 }
 
 /// A value in a sent form that differs from what the page showed.
@@ -890,11 +947,13 @@ fn edits_in(t: xfg.Tree, form: Vec<(str, str)>) -> Vec<Edit> fails { xfg.Error }
     let out: Vec<Edit> = []
     for r in item_rows(t, l, item)? {
         let sent: Option<str> = http.Form.get_cloned(form, "value.${r.label}")
-        if sent.is_some() {
-            let value = text_in(form, "value.${r.label}")
-            if value != text_in(form, "was.${r.label}") && !(value.is_empty() && is_usual(r)) {
-                out.push(Edit { row: r.clone(), value })
-            }
+        if sent.is_none() {
+            continue
+        }
+        let value = text_in(form, "value.${r.label}")
+        let as_usual = value.is_empty() && is_usual(r)
+        if !as_usual && value != text_in(form, "was.${r.label}") {
+            out.push(Edit { row: r.clone(), value })
         }
     }
     out
@@ -922,27 +981,28 @@ fn save_item(t: xfg.Tree, form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.C
     let ticks = ticks_in(t, form)?
     let told = ["${e.row.label}=${e.value}" for e in edits]
     for x in ticks {
-        for p in x.changed {
-            told.push("${if p.node.is_empty() { "+" } else { "-" }}${p.name}")
-        }
+        told.append_move(["${if p.node.is_empty() { "+" } else { "-" }}${p.name}" for p in x.changed])
     }
     if told.is_empty() {
         return
     }
-    let item = if ticks.is_empty() || !edits.is_empty() || ticks.len() > 1 { text_in(form, "place") } else { ticks[0].place.clone() }
+    let only_boxes = edits.is_empty() && ticks.len() == 1
+    let item = if only_boxes { ticks[0].place.clone() } else { text_in(form, "place") }
     xfg.open_change("web: set $item ${std.text.join(told, ", ")}")?
     put_item(t, form, edits, ticks)?
-    let after = xfg.load_with_files()?
+    check_edits(xfg.load_with_files()?, edits)?
+    let _ = xfg.close_change()?
+}
+
+/// Fails if a value that was typed is wrong under its rule. One that was emptied may be: it is still to be filled in.
+fn check_edits(t: xfg.Tree, edits: Vec<Edit>) -> () fails { xfg.Error } {
     for e in edits {
         let r = xfg.parse_ref(e.row.place)
-        let wrong = xfg.complaint(after, r, xfg.rule_of(after, r.path)?)?
-        if wrong is .Some(what) {
-            if !e.value.is_empty() {
-                fail xfg.error(.Refused, "${label_of(e.row)}: $what")
-            }
+        let wrong = xfg.complaint(t, r, xfg.rule_of(t, r.path)?)? ?? ""
+        if !wrong.is_empty() && !e.value.is_empty() {
+            fail xfg.error(.Refused, "${label_of(e.row)}: $wrong")
         }
     }
-    let _ = xfg.close_change()?
 }
 
 /// Carries the model out of the transaction that is rolled back by failing with it.
@@ -981,8 +1041,7 @@ fn told_edits(t: xfg.Tree, form: Vec<(str, str)>) -> Vec<xfg.Line> fails { xfg.E
         if !e.row.raw.is_empty() {
             out.push(xfg.Line { mark: "-", text: "$label: ${plain(e.row.rule, e.row.raw)}" })
         }
-        let usual = e.value.is_empty() && e.row.hides.is_some()
-        out.push(xfg.Line { mark: "+", text: "$label: ${if usual { "as usual" } else if e.value.is_empty() { "empty" } else { plain(e.row.rule, e.value) }}" })
+        out.push(xfg.Line { mark: "+", text: "$label: ${told_value(e)}" })
     }
     for x in ticks_in(t, form)? {
         for p in x.changed {
@@ -992,34 +1051,41 @@ fn told_edits(t: xfg.Tree, form: Vec<(str, str)>) -> Vec<xfg.Line> fails { xfg.E
     out
 }
 
+fn told_value(e: Edit) -> str {
+    if !e.value.is_empty() {
+        return plain(e.row.rule, e.value)
+    }
+    if e.row.hides.is_some() { "as usual" } else { "empty" }
+}
+
 /// Makes a node in a level, and gives its page.
 fn add_item(t: xfg.Tree, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.Clock } fails { sql.Error, xfg.Error } {
     let l = level_at(t, text_in(form, "view"))?
     let holder = text_in(form, "holder")
     check_holder(t, l, holder)?
-    let place = place_in(l, holder)
     let kind = text_in(form, "kind")
-    let chosen: Option<New> = .None
-    for n in l.news {
-        if n.kind == kind {
-            chosen = .Some(n.clone())
-        }
-    }
-    let .Some(what) = chosen else {
+    let fits = [n.clone() for n in l.news if n.kind == kind]
+    if fits.is_empty() {
         fail xfg.error(.Refused, "'$kind' can't be added to ${l.title}")
     }
+    let place = place_in(l, holder)
     let taken = xfg.child_names(t, xfg.split_path(place)?)
-    let name = if l.naming == "letters" { free_letter(taken, what.name)? } else if l.naming == "letter" { free_letter(taken, "")? } else if l.naming == "kind" { what.name.clone() } else { text_in(form, "name").trim().clone() }
+    let name = match l.naming {
+        "letters" => free_letter(taken, fits[fits.len() - 1].name)?
+        "letter" => free_letter(taken, "")?
+        "kind" => fits[fits.len() - 1].name.clone()
+        _ => text_in(form, "name").trim().clone()
+    }
     xfg.check_name(name)?
     let path = join(place, name)
     if l.skip.contains(name) || !xfg.sources(t, xfg.split_path(path)?).is_empty() {
         fail xfg.error(.Refused, "there is a '$name' in ${l.title} already")
     }
     check_name_there(t, path)?
-    xfg.open_change(if what.kind.is_empty() { "web: add $path" } else { "web: isa $path ${what.kind}" })?
+    xfg.open_change(if kind.is_empty() { "web: add $path" } else { "web: isa $path $kind" })?
     let _ = xfg.ensure_path(path)?
-    if !what.kind.is_empty() {
-        xfg.set_isa(path, what.kind)?
+    if !kind.is_empty() {
+        xfg.set_isa(path, kind)?
     }
     let _ = xfg.close_change()?
     ui_link(l.view, path)

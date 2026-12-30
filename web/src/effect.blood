@@ -49,50 +49,50 @@ fn changed_files(mut b: html.Buffer, list: Vec<xfg.Difference>) -> () {
     }
 }
 
+/// The files before and after a change.
+@derive(Copy)
+struct Turn {
+    before: view xfg.Made
+    after: view xfg.Made
+}
+
 /// What a change does to the files. When it does nothing, and `name` is a template, shows what that
 /// template writes now. `line` is the text of the line that failed, if it is known. The page's script looks for `effect`.
-fn effect(mut b: html.Buffer, before: xfg.Made, after: xfg.Made, name: str, line: str) -> () {
+fn effect(mut b: html.Buffer, turn: Turn, name: str, line: str) -> () {
     b.open("section", [("id", "effect"), ("aria-live", "polite")])
-    let list = xfg.differences(before.files, after.files)
-    if !after.wrong.is_empty() {
+    let list = xfg.differences(turn.before.files, turn.after.files)
+    if !turn.after.wrong.is_empty() {
         b.element("h2", [], "The files can't be made")
-        b.element("p", [("class", "wrong")], after.wrong)
+        b.element("p", [("class", "wrong")], turn.after.wrong)
         if !line.is_empty() {
             b.element("pre", [], line)
         }
-        if before.wrong == after.wrong {
+        if turn.before.wrong == turn.after.wrong {
             b.element("p", [], "It is the same without this change.")
         }
     } else if !list.is_empty() {
         // Files that are no longer made count too.
-        let total = after.files.len()
-        for d in list {
-            if d.how == "gone" {
-                total += 1
-            }
-        }
-        b.element("h2", [], if before.wrong.is_empty() { "${list.len()} of ${count_of(total, "file", "files")} would change" } else { "The files can be made again" })
+        let total = turn.after.files.len() + [true for d in list if d.how == "gone"].len()
+        b.element("h2", [], if turn.before.wrong.is_empty() { "${list.len()} of ${count_of(total, "file", "files")} would change" } else { "The files can be made again" })
         changed_files(mut b, list)
     } else if name.is_empty() {
         b.element("h2", [], "No file would change")
     } else {
-        let mine: Vec<u64> = []
-        for i in 0..after.files.len() {
-            if after.files[i].from.contains(name) {
-                mine.push(i)
-            }
-        }
-        b.element("h2", [], if mine.is_empty() { "It writes no files now" } else { "It writes to ${count_of(mine.len(), "file", "files")}" })
-        for k in 0..std.num.min(mine.len(), 3) {
-            let f = mine[k]
-            b.element("h3", [], after.files[f].path)
-            b.element("pre", [("data-file", after.files[f].path.clone())], "\n${cut_text(after.files[f].text)}")
-        }
-        if mine.len() > 3 {
-            b.open("p", [])
-            b.element("a", [("href", "/files")], "See all files")
-            b.close("p")
-        }
+        written_by(mut b, [x.clone() for x in turn.after.files if x.from.contains(name)])
     }
     b.close("section")
+}
+
+/// The files that a template writes in, and what is in the first of them.
+fn written_by(mut b: html.Buffer, mine: Vec<xfg.OutFile>) -> () {
+    b.element("h2", [], if mine.is_empty() { "It writes no files now" } else { "It writes to ${count_of(mine.len(), "file", "files")}" })
+    for k in 0..std.num.min(mine.len(), 3) {
+        b.element("h3", [], mine[k].path)
+        b.element("pre", [("data-file", mine[k].path.clone())], "\n${cut_text(mine[k].text)}")
+    }
+    if mine.len() > 3 {
+        b.open("p", [])
+        b.element("a", [("href", "/files")], "See all files")
+        b.close("p")
+    }
 }

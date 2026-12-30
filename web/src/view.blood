@@ -190,6 +190,8 @@ struct Order {
     next: str
     /// Its place is that of an inherited node with the same name, so moving it changes nothing.
     fixed: bool
+    /// Those of the others that a page doesn't show.
+    skip: Vec<str> = []
 }
 
 fn order_of(t: xfg.Tree, id: u64) -> Order {

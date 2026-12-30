@@ -129,7 +129,7 @@ fn linked_piece(mut b: html.Buffer, p: Paper, from: u64, to: u64) -> () {
         if a > at {
             b.text(p.file.text[at..a])
         }
-        part(mut b, p.file, n, p.file.text[a..z], p.look)
+        part(mut b, Sheet { file: p.file, look: p.look }, n, p.file.text[a..z].clone())
         at = z
     }
     if at < to {

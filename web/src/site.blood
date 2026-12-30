@@ -123,7 +123,7 @@ fn show_template(name: str, did: i64) -> http.Response needs { sql.Db, std.sys.F
     let f = frame(name, "", template_link(name), did)?
     f.editor = true
     let made = xfg.make_files(xfg.load_with_files()?, lib)
-    http.Response.html(200, template_page(f, lib, typed, stored, made, made)?)
+    http.Response.html(200, template_page(f, lib, Draft { typed, stored }, Turn { before: made, after: made })?)
 }
 
 /// Shows what a template would do, without storing it.
@@ -142,7 +142,9 @@ fn preview_template(form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.
     }
     let f = frame(typed.name, "", template_link(typed.name))?
     f.editor = true
-    http.Response.html(200, template_page(f, lib, typed, find_one(lib, typed.name), before, xfg.make_files(t, next))?)
+    let stored = find_one(lib, typed.name)
+    let after = xfg.make_files(t, next)
+    http.Response.html(200, template_page(f, lib, Draft { typed, stored }, Turn { before, after })?)
 }
 
 /// Carries a preview out of the transaction that is rolled back by failing with it.
@@ -239,7 +241,7 @@ fn preview(act: Act, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std
     let plan = plan_of(xfg.load_with_files()?, xfg.templates()?, act, form)?
     let f = frame("Preview", "", text_in(form, "at"))?
     f.code = true
-    http.Response.html(200, preview_page(f, plan, form, before, after)?)
+    http.Response.html(200, preview_page(f, plan, form, Turn { before, after })?)
 }
 
 fn show_log(path: str) -> http.Response needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
@@ -267,7 +269,7 @@ fn show_file(query: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Fs
             let page = frame(name, "", look_link(name, look.part, look.left, look.plain), did_in(query))?
             page.code = true
             page.wide = true
-            return http.Response.html(200, file_page(page, t, lib, made.files, i, look)?)
+            return http.Response.html(200, file_page(Scene { f: page, t, lib, files: made.files }, i, look)?)
         }
     }
     fail xfg.error(.NotFound, if made.wrong.is_empty() { "file '$name'" } else { "file '$name'; the files can't be made: ${made.wrong}" })
@@ -280,8 +282,10 @@ fn show_reach(of: str) -> http.Response needs { sql.Db, std.sys.Fs, xfg.Home } f
     if path.is_empty() || xfg.sources(t, xfg.split_path(path)?).is_empty() {
         fail xfg.error(.NotFound, "'$of'")
     }
-    let made = xfg.trace_files(t, xfg.templates()?)
-    http.Response.html(200, reach_page(t, frame("Where $of ends up", "", path)?, of, made.files, made.wrong)?)
+    let lib = xfg.templates()?
+    let made = xfg.trace_files(t, lib)
+    let f = frame("Where $of ends up", "", path)?
+    http.Response.html(200, reach_page(Scene { f, t, lib, files: made.files }, of, made.wrong)?)
 }
 
 fn show(page: Page, query: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {

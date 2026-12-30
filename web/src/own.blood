@@ -63,16 +63,16 @@ fn tab_with(tabs: Vec<Tab>, view: str) -> Tab {
     Tab { name: OVERVIEW, link: "/", views: [] }
 }
 
-/// The levels of a tab, each with what is in it. What `item` is in is marked, or the level `view` if there is no item.
-fn own_side(mut b: html.Buffer, t: xfg.Tree, tab: Tab, view: str, item: str) -> () fails { xfg.Error } {
-    let at = view.clone()
-    let node = item.clone()
+/// The levels of a tab, each with what is in it. What the page is about is marked, or its level if it isn't about one node.
+fn own_side(mut b: html.Buffer, t: xfg.Tree, here: Here) -> () fails { xfg.Error } {
+    let at = here.view.to_owned()
+    let node = here.item.to_owned()
     while !outer(at).is_empty() {
         node = holder_of(level_at(t, at)?, node)
         at = outer(at)
     }
-    open_side(mut b, tab.name)
-    for v in tab.views {
+    open_side(mut b, here.tab.name)
+    for v in here.tab.views {
         let l = level_at(t, v)?
         if l.one {
             b.open("ul", [("class", "items")])

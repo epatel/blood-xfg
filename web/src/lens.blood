@@ -61,11 +61,18 @@ fn part_class(m: xfg.Span, n: u64, look: Look) -> str {
     if xfg.made_of(m, look.of) { "$kind same" } else if xfg.made_for(m, look.of) { "$kind for" } else { kind }
 }
 
+/// A file, and what of it is looked at.
+@derive(Copy)
+struct Sheet {
+    file: view xfg.OutFile
+    look: view Look
+}
+
 /// One part, or as much of it as `text` is, as a link to what made it.
-fn part(mut b: html.Buffer, file: xfg.OutFile, n: u64, text: str, look: Look) -> () {
-    let m = file.marks[n]
-    let all = if look.left.is_empty() { "" } else { "all" }
-    let attrs: Vec<(str, str)> = [("href", look_link(file.path, .Some(n), all, look.plain)), ("class", part_class(m, n, look)), ("data-part", "$n"), ("draggable", "false")]
+fn part(mut b: html.Buffer, s: Sheet, n: u64, text: str) -> () {
+    let m = s.file.marks[n]
+    let all = if s.look.left.is_empty() { "" } else { "all" }
+    let attrs: Vec<(str, str)> = [("href", look_link(s.file.path, .Some(n), all, s.look.plain)), ("class", part_class(m, n, s.look)), ("data-part", "$n"), ("draggable", "false")]
     if m.by.is_empty() {
         attrs.push(("tabindex", "-1"))
     }
@@ -74,28 +81,27 @@ fn part(mut b: html.Buffer, file: xfg.OutFile, n: u64, text: str, look: Look) ->
 
 /// The text from `from` to `to`, with its parts as links. The text of the templates themselves is left out of
 /// the order that the Tab key goes in.
-fn linked_text(mut b: html.Buffer, file: xfg.OutFile, from: u64, to: u64, look: Look) -> () {
+fn linked_text(mut b: html.Buffer, s: Sheet, from: u64, to: u64) -> () {
+    let file = s.file
     let at = from
-    let k: u64 = if look.left.is_empty() { file.left.len() } else { 0 }
+    let k: u64 = if s.look.left.is_empty() { file.left.len() } else { 0 }
     for n in 0..file.marks.len() {
         let m = file.marks[n]
         if m.from < from || m.from >= to {
             continue
         }
         while k < file.left.len() && file.left[k].at <= m.from {
-            left_line(mut b, file, k, at, look)
-            at = file.left[k].at
+            at = left_line(mut b, s, k, at)
             k += 1
         }
         if m.from > at {
             b.text(file.text[at..m.from])
         }
-        part(mut b, file, n, file.text[m.from..m.to], look)
+        part(mut b, s, n, file.text[m.from..m.to].clone())
         at = m.to
     }
     while k < file.left.len() {
-        left_line(mut b, file, k, at, look)
-        at = file.left[k].at
+        at = left_line(mut b, s, k, at)
         k += 1
     }
     if at < to {
@@ -103,15 +109,30 @@ fn linked_text(mut b: html.Buffer, file: xfg.OutFile, from: u64, to: u64, look: 
     }
 }
 
-/// A line that is left out, after the text from `at` to where it would be.
-fn left_line(mut b: html.Buffer, file: xfg.OutFile, k: u64, at: u64, look: Look) -> () {
-    let x = file.left[k]
+/// A line that is left out, after the text from `at` to where it would be. Says where that is.
+fn left_line(mut b: html.Buffer, s: Sheet, k: u64, at: u64) -> u64 {
+    let x = s.file.left[k]
     if x.at > at {
-        b.text(file.text[at..x.at])
+        b.text(s.file.text[at..x.at])
     }
     let kind = if x.text.is_empty() { "left blank" } else { "left" }
-    b.element("a", [("href", look_link(file.path, .None, "$k", look.plain)), ("class", if look.left == "$k" { "$kind here" } else { kind }), ("data-left", "$k"), ("draggable", "false"), ("tabindex", "-1")], x.text)
+    b.element("a", [("href", look_link(s.file.path, .None, "$k", s.look.plain)), ("class", if s.look.left == "$k" { "$kind here" } else { kind }), ("data-left", "$k"), ("draggable", "false"), ("tabindex", "-1")], x.text)
     b.text("\n")
+    x.at
+}
+
+/// What the page of a file is made from. The forms on it lead back to `f.at`.
+@derive(Copy)
+struct Scene {
+    f: view Frame
+    t: view xfg.Tree
+    lib: view Vec<xfg.Template>
+    files: view Vec<xfg.OutFile>
+}
+
+/// The latest change, which a form that renames or removes checks is still the latest.
+fn latest(f: Frame) -> str {
+    if f.undo is .Some(c) { "${c.id}" } else { "" }
 }
 
 fn place_link(mut b: html.Buffer, o: xfg.Origin) -> () {
@@ -122,13 +143,33 @@ fn place_link(mut b: html.Buffer, o: xfg.Origin) -> () {
     }
 }
 
+/// The form for a value, up to its field.
+fn open_tweak(mut b: html.Buffer) -> () {
+    b.open("form", [("method", "post"), ("action", "/set"), ("class", "tweak row"), ("data-preview", "/preview/set")])
+}
+
+/// The buttons at the end of a form in the panel.
+fn close_tweak(mut b: html.Buffer, label: str, preview: str) -> () {
+    b.element("button", [], label)
+    b.element("button", [("formaction", preview.clone())], "Preview")
+    b.close("form")
+}
+
+/// A box or a dot to choose with, and what it says.
+fn labelled(mut b: html.Buffer, attrs: Vec<(str, str)>, text: str) -> () {
+    b.open("label", [])
+    b.void_element("input", attrs)
+    b.text(text)
+    b.close("label")
+}
+
 /// Changes the value that a part comes from, where it is read or where it is inherited from.
-fn value_form(mut b: html.Buffer, t: xfg.Tree, o: xfg.Origin, at: str, near: Vec<(str, str)> = []) -> () fails { xfg.Error } {
+fn value_form(mut b: html.Buffer, s: Scene, o: xfg.Origin, near: Vec<(str, str)> = []) -> () fails { xfg.Error } {
     let r = xfg.parse_ref(o.place)
     if o.stored.is_empty() || r.path.is_empty() || xfg.is_builtin(r.attr) {
         return
     }
-    let found = row(t, o.place, r.path, r.attr)?
+    let found = row(s.t, o.place, r.path, r.attr)?
     let .Some(x) = found else {
         return
     }
@@ -136,8 +177,8 @@ fn value_form(mut b: html.Buffer, t: xfg.Tree, o: xfg.Origin, at: str, near: Vec
         b.element("p", [("class", "help")], "It is read-only.")
         return
     }
-    b.open("form", [("method", "post"), ("action", "/set"), ("class", "tweak row"), ("data-preview", "/preview/set")])
-    seen(mut b, x, at)
+    open_tweak(mut b)
+    seen(mut b, x, s.f.at)
     for pair in near {
         hidden(mut b, pair.0, pair.1)
     }
@@ -151,43 +192,38 @@ fn value_form(mut b: html.Buffer, t: xfg.Tree, o: xfg.Origin, at: str, near: Vec
     if !x.rule.help.is_empty() {
         b.element("div", [("class", "help")], x.rule.help)
     }
-    if x.own && (x.hides.is_some() || !x.rule.required) {
-        b.open("label", [])
-        b.void_element("input", [("type", "checkbox"), ("name", "cut"), ("value", "yes")])
-        b.text(if x.hides is .Some(base) { "Use the one from $base instead" } else { "Remove this value" })
-        b.close("label")
-    }
-    if !x.own && !x.from.is_empty() {
-        let source = if r.attr == "value" { x.from.clone() } else { "${x.from}#${r.attr}" }
-        b.open("label", [])
-        b.void_element("input", [("type", "radio"), ("name", "to"), ("value", x.place.clone()), ("checked", "")])
-        b.text("Only here")
-        b.close("label")
-        b.open("label", [])
-        b.void_element("input", [("type", "radio"), ("name", "to"), ("value", source)])
-        b.text("In ${x.from}, for all that inherit it")
-        b.close("label")
-    }
-    b.element("button", [], "Save")
-    b.element("button", [("formaction", "/preview/set")], "Preview")
-    b.close("form")
+    where_to_set(mut b, x, r.attr)
+    close_tweak(mut b, "Save", "/preview/set")
 }
 
-/// Renames the node whose name a part is. An inherited one is renamed where it is stored. `undo` is the
-/// latest change, which a renaming checks is still the latest.
-fn name_form(mut b: html.Buffer, o: xfg.Origin, undo: Option<xfg.Change>, at: str) -> () {
+/// Takes a value away where it is set, or says for which nodes an inherited one is changed.
+fn where_to_set(mut b: html.Buffer, x: Row, attr: str) -> () {
+    if x.own {
+        let cut: Vec<(str, str)> = [("type", "checkbox"), ("name", "cut"), ("value", "yes")]
+        if x.hides is .Some(base) {
+            labelled(mut b, cut, "Use the one from $base instead")
+        } else if !x.rule.required {
+            labelled(mut b, cut, "Remove this value")
+        }
+    } else if !x.from.is_empty() {
+        let source = if attr == "value" { x.from.clone() } else { "${x.from}#$attr" }
+        labelled(mut b, [("type", "radio"), ("name", "to"), ("value", x.place.clone()), ("checked", "")], "Only here")
+        labelled(mut b, [("type", "radio"), ("name", "to"), ("value", source)], "In ${x.from}, for all that inherit it")
+    }
+}
+
+/// Renames the node whose name a part is. An inherited one is renamed where it is stored.
+fn name_form(mut b: html.Buffer, f: Frame, o: xfg.Origin) -> () {
     let parts = o.stored.split(".")
     let name = parts[parts.len() - 1].clone()
     b.open("form", [("method", "post"), ("action", "/rename"), ("class", "tweak name"), ("data-preview", "/preview/rename")])
     hidden(mut b, "place", o.stored)
     hidden(mut b, "was", name)
-    hidden(mut b, "at", at)
-    hidden(mut b, "id", if undo is .Some(c) { "${c.id}" } else { "" })
+    hidden(mut b, "at", f.at)
+    hidden(mut b, "id", latest(f))
     b.void_element("input", [("name", "value"), ("value", name), ("aria-label", "Name of ${o.stored}"), ("required", ""), ("autocomplete", "off"), ("spellcheck", "false")])
     b.element("div", [("class", "help")], "The name of a node. What refers to it follows.")
-    b.element("button", [], "Rename")
-    b.element("button", [("formaction", "/preview/rename")], "Preview")
-    b.close("form")
+    close_tweak(mut b, "Rename", "/preview/rename")
 }
 
 /// How many times a line of a template is written, and in how many files.
@@ -199,8 +235,8 @@ fn written(files: Vec<xfg.OutFile>, m: xfg.Span) -> (u64, u64) {
         for i in 0..f.marks.len() {
             let x = f.marks[i]
             // A line can have several parts.
-            let begins = i == 0 || f.marks[i - 1].line != x.line || f.marks[i - 1].template != x.template || f.marks[i - 1].scope != x.scope
-            if begins && x.line == m.line && x.template == m.template {
+            let begins = i == 0 || !is_same_line(f.marks[i - 1], x) || f.marks[i - 1].scope != x.scope
+            if begins && is_same_line(x, m) {
                 times += 1
             }
         }
@@ -211,37 +247,59 @@ fn written(files: Vec<xfg.OutFile>, m: xfg.Span) -> (u64, u64) {
     (times, among)
 }
 
-/// Changes the line of a template that a part is written by. It may become several lines.
-fn line_form(mut b: html.Buffer, x: xfg.Template, at_line: u64, m: xfg.Span, at: str) -> () fails { xfg.Error } {
-    let body = x.body.replace("\r\n", "\n")
-    let lines = body.split("\n")
-    if at_line > lines.len() {
+fn is_same_line(a: xfg.Span, b: xfg.Span) -> bool {
+    a.line == b.line && a.template == b.template
+}
+
+/// A line of a template.
+@derive(Copy)
+struct Spot {
+    template: view str
+    line: u64
+}
+
+fn spot_link(mut b: html.Buffer, at: Spot) -> () {
+    b.open("p", [])
+    b.element("a", [("href", line_link(at.template.to_owned(), at.line))], "${at.template}, line ${at.line}")
+    b.close("p")
+}
+
+/// Changes a line of a template: the one that `m` is written by, or a tag around that. It may become several lines.
+fn line_form(mut b: html.Buffer, s: Scene, m: xfg.Span, at: Spot) -> () fails { xfg.Error } {
+    let .Some(x) = find_one(s.lib, at.template.to_owned()) else {
         return
     }
-    let line = lines[at_line - 1]
+    let body = x.body.replace("\r\n", "\n")
+    let lines = body.split("\n")
+    if at.line > lines.len() {
+        return
+    }
+    let line = lines[at.line - 1]
     b.open("form", [("method", "post"), ("action", "/line"), ("class", "tweak line"), ("data-preview", "/preview/line")])
-    hidden(mut b, "place", "${x.name}, line $at_line")
+    hidden(mut b, "place", "${x.name}, line ${at.line}")
     hidden(mut b, "name", x.name)
-    hidden(mut b, "line", "$at_line")
+    hidden(mut b, "line", "${at.line}")
     // What to come back to.
-    hidden(mut b, "near_name", m.template)
-    hidden(mut b, "near_line", "${m.line}")
-    hidden(mut b, "scope", m.scope)
+    for pair in near_of(m) {
+        hidden(mut b, pair.0, pair.1)
+    }
     hidden(mut b, "body", body)
     hidden(mut b, "was", line)
-    hidden(mut b, "at", at)
-    b.element("textarea", [("name", "value"), ("rows", "${std.num.min(line.len() / 34 + 1, 8)}"), ("aria-label", "Line $at_line of ${x.name}"), ("spellcheck", "false")], "\n$line")
-    let end = xfg.tag_end(body, at_line)?
-    let cut = if end is .Some(e) { if e.1.is_some() || line.trim().starts_with("%file") { "" } else { "Remove this and line ${e.0}, where it ends" } } else { "Remove this line" }
+    hidden(mut b, "at", s.f.at)
+    b.element("textarea", [("name", "value"), ("rows", "${std.num.min(line.len() / 34 + 1, 8)}"), ("aria-label", "Line ${at.line} of ${x.name}"), ("spellcheck", "false")], "\n$line")
+    let cut = cut_words(body, at.line, line)?
     if !cut.is_empty() {
-        b.open("label", [])
-        b.void_element("input", [("type", "checkbox"), ("name", "cut"), ("value", "yes")])
-        b.text(cut)
-        b.close("label")
+        labelled(mut b, [("type", "checkbox"), ("name", "cut"), ("value", "yes")], cut)
     }
-    b.element("button", [], "Save")
-    b.element("button", [("formaction", "/preview/line")], "Preview")
-    b.close("form")
+    close_tweak(mut b, "Save", "/preview/line")
+}
+
+/// What removing a line is called, or nothing if that can't be done from here.
+fn cut_words(body: str, at: u64, line: str) -> str fails { xfg.Error } {
+    let .Some(e) = xfg.tag_end(body, at)? else {
+        return "Remove this line"
+    }
+    if e.1.is_some() || line.trim().starts_with("%file") { "" } else { "Remove this and line ${e.0}, where it ends" }
 }
 
 /// The template with the line in the form changed. Fails unless it is still as the page showed it.
@@ -257,57 +315,67 @@ fn with_line(lib: Vec<xfg.Template>, form: Vec<(str, str)>) -> xfg.Template fail
         fail xfg.error(.Refused, "the template $name was changed by someone else meanwhile")
     }
     let cut = !text_in(form, "cut").is_empty()
-    let end: u64 = 0
-    if cut {
-        if xfg.tag_end(body, line)? is .Some(e) {
-            if e.1.is_some() {
-                fail xfg.error(.Refused, "it has an %else%, so take it out in the template editor")
-            }
-            end = e.0
-        }
-    }
+    let end = if cut { end_to_cut(body, line)? } else { 0 }
     let next: Vec<str> = []
     for i in 0..lines.len() {
-        if i + 1 == end {
-            continue
-        }
-        if i != line - 1 {
+        if i + 1 == line {
+            if !cut {
+                next.push(text_in(form, "value"))
+            }
+        } else if i + 1 != end {
             next.push(lines[i].clone())
-        } else if !cut {
-            next.push(text_in(form, "value"))
         }
     }
     xfg.Template { name, body: with_ends(std.text.join(next, "\n"), x.body), entry: x.entry }
 }
 
-/// The part to show after a line was changed: one by the same line for the same node, near where it was.
-fn part_after(f: xfg.OutFile, form: Vec<(str, str)>, was: u64) -> Option<u64> {
+/// The line that goes away with a tag, or 0 if the line is no tag that has an end.
+fn end_to_cut(body: str, line: u64) -> u64 fails { xfg.Error } {
+    let .Some(e) = xfg.tag_end(body, line)? else {
+        return 0
+    }
+    if e.1.is_some() {
+        fail xfg.error(.Refused, "it has an %else%, so take it out in the template editor")
+    }
+    e.0
+}
+
+/// The line that a changed form was opened from, as it is after the change.
+fn near_after(form: Vec<(str, str)>) -> (str, u64) {
+    let name = text_in(form, "name")
     let changed = std.num.parse_u64(text_in(form, "line")) ?? 0
     let line = std.num.parse_u64(text_in(form, "near_line")) ?? changed
     let near = text_in(form, "near_name")
-    let name = if near.is_empty() { text_in(form, "name") } else { near }
-    if name == text_in(form, "name") && changed < line {
+    if !near.is_empty() && near != name {
+        return (near, line)
+    }
+    if changed < line {
         // It moved with what is above it.
         line = if text_in(form, "cut").is_empty() { line + text_in(form, "value").split("\n").len() - 1 } else { line - 1 }
     }
-    for any in [false, true] {
-        let best: Option<u64> = .None
-        for i in 0..f.marks.len() {
-            let m = f.marks[i]
-            if m.line == line && m.template == name && (any || m.scope == text_in(form, "scope")) {
-                let far = if i > was { i - was } else { was - i }
-                let old = best ?? std.u64.MAX
-                let old_far = if old > was { old - was } else { was - old }
-                if best.is_none() || far < old_far {
-                    best = .Some(i)
-                }
+    (name, line)
+}
+
+fn apart(a: u64, b: u64) -> u64 {
+    if a > b { a - b } else { b - a }
+}
+
+/// The part to show after a line was changed: one by the same line for the same node, near where it was.
+fn part_after(f: xfg.OutFile, form: Vec<(str, str)>, was: u64) -> Option<u64> {
+    let (name, line) = near_after(form)
+    let scope = text_in(form, "scope")
+    let mine = [i for i in 0..f.marks.len() if f.marks[i].line == line && f.marks[i].template == name]
+    let same = [i for i in mine if f.marks[i].scope == scope]
+    let best: Option<u64> = .None
+    for i in if same.is_empty() { mine } else { same } {
+        if best is .Some(old) {
+            if apart(i, was) >= apart(old, was) {
+                continue
             }
         }
-        if best.is_some() {
-            return best
-        }
+        best = .Some(i)
     }
-    .None
+    best
 }
 
 /// Which line a form was opened from, to find it again.
@@ -316,7 +384,7 @@ fn near_of(m: xfg.Span) -> Vec<(str, str)> {
 }
 
 /// What the tag that left a line out is waiting for, with the value to change if it is one.
-fn stop_note(mut b: html.Buffer, t: xfg.Tree, a: xfg.Around, m: xfg.Span, at: str) -> () fails { xfg.Error } {
+fn stop_note(mut b: html.Buffer, s: Scene, a: xfg.Around, m: xfg.Span) -> () fails { xfg.Error } {
     if a.word == "block" {
         b.open("p", [])
         b.text("There is none. Add one on the page of ")
@@ -330,54 +398,53 @@ fn stop_note(mut b: html.Buffer, t: xfg.Tree, a: xfg.Around, m: xfg.Span, at: st
         return
     }
     b.element("p", [], "That is not so now.")
-    let near = near_of(m)
+    let asks: Vec<str> = ["ifdef", "ifndef", "ifreal", "ifnreal"]
     if !a.by.is_empty() {
-        value_form(mut b, t, a.by[0], at, near)?
-        return
+        value_form(mut b, s, a.by[0], near_of(m))?
+    } else if asks.contains(a.word) && !a.says.is_empty() {
+        unset_form(mut b, s.f, a.says, m)
     }
-    if !(a.word == "ifdef" || a.word == "ifndef" || a.word == "ifreal" || a.word == "ifnreal") || a.says.is_empty() {
-        return
-    }
-    // Nothing is there yet, so there is nothing to change either, but it can be set.
-    let r = xfg.parse_ref(a.says)
+}
+
+/// Sets something that isn't there yet, which a tag asks for from where `m` is.
+fn unset_form(mut b: html.Buffer, f: Frame, says: str, m: xfg.Span) -> () {
+    let r = xfg.parse_ref(says)
     let inside = m.scope.is_empty() || r.path == m.scope || r.path.starts_with("${m.scope}.")
     let path = if inside { r.path.clone() } else { join(m.scope, r.path) }
     let known: Option<Vec<str>> = try xfg.split_path(path)
     if known.is_none() || path.contains("^") || xfg.is_builtin(r.attr) {
         return
     }
-    b.open("form", [("method", "post"), ("action", "/set"), ("class", "tweak row"), ("data-preview", "/preview/set")])
+    open_tweak(mut b)
     let place = if r.attr == "value" { path.clone() } else { "$path#${r.attr}" }
-    for pair in [("place", place.clone()), ("was", ""), ("from", ""), ("at", at.clone())] {
-        hidden(mut b, pair.0, pair.1)
-    }
-    for pair in near {
+    let kept: Vec<(str, str)> = [("place", place.clone()), ("was", ""), ("from", ""), ("at", f.at.clone())]
+    kept.append_move(near_of(m))
+    for pair in kept {
         hidden(mut b, pair.0, pair.1)
     }
     b.void_element("input", [("name", "value"), ("aria-label", "Value of $place"), ("placeholder", "not set"), ("autocomplete", "off"), ("spellcheck", "false")])
     b.element("div", [("class", "help")], "Sets $place.")
-    b.element("button", [], "Save")
-    b.element("button", [("formaction", "/preview/set")], "Preview")
-    b.close("form")
+    close_tweak(mut b, "Save", "/preview/set")
 }
 
 /// A line that is left out: what it says, what left it out and where it is written.
-fn left_panel(mut b: html.Buffer, undo: Option<xfg.Change>, t: xfg.Tree, x: xfg.Left, lib: Vec<xfg.Template>, at: str) -> () fails { xfg.Error } {
-    if x.text.is_empty() {
-        b.element("p", [], "An empty line")
-    } else {
-        b.element("code", [("class", "chosen")], cut_text(x.text))
-    }
+fn left_panel(mut b: html.Buffer, s: Scene, x: xfg.Left) -> () fails { xfg.Error } {
+    chosen_text(mut b, x.text)
     b.element("p", [("class", "help")], "Left out of the file. This is how the template has it.")
     let m = xfg.Span { from: x.at, to: x.at, by: [], template: x.template.clone(), line: x.line, scope: x.scope.clone(), because: [], around: x.around.clone() }
-    made_for_node(mut b, t, m.scope, undo, at)?
-    around_it(mut b, t, m, lib, at, .Some(x.stop))?
+    made_for_node(mut b, s, m.scope)?
+    around_it(mut b, s, m, .Some(x.stop))?
     b.element("h2", [], "Written in")
-    b.open("p", [])
-    b.element("a", [("href", line_link(m.template, m.line))], "${m.template}, line ${m.line}")
-    b.close("p")
-    if find_one(lib, m.template) is .Some(body) {
-        line_form(mut b, body, m.line, m, at)?
+    let at = Spot { template: m.template, line: m.line }
+    spot_link(mut b, at)
+    line_form(mut b, s, m, at)?
+}
+
+fn chosen_text(mut b: html.Buffer, text: str) -> () {
+    if text.is_empty() {
+        b.element("p", [], "An empty line")
+    } else {
+        b.element("code", [("class", "chosen")], cut_text(text))
     }
 }
 
@@ -386,202 +453,223 @@ fn left_panel(mut b: html.Buffer, undo: Option<xfg.Change>, t: xfg.Tree, x: xfg.
 fn notes_near(mut b: html.Buffer, t: xfg.Tree, places: Vec<str>) -> () {
     let told: Vec<str> = []
     for place in places {
-        let parts = place.split(".")
-        while !parts.is_empty() {
-            if xfg.note_of(t, parts) is .Some(n) {
-                if !told.contains(n.0) {
-                    if told.is_empty() {
-                        b.element("h2", [], "Notes")
-                    }
-                    told.push(n.0.clone())
-                    b.element("p", [("class", "note")], n.1)
-                    b.open("p", [("class", "help")])
-                    b.text("On ")
-                    node_link(mut b, n.0, n.0)
-                    b.close("p")
-                }
-                break
-            }
-            let _ = parts.pop() ?? ""
+        let .Some(n) = nearest_note(t, place) else {
+            continue
         }
+        if told.contains(n.0) {
+            continue
+        }
+        if told.is_empty() {
+            b.element("h2", [], "Notes")
+        }
+        told.push(n.0.clone())
+        b.element("p", [("class", "note")], n.1)
+        b.open("p", [("class", "help")])
+        b.text("On ")
+        node_link(mut b, n.0, n.0)
+        b.close("p")
     }
 }
 
+/// The note of a place or of the nearest around it, after the path that it is on.
+fn nearest_note(t: xfg.Tree, place: str) -> Option<(str, str)> {
+    let parts = place.split(".")
+    while !parts.is_empty() {
+        if xfg.note_of(t, parts) is .Some(n) {
+            return .Some((n.0.clone(), n.1.clone()))
+        }
+        let _ = parts.pop() ?? ""
+    }
+    .None
+}
+
 /// The node that a line is for, with a way to remove it if it is stored itself.
-fn made_for_node(mut b: html.Buffer, t: xfg.Tree, of: str, undo: Option<xfg.Change>, at: str) -> () fails { xfg.Error } {
+fn made_for_node(mut b: html.Buffer, s: Scene, of: str) -> () fails { xfg.Error } {
     let scope = of.clone()
     // An item of a list has no page, but what holds the list has.
     let parts = scope.split(".")
     if parts[parts.len() - 1].starts_with("(") {
         scope = std.text.join([parts[i].clone() for i in 0..parts.len() - 1], ".")
     }
-    if !scope.is_empty() {
-        b.element("h2", [], "Made for")
-        b.open("p", [])
-        node_link(mut b, scope, scope)
-        b.close("p")
-        // An item goes away by changing the list.
-        if scope == of && node_at(t, scope)?.is_some() {
-            b.open("form", [("method", "post"), ("action", "/remove"), ("class", "tweak gone"), ("data-preview", "/preview/remove")])
-            hidden(mut b, "place", scope)
-            hidden(mut b, "at", at)
-            hidden(mut b, "id", if undo is .Some(c) { "${c.id}" } else { "" })
-            b.open("label", [])
-            b.void_element("input", [("type", "checkbox"), ("name", "cut"), ("value", "yes"), ("required", "")])
-            b.text("Remove it, with all that is in it")
-            b.close("label")
-            b.element("button", [], "Remove")
-            b.element("button", [("formaction", "/preview/remove")], "Preview")
-            b.close("form")
-        }
+    if scope.is_empty() {
+        return
     }
+    b.element("h2", [], "Made for")
+    b.open("p", [])
+    node_link(mut b, scope, scope)
+    b.close("p")
+    // An item goes away by changing the list.
+    if scope != of || node_at(s.t, scope)?.is_none() {
+        return
+    }
+    b.open("form", [("method", "post"), ("action", "/remove"), ("class", "tweak gone"), ("data-preview", "/preview/remove")])
+    hidden(mut b, "place", scope)
+    hidden(mut b, "at", s.f.at)
+    hidden(mut b, "id", latest(s.f))
+    labelled(mut b, [("type", "checkbox"), ("name", "cut"), ("value", "yes"), ("required", "")], "Remove it, with all that is in it")
+    close_tweak(mut b, "Remove", "/preview/remove")
 }
 
-/// The loops and conditions that a part is inside of, each with its line to change.
-fn around_it(mut b: html.Buffer, t: xfg.Tree, m: xfg.Span, lib: Vec<xfg.Template>, at: str, stop: Option<u64>) -> () fails { xfg.Error } {
+/// The loops and conditions that a part is inside of, each with its line to change. `stop` is the one that left it out.
+fn around_it(mut b: html.Buffer, s: Scene, m: xfg.Span, stop: Option<u64>) -> () fails { xfg.Error } {
     if m.around.is_empty() {
         return
     }
     b.element("h2", [], if stop.is_some() { "Why it is left out" } else { "Why it is here" })
     for i in 0..m.around.len() {
         let a = m.around[i]
-        let stopped = stop is .Some(k) && k == i
+        let stopped = stop == .Some(i)
         let attrs: Vec<(str, str)> = [("class", if stopped { "around stop" } else { "around" })]
         if stopped {
             attrs.push(("open", ""))
         }
         b.open("details", attrs)
         b.element("summary", [], xfg.tag_words(a))
-        let names: Vec<str> = if a.word == "block" && !a.says.is_empty() && !a.unread { xfg.child_names(t, xfg.split_path(a.says)?) } else { [] }
         if stopped {
-            stop_note(mut b, t, a, m, at)?
+            stop_note(mut b, s, a, m)?
         }
-        if !names.is_empty() {
-            // The one this text is for, or the last if it is for something else by now.
-            let like = names[names.len() - 1].clone()
-            for name in names {
-                let one = join(a.says, name)
-                if m.scope == one || m.scope.starts_with("$one.") {
-                    like = name.clone()
-                }
-            }
-            another_form(mut b, another(t, a.says, join(a.says, like), [])?, "more-$i", [("at", at.clone()), ("near_name", m.template.clone()), ("near_line", "${m.line}")])
+        if a.word == "block" && !a.says.is_empty() && !a.unread {
+            more_form(mut b, s, m, i)?
         }
         if a.word == "each" && (m.by.is_empty() || m.by[0].place != a.says) {
             for o in a.by {
                 if o.place == a.says {
-                    value_form(mut b, t, o, at)?
+                    value_form(mut b, s, o)?
                 }
             }
         }
-        b.open("p", [])
-        b.element("a", [("href", line_link(a.template, a.line))], "${a.template}, line ${a.line}")
-        b.close("p")
-        if find_one(lib, a.template) is .Some(x) {
-            line_form(mut b, x, a.line, m, at)?
-        }
-        if !a.by.is_empty() {
-            b.open("p", [("class", "help")])
-            b.text("It looks at ")
-            for k in 0..a.by.len() {
-                if k > 0 {
-                    b.text(", ")
-                }
-                place_link(mut b, a.by[k])
-            }
-            b.close("p")
-        }
+        let at = Spot { template: a.template, line: a.line }
+        spot_link(mut b, at)
+        line_form(mut b, s, m, at)?
+        looks_at(mut b, a.by)
         b.close("details")
     }
 }
 
-/// What made the chosen part, or how to choose one.
-fn panel(mut b: html.Buffer, undo: Option<xfg.Change>, t: xfg.Tree, files: Vec<xfg.OutFile>, file: xfg.OutFile, look: Look, lib: Vec<xfg.Template>, at: str) -> () fails { xfg.Error } {
-    b.open("aside", [("id", "origin"), ("aria-live", "polite")])
-    let chosen: Option<u64> = try std.num.parse_u64(look.left)
-    if chosen is .Some(k) {
-        if k < file.left.len() {
-            left_panel(mut b, undo, t, file.left[k], lib, at)?
-            b.close("aside")
-            return
-        }
-    }
-    let .Some(n) = look.part else {
-        if look.of.is_empty() {
-            b.element("p", [], "Click anything in the file to see what made it. What is underlined comes from the model, and the rest is written in a template.")
-        } else {
-            b.open("p", [])
-            b.text("Marked is what comes from ")
-            node_link(mut b, xfg.parse_ref(look.of).path, look.of)
-            b.text(". Lines with a paler mark are there because of it.")
-            b.close("p")
-            b.open("p", [])
-            b.element("a", [("href", reach_link(look.of))], "See it in all files")
-            b.close("p")
-        }
-        b.close("aside")
+/// Adds another node to those that loop `i` around a part goes through.
+fn more_form(mut b: html.Buffer, s: Scene, m: xfg.Span, i: u64) -> () fails { xfg.Error } {
+    let place = m.around[i].says
+    let names = xfg.child_names(s.t, xfg.split_path(place)?)
+    if names.is_empty() {
         return
     }
-    let m = file.marks[n]
-    if m.from == m.to {
-        b.element("p", [], "An empty line")
-    } else {
-        b.element("code", [("class", "chosen")], cut_text(file.text[m.from..m.to].clone()))
-    }
-    if !m.by.is_empty() {
-        let first = m.by[0]
-        b.element("h2", [], "Comes from")
-        b.open("p", [])
-        place_link(mut b, first)
-        let r = xfg.parse_ref(first.place)
-        if xfg.lookup(t, xfg.split_path(r.path)?, r.attr) is .Some(f) {
-            b.text(" = ")
-            b.element("code", [], cut_text(xfg.shown(xfg.Value { text: f.value.clone(), kind: f.kind })))
-        }
-        b.close("p")
-        if r.attr == "name" && !first.stored.is_empty() {
-            name_form(mut b, first, undo, at)
-        } else {
-            value_form(mut b, t, first, at, near_of(m))?
-        }
-        if !first.stored.is_empty() && first.stored != r.path {
-            b.open("p", [("class", "help")])
-            b.text("It is inherited from ")
-            node_link(mut b, first.stored, first.stored)
-            b.text(".")
-            b.close("p")
-        }
-        let all = xfg.endings(files, first.place)
-        let parts: u64 = 0
-        for x in all {
-            parts += x.parts
-        }
-        b.open("p", [])
-        b.element("a", [("href", reach_link(first.place))], if parts < 2 { "It ends up only here" } else { "It ends up in $parts places, in ${count_of(all.len(), "file", "files")}" })
-        b.close("p")
-        if m.by.len() > 1 {
-            origins(mut b, "By way of", [m.by[i].clone() for i in 1..m.by.len()])
+    // The one this text is for, or the last if it is for something else by now.
+    let like = names[names.len() - 1].clone()
+    for name in names {
+        let one = join(place, name)
+        if m.scope == one || m.scope.starts_with("$one.") {
+            like = name.clone()
         }
     }
-    notes_near(mut b, t, if m.by.is_empty() { [m.scope.clone()] } else { [xfg.parse_ref(m.by[0].place).path.clone(), m.scope.clone()] })
-    made_for_node(mut b, t, m.scope, undo, at)?
-    around_it(mut b, t, m, lib, at, .None)?
-    b.element("h2", [], "Written in")
-    b.open("p", [])
-    b.element("a", [("href", line_link(m.template, m.line))], "${m.template}, line ${m.line}")
+    another_form(mut b, another(s.t, place, join(place, like), [])?, "more-$i", [("at", s.f.at.clone()), ("near_name", m.template.clone()), ("near_line", "${m.line}")])
+}
+
+fn looks_at(mut b: html.Buffer, by: Vec<xfg.Origin>) -> () {
+    if by.is_empty() {
+        return
+    }
+    b.open("p", [("class", "help")])
+    b.text("It looks at ")
+    for k in 0..by.len() {
+        if k > 0 {
+            b.text(", ")
+        }
+        place_link(mut b, by[k])
+    }
     b.close("p")
-    if find_one(lib, m.template) is .Some(x) {
-        let note = xfg.template_note(x.body)
-        if !note.is_empty() {
-            b.element("p", [("class", "note")], note)
-        }
-        line_form(mut b, x, m.line, m, at)?
-        let count = written(files, m)
-        if count.0 > 1 {
-            b.element("p", [("class", "help")], "It is written ${count.0} times, in ${count_of(count.1, "file", "files")}.")
-        }
+}
+
+/// What made the chosen part, or how to choose one.
+fn panel(mut b: html.Buffer, s: Scene, file: xfg.OutFile, look: Look) -> () fails { xfg.Error } {
+    b.open("aside", [("id", "origin"), ("aria-live", "polite")])
+    let chosen = std.num.parse_u64(look.left) ?? file.left.len()
+    if chosen < file.left.len() {
+        left_panel(mut b, s, file.left[chosen])?
+    } else if look.part is .Some(n) {
+        part_panel(mut b, s, file, file.marks[n])?
+    } else {
+        how_to_choose(mut b, look.of)
     }
     b.close("aside")
+}
+
+fn how_to_choose(mut b: html.Buffer, of: str) -> () {
+    if of.is_empty() {
+        b.element("p", [], "Click anything in the file to see what made it. What is underlined comes from the model, and the rest is written in a template.")
+        return
+    }
+    b.open("p", [])
+    b.text("Marked is what comes from ")
+    node_link(mut b, xfg.parse_ref(of).path, of)
+    b.text(". Lines with a paler mark are there because of it.")
+    b.close("p")
+    b.open("p", [])
+    b.element("a", [("href", reach_link(of))], "See it in all files")
+    b.close("p")
+}
+
+fn part_panel(mut b: html.Buffer, s: Scene, file: xfg.OutFile, m: xfg.Span) -> () fails { xfg.Error } {
+    chosen_text(mut b, file.text[m.from..m.to].clone())
+    let about: Vec<str> = [m.scope.clone()]
+    if !m.by.is_empty() {
+        comes_from(mut b, s, m)?
+        about = [xfg.parse_ref(m.by[0].place).path.clone(), m.scope.clone()]
+    }
+    notes_near(mut b, s.t, about)
+    made_for_node(mut b, s, m.scope)?
+    around_it(mut b, s, m, .None)?
+    b.element("h2", [], "Written in")
+    let at = Spot { template: m.template, line: m.line }
+    spot_link(mut b, at)
+    let .Some(x) = find_one(s.lib, m.template) else {
+        return
+    }
+    let note = xfg.template_note(x.body)
+    if !note.is_empty() {
+        b.element("p", [("class", "note")], note)
+    }
+    line_form(mut b, s, m, at)?
+    let count = written(s.files, m)
+    if count.0 > 1 {
+        b.element("p", [("class", "help")], "It is written ${count.0} times, in ${count_of(count.1, "file", "files")}.")
+    }
+}
+
+/// The value that a part is made of, with a form to change it, and where else it ends up.
+fn comes_from(mut b: html.Buffer, s: Scene, m: xfg.Span) -> () fails { xfg.Error } {
+    let first = m.by[0]
+    let r = xfg.parse_ref(first.place)
+    b.element("h2", [], "Comes from")
+    b.open("p", [])
+    place_link(mut b, first)
+    if xfg.lookup(s.t, xfg.split_path(r.path)?, r.attr) is .Some(f) {
+        b.text(" = ")
+        b.element("code", [], cut_text(xfg.shown(xfg.Value { text: f.value.clone(), kind: f.kind })))
+    }
+    b.close("p")
+    if r.attr == "name" && !first.stored.is_empty() {
+        name_form(mut b, s.f, first)
+    } else {
+        value_form(mut b, s, first, near_of(m))?
+    }
+    if !first.stored.is_empty() && first.stored != r.path {
+        b.open("p", [("class", "help")])
+        b.text("It is inherited from ")
+        node_link(mut b, first.stored, first.stored)
+        b.text(".")
+        b.close("p")
+    }
+    let all = xfg.endings(s.files, first.place)
+    let parts: u64 = 0
+    for x in all {
+        parts += x.parts
+    }
+    b.open("p", [])
+    b.element("a", [("href", reach_link(first.place))], if parts < 2 { "It ends up only here" } else { "It ends up in $parts places, in ${count_of(all.len(), "file", "files")}" })
+    b.close("p")
+    if m.by.len() > 1 {
+        origins(mut b, "By way of", [m.by[i].clone() for i in 1..m.by.len()])
+    }
 }
 
 fn origins(mut b: html.Buffer, title: str, list: Vec<xfg.Origin>) -> () {
@@ -642,23 +730,28 @@ fn draw_picture(mut b: html.Buffer, path: str) -> () {
     b.close("p")
 }
 
-fn file_page(f: Frame, t: xfg.Tree, lib: Vec<xfg.Template>, files: Vec<xfg.OutFile>, at: u64, asked: Look) -> html.Html fails { xfg.Error } {
-    let file = files[at]
+/// What is looked at in a file that may have changed since the link to it was made.
+fn look_in(file: xfg.OutFile, asked: Look) -> Look {
     let look = asked.clone()
-    if look.part is .Some(n) {
-        if n >= file.marks.len() {
-            look.part = .None
-        } else if !file.marks[n].by.is_empty() {
-            look.of = file.marks[n].by[0].place.clone()
-        }
+    let .Some(n) = look.part else {
+        return look
     }
+    if n >= file.marks.len() {
+        look.part = .None
+    } else if !file.marks[n].by.is_empty() {
+        look.of = file.marks[n].by[0].place.clone()
+    }
+    look
+}
+
+fn file_page(s: Scene, at: u64, asked: Look) -> html.Html fails { xfg.Error } {
+    let file = s.files[at]
+    let look = look_in(file, asked)
     let b = html.Buffer.new()
-    top(mut b, f)
-    files_side(mut b, files, lib, file.path, "")
-    open_main(mut b, f)
-    b.open("nav", [("class", "crumbs")])
-    b.element("a", [("href", "/files")], "Files")
-    b.close("nav")
+    top(mut b, s.f)
+    files_side(mut b, s.files, s.lib, file.path, "")
+    open_main(mut b, s.f)
+    files_crumb(mut b)
     b.element("h1", [], file.path)
     b.open("p", [("class", "kind")])
     sources_of(mut b, file.from)
@@ -677,10 +770,10 @@ fn file_page(f: Frame, t: xfg.Tree, lib: Vec<xfg.Template>, files: Vec<xfg.OutFi
     } else {
         b.open("pre", [("class", "code"), ("data-file", file.path.clone())])
         b.text("\n")
-        linked_text(mut b, file, 0, file.text.len(), look)
+        linked_text(mut b, Sheet { file, look }, 0, file.text.len())
         b.close("pre")
     }
-    panel(mut b, f.undo, t, files, file, look, lib, f.at)?
+    panel(mut b, s, file, look)?
     b.close("div")
     end(move b)?
 }
@@ -688,15 +781,16 @@ fn file_page(f: Frame, t: xfg.Tree, lib: Vec<xfg.Template>, files: Vec<xfg.OutFi
 /// How many lines of one file the page of a place shows.
 const REACH_LINES: u64 = 30
 
-/// Everything in the files that is made of a place, there or by inheritance from it.
-fn reach_page(t: xfg.Tree, f: Frame, of: str, files: Vec<xfg.OutFile>, wrong: str) -> html.Html fails { xfg.Error } {
+/// Everything in the files that is made of a place, there or by inheritance from it. `wrong` is why there are no files.
+fn reach_page(s: Scene, of: str, wrong: str) -> html.Html fails { xfg.Error } {
+    let path = xfg.parse_ref(of).path
     let b = html.Buffer.new()
-    top(mut b, f)
-    model_side(mut b, t, xfg.parse_ref(of).path)?
-    open_main(mut b, f)
-    crumbs(mut b, xfg.parse_ref(of).path)
+    top(mut b, s.f)
+    model_side(mut b, s.t, path)?
+    open_main(mut b, s.f)
+    crumbs(mut b, path)
     b.element("h1", [], "Where $of ends up")
-    let all = xfg.endings(files, of)
+    let all = xfg.endings(s.files, of)
     if !wrong.is_empty() {
         b.element("p", [("class", "wrong")], "The files can't be made: $wrong")
     } else if all.is_empty() {
@@ -708,36 +802,40 @@ fn reach_page(t: xfg.Tree, f: Frame, of: str, files: Vec<xfg.OutFile>, wrong: st
         }
         b.element("p", [("class", "lead")], "In ${count_of(lines, "line", "lines")} of ${count_of(all.len(), "file", "files")}. What comes from it is marked, and a paler line is there because of it.")
     }
-    let look = Look { part: .None, of: of.clone() }
     for x in all {
-        let file = files[x.file]
-        b.open("h3", [])
-        let to = file_link(file.path)
-        to.push("&")
-        std.url.push_query(mut to, "of", of)
-        b.element("a", [("href", to)], file.path)
-        b.close("h3")
-        if x.named {
-            b.element("p", [("class", "help")], "Its name comes from here too.")
-        }
-        if x.lines.is_empty() {
-            continue
-        }
-        b.open("pre", [("class", "reach")])
-        for i in 0..std.num.min(x.lines.len(), REACH_LINES) {
-            let line = x.lines[i]
-            b.open("span", [])
-            b.element("i", [], "${line.line}")
-            linked_text(mut b, file, line.from, line.to, look)
-            b.text("\n")
-            b.close("span")
-        }
-        b.close("pre")
-        if x.lines.len() > REACH_LINES {
-            b.element("p", [("class", "help")], "and ${count_of(x.lines.len() - REACH_LINES, "more line", "more lines")}")
-        }
+        reached(mut b, s.files[x.file], x, of)
     }
     end(move b)?
+}
+
+/// The lines of one file that a place ends up in.
+fn reached(mut b: html.Buffer, file: xfg.OutFile, x: xfg.Ending, of: str) -> () {
+    let look = Look { part: .None, of: of.clone() }
+    let to = file_link(file.path)
+    to.push("&")
+    std.url.push_query(mut to, "of", of)
+    b.open("h3", [])
+    b.element("a", [("href", to)], file.path)
+    b.close("h3")
+    if x.named {
+        b.element("p", [("class", "help")], "Its name comes from here too.")
+    }
+    if x.lines.is_empty() {
+        return
+    }
+    b.open("pre", [("class", "reach")])
+    for i in 0..std.num.min(x.lines.len(), REACH_LINES) {
+        let line = x.lines[i]
+        b.open("span", [])
+        b.element("i", [], "${line.line}")
+        linked_text(mut b, Sheet { file, look }, line.from, line.to)
+        b.text("\n")
+        b.close("span")
+    }
+    b.close("pre")
+    if x.lines.len() > REACH_LINES {
+        b.element("p", [("class", "help")], "and ${count_of(x.lines.len() - REACH_LINES, "more line", "more lines")}")
+    }
 }
 
 /// Keeps the parts of a file when it gets its colours, and shows what made one without leaving the page.

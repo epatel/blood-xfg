@@ -58,61 +58,75 @@ struct Item {
     chosen: bool = false
 }
 
-/// A list where each `/` in a path makes a folder, closed to begin with. `list` tells the lists on a
-/// page apart, for remembering which folders are open.
+/// Some items of a list with folders, `lo..hi`, whose paths begin with the same `at` bytes. `list` tells the
+/// lists on a page apart, for remembering which folders are open.
+@derive(Copy)
+struct Shelf {
+    list: view str
+    items: view Vec<Item>
+    lo: u64
+    hi: u64
+    at: u64
+}
+
+/// A list where each `/` in a path makes a folder, closed to begin with.
 fn folders(mut b: html.Buffer, list: str, items: Vec<Item>) -> () {
     let sorted = items.clone()
     sorted.sort_by { x, y => std.text.cmp(x.path, y.path) }
-    folder(mut b, list, sorted, 0, sorted.len(), 0)
+    folder(mut b, Shelf { list, items: sorted, lo: 0, hi: sorted.len(), at: 0 })
 }
 
-/// The folder whose name is the bytes from `at` to `below` of item `lo`. Says where the next begins.
-fn open_folder(mut b: html.Buffer, list: str, items: Vec<Item>, lo: u64, hi: u64, at: u64, below: u64) -> u64 {
-    let top = items[lo].path[0..below].clone()
-    let end = lo + 1
-    while end < hi && items[end].path.starts_with(top) {
+/// The folder that the first of these is in, whose name ends before byte `below`. Says where the next begins.
+fn open_folder(mut b: html.Buffer, s: Shelf, below: u64) -> u64 {
+    let top = s.items[s.lo].path[0..below].clone()
+    let end = s.lo + 1
+    while end < s.hi && s.items[end].path.starts_with(top) {
         end += 1
     }
     b.open("li", [("class", "folder")])
     let on = false
-    for i in lo..end {
-        on = on || items[i].chosen
+    for i in s.lo..end {
+        on = on || s.items[i].chosen
     }
-    open_fold(mut b, "$list:$top", on)
+    open_fold(mut b, "${s.list}:$top", on)
     b.open("summary", [])
-    b.text(top[at..below])
-    b.element("span", [], "${end - lo}")
+    b.text(top[s.at..below])
+    b.element("span", [], "${end - s.lo}")
     b.close("summary")
-    folder(mut b, list, items, lo, end, below)
+    folder(mut b, Shelf { hi: end, at: below, ..s })
     b.close("details")
     b.close("li")
     end
 }
 
-/// The items from `lo` to `hi`, which share the first `at` bytes of their paths. Folders come first.
-fn folder(mut b: html.Buffer, list: str, items: Vec<Item>, lo: u64, hi: u64, at: u64) -> () {
+/// What is in one folder. The folders in it come first.
+fn folder(mut b: html.Buffer, s: Shelf) -> () {
     b.open("ul", [("class", "nodes")])
-    let i = lo
-    while i < hi {
-        let slash = items[i].path.find_from("/", at) ?? 0
-        i = if slash > 0 { open_folder(mut b, list, items, i, hi, at, slash + 1) } else { i + 1 }
+    let i = s.lo
+    while i < s.hi {
+        let slash = s.items[i].path.find_from("/", s.at) ?? 0
+        i = if slash > 0 { open_folder(mut b, Shelf { lo: i, ..s }, slash + 1) } else { i + 1 }
     }
-    for j in lo..hi {
-        let path = items[j].path
-        if !path[at..path.len()].contains("/") {
-            b.open("li", [])
-            let attrs: Vec<(str, str)> = [("href", items[j].link.clone())]
-            if items[j].chosen {
-                attrs.push(("aria-current", "location"))
-            }
-            b.element("a", attrs, path[at..path.len()])
-            if !items[j].note.is_empty() {
-                b.element("span", [], items[j].note)
-            }
-            b.close("li")
+    for j in s.lo..s.hi {
+        let path = s.items[j].path
+        if !path[s.at..path.len()].contains("/") {
+            shelf_item(mut b, s.items[j], path[s.at..path.len()].clone())
         }
     }
     b.close("ul")
+}
+
+fn shelf_item(mut b: html.Buffer, x: Item, name: str) -> () {
+    b.open("li", [])
+    let attrs: Vec<(str, str)> = [("href", x.link.clone())]
+    if x.chosen {
+        attrs.push(("aria-current", "location"))
+    }
+    b.element("a", attrs, name)
+    if !x.note.is_empty() {
+        b.element("span", [], x.note)
+    }
+    b.close("li")
 }
 
 /// What the list says beside a template.
@@ -160,20 +174,38 @@ struct Plan {
     refer: Vec<xfg.Referrer> = []
 }
 
+/// What the page about a plan says of it, which goes by what the plan is to do.
+struct Saying {
+    title: str
+    /// Above what changes in the model, or empty.
+    part: str
+    /// On the way back.
+    keep: str
+}
+
+fn saying(action: str) -> Saying {
+    match action {
+        "/remove" => Saying { title: "Not deleted yet", part: "In the model", keep: "Keep it" }
+        "/rename" => Saying { title: "Not renamed yet", part: "In the model and the templates", keep: "Keep the old name" }
+        "/another" => Saying { title: "Not added yet", part: "In the model", keep: "Don't save" }
+        _ => Saying { title: "Not saved yet", part: "", keep: "Don't save" }
+    }
+}
+
 /// What a change does, with a button to go through with it.
-fn preview_page(f: Frame, plan: Plan, form: Vec<(str, str)>, before: xfg.Made, after: xfg.Made) -> html.Html fails { xfg.Error } {
+fn preview_page(f: Frame, plan: Plan, form: Vec<(str, str)>, turn: Turn) -> html.Html fails { xfg.Error } {
     let b = html.Buffer.new()
     begin(mut b, f)
-    if !f.at.starts_with("/ui?") && plan.action != "/line" && plan.action != "/another" {
+    let on_node = plan.action != "/line" && plan.action != "/another"
+    if on_node && !f.at.starts_with("/ui?") {
         crumbs(mut b, plan.path)
     }
-    b.element("h1", [], if plan.action == "/remove" { "Not deleted yet" } else if plan.action == "/rename" { "Not renamed yet" } else if plan.action == "/another" { "Not added yet" } else { "Not saved yet" })
+    let says = saying(plan.action)
+    b.element("h1", [], says.title)
     b.element("p", [("class", "kind")], text_in(form, "place"))
     b.open("section", [("id", "plan")])
-    if plan.action == "/rename" {
-        b.element("h2", [], "In the model and the templates")
-    } else if plan.action == "/another" || plan.action == "/remove" {
-        b.element("h2", [], "In the model")
+    if !says.part.is_empty() {
+        b.element("h2", [], says.part)
     }
     show_lines(mut b, plan.lines)
     b.close("section")
@@ -182,48 +214,61 @@ fn preview_page(f: Frame, plan: Plan, form: Vec<(str, str)>, before: xfg.Made, a
         hidden(mut b, pair.0, pair.1)
     }
     b.element("button", [], plan.button)
-    b.element("a", [("href", link(f.at))], if plan.action == "/remove" { "Keep it" } else if plan.action == "/rename" { "Keep the old name" } else { "Don't save" })
+    b.element("a", [("href", link(f.at))], says.keep)
     b.close("form")
-    if !plan.look.is_empty() {
-        b.open("section", [("id", "look")])
-        b.element("h2", [], "Look at these yourself")
-        b.element("p", [], "They use the old name in a way that can't be followed, so they stay as they are.")
-        b.open("ul", [("class", "nodes")])
-        for l in plan.look {
-            b.open("li", [])
-            b.element("code", [], l)
-            b.close("li")
-        }
-        b.close("ul")
-        b.close("section")
-    }
-    let breaks = !after.wrong.is_empty() && before.wrong.is_empty() && (plan.action == "/remove" || !text_in(form, "cut").is_empty())
-    if breaks || !plan.refer.is_empty() {
-        b.open("section", [("id", "look")])
-        if breaks {
-            b.element("h2", [], "The files need it")
-            b.element("p", [], if plan.refer.is_empty() { "You can remove it, but nothing can be generated until what is then under \"To fix\" is fixed." } else { "You can remove it, but nothing can be generated until these use something else. What is wrong is then under \"To fix\"." })
-        } else {
-            b.element("h2", [], "These still refer to it")
-            b.element("p", [], "They stay as they are, so look at them too.")
-        }
-        b.open("ul", [("class", "nodes")])
-        for l in plan.refer {
-            b.open("li", [])
-            if !l.path.is_empty() {
-                b.element("a", [("href", link(l.path))], l.text)
-            } else if !l.template.is_empty() {
-                b.element("a", [("href", line_link(l.template, l.line))], l.text)
-            } else {
-                b.element("code", [], l.text)
-            }
-            b.close("li")
-        }
-        b.close("ul")
-        b.close("section")
-    }
-    effect(mut b, before, after, "", "")
+    look_list(mut b, plan.look)
+    let takes_away = plan.action == "/remove" || !text_in(form, "cut").is_empty()
+    let breaks = !turn.after.wrong.is_empty() && turn.before.wrong.is_empty()
+    refer_list(mut b, plan.refer, takes_away && breaks)
+    effect(mut b, turn, "", "")
     end(move b)?
+}
+
+/// What a renaming can't follow, if there is any.
+fn look_list(mut b: html.Buffer, look: Vec<str>) -> () {
+    if look.is_empty() {
+        return
+    }
+    b.open("section", [("id", "look")])
+    b.element("h2", [], "Look at these yourself")
+    b.element("p", [], "They use the old name in a way that can't be followed, so they stay as they are.")
+    b.open("ul", [("class", "nodes")])
+    for l in look {
+        b.open("li", [])
+        b.element("code", [], l)
+        b.close("li")
+    }
+    b.close("ul")
+    b.close("section")
+}
+
+/// What refers to something that goes away, and whether the files can't be made without it.
+fn refer_list(mut b: html.Buffer, refer: Vec<xfg.Referrer>, breaks: bool) -> () {
+    if !breaks && refer.is_empty() {
+        return
+    }
+    b.open("section", [("id", "look")])
+    if breaks {
+        b.element("h2", [], "The files need it")
+        b.element("p", [], if refer.is_empty() { "You can remove it, but nothing can be generated until what is then under \"To fix\" is fixed." } else { "You can remove it, but nothing can be generated until these use something else. What is wrong is then under \"To fix\"." })
+    } else {
+        b.element("h2", [], "These still refer to it")
+        b.element("p", [], "They stay as they are, so look at them too.")
+    }
+    b.open("ul", [("class", "nodes")])
+    for l in refer {
+        b.open("li", [])
+        if !l.path.is_empty() {
+            b.element("a", [("href", link(l.path))], l.text)
+        } else if !l.template.is_empty() {
+            b.element("a", [("href", line_link(l.template, l.line))], l.text)
+        } else {
+            b.element("code", [], l.text)
+        }
+        b.close("li")
+    }
+    b.close("ul")
+    b.close("section")
 }
 
 fn tag_help(mut b: html.Buffer) -> () {
@@ -249,66 +294,88 @@ fn tag_help(mut b: html.Buffer) -> () {
     b.close("details")
 }
 
-/// `typed` is what the editor holds, and `stored` what is saved, if it is.
-fn template_page(f: Frame, lib: Vec<xfg.Template>, typed: xfg.Template, stored: Option<xfg.Template>, before: xfg.Made, after: xfg.Made) -> html.Html fails { xfg.Error } {
+/// A template in the editor: as it is typed, and as it is stored, if it is.
+struct Draft {
+    typed: xfg.Template
+    stored: Option<xfg.Template>
+}
+
+/// The first file that a template writes in, or nothing.
+fn file_by(files: Vec<xfg.OutFile>, template: str) -> str {
+    for x in files {
+        if x.from.contains(template) {
+            return x.path.clone()
+        }
+    }
+    ""
+}
+
+fn template_form(mut b: html.Buffer, d: Draft, file: str) -> () {
+    let name = d.typed.name
+    b.open("form", [("method", "post"), ("action", "/template"), ("class", "template"), ("data-file", file.clone())])
+    hidden(mut b, "name", name)
+    hidden(mut b, "at", template_link(name))
+    if d.stored is .Some(s) {
+        hidden(mut b, "known", if s.entry { "entry" } else { "part" })
+        hidden(mut b, "was", s.body)
+    }
+    b.element("textarea", [("name", "value"), ("rows", "26"), ("aria-label", "Template $name"), ("spellcheck", "false"), ("wrap", "off")], "\n${d.typed.body}")
+    b.open("p", [])
+    b.open("label", [])
+    let box: Vec<(str, str)> = [("type", "checkbox"), ("name", "entry"), ("value", "yes")]
+    if d.typed.entry {
+        box.push(("checked", ""))
+    }
+    b.void_element("input", box)
+    b.text(" Run by xfg gen; otherwise only where another template includes it")
+    b.close("label")
+    b.close("p")
+    b.element("button", [], "Save")
+    b.element("button", [("formaction", "/preview/template")], "Preview")
+    if d.stored.is_some() {
+        b.element("button", [("formaction", "/template/remove"), ("class", "quiet")], "Delete template")
+    }
+    b.close("form")
+}
+
+/// The line of a template that the files can't be made for, or nothing if it isn't in this one.
+fn failed_line(x: xfg.Template, at: str) -> str {
+    if !at.starts_with("${x.name}:") {
+        return ""
+    }
+    let lines = x.body.split("\n")
+    let n = std.num.parse_u64(at[x.name.len() + 1..at.len()]) ?? 0
+    if n > 0 && n <= lines.len() { lines[n - 1].trim().clone() } else { "" }
+}
+
+fn template_page(f: Frame, lib: Vec<xfg.Template>, d: Draft, turn: Turn) -> html.Html fails { xfg.Error } {
+    let name = d.typed.name
     let b = html.Buffer.new()
     top(mut b, f)
-    files_side(mut b, after.files, lib, "", typed.name)
+    files_side(mut b, turn.after.files, lib, "", name)
     open_main(mut b, f)
-    b.open("nav", [("class", "crumbs")])
-    b.element("a", [("href", "/files")], "Files")
-    b.close("nav")
-    b.element("h1", [], typed.name)
-    let note = xfg.template_note(typed.body)
+    files_crumb(mut b)
+    b.element("h1", [], name)
+    let note = xfg.template_note(d.typed.body)
     if !note.is_empty() {
         b.element("p", [("class", "note")], note)
     }
     b.open("div", [("class", "sides")])
     b.open("div", [])
     // An included template is in the language of a file it writes in.
-    let file = ""
-    for x in after.files {
-        if file.is_empty() && x.from.contains(typed.name) {
-            file = x.path.clone()
-        }
-    }
-    b.open("form", [("method", "post"), ("action", "/template"), ("class", "template"), ("data-file", file)])
-    hidden(mut b, "name", typed.name)
-    hidden(mut b, "at", template_link(typed.name))
-    if stored is .Some(s) {
-        hidden(mut b, "known", if s.entry { "entry" } else { "part" })
-        hidden(mut b, "was", s.body)
-    }
-    b.element("textarea", [("name", "value"), ("rows", "26"), ("aria-label", "Template ${typed.name}"), ("spellcheck", "false"), ("wrap", "off")], "\n${typed.body}")
-    b.open("p", [])
-    b.open("label", [])
-    if typed.entry {
-        b.void_element("input", [("type", "checkbox"), ("name", "entry"), ("value", "yes"), ("checked", "")])
-    } else {
-        b.void_element("input", [("type", "checkbox"), ("name", "entry"), ("value", "yes")])
-    }
-    b.text(" Run by xfg gen; otherwise only where another template includes it")
-    b.close("label")
-    b.close("p")
-    b.element("button", [], "Save")
-    b.element("button", [("formaction", "/preview/template")], "Preview")
-    if stored.is_some() {
-        b.element("button", [("formaction", "/template/remove"), ("class", "quiet")], "Delete template")
-    }
-    b.close("form")
+    template_form(mut b, d, file_by(turn.after.files, name))
     tag_help(mut b)
     b.close("div")
     b.open("div", [])
-    let line = ""
-    if after.at.starts_with("${typed.name}:") {
-        let lines = typed.body.split("\n")
-        let n = std.num.parse_u64(after.at[typed.name.len() + 1..after.at.len()]) ?? 0
-        if n > 0 && n <= lines.len() {
-            line = lines[n - 1].trim().clone()
-        }
-    }
-    effect(mut b, before, after, typed.name, line)
+    effect(mut b, turn, name, failed_line(d.typed, turn.after.at))
     b.close("div")
     b.close("div")
     end(move b)?
+}
+
+/// The way back from a file or a template.
+fn files_crumb(mut b: html.Buffer) -> () {
+    b.open("nav", [("class", "crumbs")])
+    b.element("a", [("href", "/files")], "Files")
+    b.close("nav")
 }
