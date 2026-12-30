@@ -223,7 +223,7 @@ test "a new template is written and shows up among the files" {
         assert get("/").contains("there are none yet")
         assert get("/template?name=motd").contains("%file:motd%")
         assert send("/template", [("name", "motd"), ("entry", "yes"), ("at", "/template?name=motd"), ("value", "%file:motd%\nhi\n%endfile%\n")]).starts_with("303 ")
-        assert get("/files").contains("<a href=\"/file?name=motd\">motd</a><span>from <a href=\"/template?name=motd\">motd</a>")
+        assert get("/files").contains("<a href=\"/file?name=motd\">motd</a>") && get("/file?name=motd").contains("<span>from <a href=\"/template?name=motd\">motd</a>")
         assert get("/").contains("<a href=\"/files\">1 file</a>")
         assert get("/template?name=..%2Fx").starts_with("409 ")
         // Only the pages about files are gone back to as they are.
@@ -584,17 +584,9 @@ visits { a { isa = "kinds.visit" town { value = "x" } who { value = "ann" } } }
     }
 }
 
-test "columns lead from one node to another" {
+test "columns lead from one described place to another" {
     provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), NoTarget, Site(8391) } {
         with_teams()?
-        let page = get("/node?path=teams.x.one")
-        assert page.contains("<h2>Model</h2>") && page.contains("<h2>teams</h2>") && page.contains("<h2>x</h2>") && page.contains("<h2>one</h2>")
-        assert page.contains("<a href=\"/node?path=teams\" aria-current=\"true\">teams</a>") && page.contains("<a href=\"/node?path=teams.y\">y</a>")
-        assert page.contains("<a href=\"/node?path=teams.x.two\">two</a>")
-        assert !page.contains("data-folder=\"browse\" open")
-        // A plain value is only there when the page is about it.
-        assert !get("/node?path=ui.towns").contains("aria-current=\"true\">of</a>")
-        assert get("/node?path=ui.towns.of").contains("aria-current=\"true\">of</a>")
         // The described ones follow the levels, over what is between them.
         let ann = get("/ui?view=ui.towns.inside.people&item=towns.x.ann")
         assert ann.contains("aria-current=\"true\">x</a>") && ann.contains("aria-current=\"true\">ann</a>") && ann.contains(">bob</a>") && !ann.contains(">cid</a>")

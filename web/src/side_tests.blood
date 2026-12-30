@@ -1,0 +1,45 @@
+namespace xfg.web
+
+/// What is in the tree at the left of a page.
+fn side_of(page: str) -> str {
+    let from = page.find("<nav class=\"side\"") ?? page.len()
+    page[from..page.find_from("</nav>", from) ?? page.len()].clone()
+}
+
+test "the model is a tree beside the pages of its nodes" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), NoTarget, Site(8391) } {
+        sample()?
+        xfg.set(xfg.parse_ref("site.blog.note"), "x")?
+        let side = side_of(get("/node?path=site.shop"))
+        // The way to it is open, and the rest is closed.
+        assert side.contains("<details data-folder=\"model:site\" open=\"\"><summary><a href=\"/node?path=site\">site</a></summary>")
+        assert side.contains("<details data-folder=\"model:site.shop\" open=\"\"><summary><a href=\"/node?path=site.shop\" aria-current=\"location\">shop</a></summary>")
+        assert side.contains("<details data-folder=\"model:site.blog\"><summary>") && side.contains("<details data-folder=\"model:kinds\"><summary>")
+        // A value has nothing to open. What is only inherited isn't there until the page is about it.
+        assert side.contains("<li><a href=\"/node?path=site.shop.note\">note</a></li>") && !side.contains("site.shop.port")
+        let port = side_of(get("/node?path=site.shop.port"))
+        assert port.contains("<li><a href=\"/node?path=site.shop.port\" aria-current=\"location\" class=\"inherited\">port</a></li>")
+        for page in ["/node?path=site.shop", "/node?path=site.shop.port", "/reach?of=site.shop.port"] {
+            assert side_of(get(page)).split("aria-current").len() == 2
+        }
+        for page in ["/", "/find?q=shop"] {
+            assert side_of(get(page)).contains(">shop</a>") && !side_of(get(page)).contains(" open=")
+        }
+        assert side_of(get("/log")).is_empty()
+    }
+}
+
+test "files and templates are a tree beside their pages" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), NoTarget, Site(8391) } {
+        sample()?
+        assert side_of(get("/files")).contains("No files are made now.")
+        xfg.put_template(xfg.Template { name: "web/all", entry: true, body: "%file:lib/a/x.txt%\nhi\n%endfile%\n%file:top.txt%\nhi\n%endfile%\n" })?
+        let all = side_of(get("/files"))
+        assert all.contains(">x.txt</a>") && all.contains(">top.txt</a>") && !all.contains(" open=") && !all.contains("aria-current")
+        let file = side_of(get("/file?name=lib%2Fa%2Fx.txt"))
+        assert file.contains("data-folder=\"files:lib/a/\" open=\"\"") && file.contains("aria-current=\"location\">x.txt</a>") && file.contains("data-folder=\"all templates\"><summary>")
+        let template = side_of(get("/template?name=web%2Fall"))
+        assert template.contains("data-folder=\"all templates\" open=\"\"") && template.contains("data-folder=\"templates:web/\" open=\"\"") && template.contains("aria-current=\"location\">all</a>")
+        assert template.contains("data-folder=\"files:lib/\"><summary>")
+    }
+}

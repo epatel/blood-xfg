@@ -53,8 +53,9 @@ fn sources_of(mut b: html.Buffer, from: Vec<str>) -> () {
 struct Item {
     path: str
     link: str
-    from: Vec<str> = []
     note: str = ""
+    /// The page is about it.
+    chosen: bool = false
 }
 
 /// A list where each `/` in a path makes a folder, closed to begin with. `list` tells the lists on a
@@ -73,7 +74,11 @@ fn open_folder(mut b: html.Buffer, list: str, items: Vec<Item>, lo: u64, hi: u64
         end += 1
     }
     b.open("li", [("class", "folder")])
-    b.open("details", [("data-folder", "$list:$top")])
+    let on = false
+    for i in lo..end {
+        on = on || items[i].chosen
+    }
+    open_fold(mut b, "$list:$top", on)
     b.open("summary", [])
     b.text(top[at..below])
     b.element("span", [], "${end - lo}")
@@ -96,11 +101,11 @@ fn folder(mut b: html.Buffer, list: str, items: Vec<Item>, lo: u64, hi: u64, at:
         let path = items[j].path
         if !path[at..path.len()].contains("/") {
             b.open("li", [])
-            let link = items[j].link.clone()
-            b.element("a", [("href", link)], path[at..path.len()])
-            if !items[j].from.is_empty() {
-                sources_of(mut b, items[j].from)
+            let attrs: Vec<(str, str)> = [("href", items[j].link.clone())]
+            if items[j].chosen {
+                attrs.push(("aria-current", "location"))
             }
+            b.element("a", attrs, path[at..path.len()])
             if !items[j].note.is_empty() {
                 b.element("span", [], items[j].note)
             }
@@ -118,9 +123,10 @@ fn about_template(x: xfg.Template) -> str {
 
 fn files_page(f: Frame, made: xfg.Made, lib: Vec<xfg.Template>) -> html.Html fails { xfg.Error } {
     let b = html.Buffer.new()
-    begin(mut b, f)
+    top(mut b, f)
+    files_side(mut b, made.files, lib, "", "")
+    open_main(mut b, f)
     b.element("h1", [], "Files")
-    b.element("p", [("class", "lead")], "What is generated, as the model is now.")
     if !made.wrong.is_empty() {
         b.element("p", [("class", "wrong")], "They can't be made: ${made.wrong}")
         b.open("p", [])
@@ -128,8 +134,9 @@ fn files_page(f: Frame, made: xfg.Made, lib: Vec<xfg.Template>) -> html.Html fai
         b.close("p")
     } else if made.files.is_empty() {
         b.element("p", [], "No files yet. A template makes one with a line %file:NAME% and, after the text, %endfile%.")
+    } else {
+        b.element("p", [("class", "lead")], "The model makes ${count_of(made.files.len(), "file", "files")} as it is now. Open one to see what each part of it comes from, and to change that.")
     }
-    folders(mut b, "files", [Item { path: x.path.clone(), link: file_link(x.path), from: x.from.clone() } for x in made.files])
     b.element("h2", [], "Templates")
     folders(mut b, "templates", [Item { path: x.name.clone(), link: template_link(x.name), note: about_template(x) } for x in lib])
     b.open("form", [("action", "/template"), ("class", "add")])
@@ -242,9 +249,11 @@ fn tag_help(mut b: html.Buffer) -> () {
 }
 
 /// `typed` is what the editor holds, and `stored` what is saved, if it is.
-fn template_page(f: Frame, typed: xfg.Template, stored: Option<xfg.Template>, before: xfg.Made, after: xfg.Made) -> html.Html fails { xfg.Error } {
+fn template_page(f: Frame, lib: Vec<xfg.Template>, typed: xfg.Template, stored: Option<xfg.Template>, before: xfg.Made, after: xfg.Made) -> html.Html fails { xfg.Error } {
     let b = html.Buffer.new()
-    begin(mut b, f)
+    top(mut b, f)
+    files_side(mut b, after.files, lib, "", typed.name)
+    open_main(mut b, f)
     b.open("nav", [("class", "crumbs")])
     b.element("a", [("href", "/files")], "Files")
     b.close("nav")

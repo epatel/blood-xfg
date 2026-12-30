@@ -1,0 +1,98 @@
+namespace xfg.web
+
+// What there is to go to, as a tree at the left of a page: the model on the pages of nodes, and the files and templates on
+// theirs. What is on the way to the page is open, and the script remembers what else was.
+
+/// The stored nodes. `path` is what the page is about; if that is only inherited, it is there as well.
+fn model_side(mut b: html.Buffer, t: xfg.Tree, path: str) -> () fails { xfg.Error } {
+    open_side(mut b, "Model")
+    branch(mut b, t, t.nodes[0].children.clone(), "", xfg.split_path(path)?)
+    close_side(mut b)
+}
+
+fn open_side(mut b: html.Buffer, label: str) -> () {
+    b.open("nav", [("class", "side"), ("aria-label", label.clone())])
+    b.open("div", [])
+}
+
+fn close_side(mut b: html.Buffer) -> () {
+    b.close("div")
+    b.close("nav")
+}
+
+/// The nodes `inside` the one at `at`. `way` is what is left of the way to the page's own, or nothing if that isn't in here.
+fn branch(mut b: html.Buffer, t: xfg.Tree, inside: Vec<u64>, at: str, way: Vec<str>) -> () {
+    let next = if way.is_empty() { "" } else { way[0].clone() }
+    let rest = [way[i].clone() for i in std.num.min(1, way.len())..way.len()]
+    let seen = next.is_empty()
+    b.open("ul", [])
+    for c in inside {
+        let name = t.nodes[c].name.clone()
+        let on = name == next
+        seen = seen || on
+        twig(mut b, t, Twig { path: join(at, name), name, inside: t.nodes[c].children.clone(), on, inherited: t.nodes[c].given }, if on { rest } else { [] })
+    }
+    if !seen {
+        twig(mut b, t, Twig { path: join(at, next), name: next, inside: [], on: true, inherited: true }, rest)
+    }
+    b.close("ul")
+}
+
+/// One node in the tree.
+struct Twig {
+    path: str
+    name: str
+    inside: Vec<u64>
+    /// The page is about it, or about something in it.
+    on: bool
+    inherited: bool
+}
+
+fn twig(mut b: html.Buffer, t: xfg.Tree, x: Twig, way: Vec<str>) -> () {
+    let attrs: Vec<(str, str)> = [("href", link(x.path))]
+    if x.on && way.is_empty() {
+        attrs.push(("aria-current", "location"))
+    }
+    if x.inherited {
+        attrs.push(("class", "inherited"))
+    }
+    b.open("li", [])
+    if x.inside.is_empty() && way.is_empty() {
+        b.element("a", attrs, x.name)
+    } else {
+        open_fold(mut b, "model:${x.path}", x.on)
+        b.open("summary", [])
+        b.element("a", attrs, x.name)
+        b.close("summary")
+        branch(mut b, t, x.inside, x.path, way)
+        b.close("details")
+    }
+    b.close("li")
+}
+
+/// Something that folds, which the script remembers by its name.
+fn open_fold(mut b: html.Buffer, name: str, open: bool) -> () {
+    let attrs: Vec<(str, str)> = [("data-folder", name.clone())]
+    if open {
+        attrs.push(("open", ""))
+    }
+    b.open("details", attrs)
+}
+
+/// The files and the templates in their folders. `file` or `template` is what the page is about, if it is one of them.
+fn files_side(mut b: html.Buffer, made: Vec<xfg.OutFile>, lib: Vec<xfg.Template>, file: str, template: str) -> () {
+    open_side(mut b, "Files")
+    if made.is_empty() {
+        b.element("p", [("class", "help")], "No files are made now.")
+    }
+    folders(mut b, "files", [Item { path: x.path.clone(), link: file_link(x.path), chosen: x.path == file } for x in made])
+    if !lib.is_empty() {
+        b.open("div", [("class", "more")])
+        open_fold(mut b, "all templates", !template.is_empty())
+        b.element("summary", [], "Templates")
+        folders(mut b, "templates", [Item { path: x.name.clone(), link: template_link(x.name), chosen: x.name == template } for x in lib])
+        b.close("details")
+        b.close("div")
+    }
+    close_side(mut b)
+}

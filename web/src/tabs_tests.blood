@@ -1,0 +1,25 @@
+namespace xfg.web
+
+test "the tab of a page is marked, and tells how much there is to fix" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("models/x.db"), NoTarget, Site(8391) } {
+        sample()?
+        xfg.put_template(xfg.Template { name: "t", body: "%file:a%\n$$(site.host)\n%endfile%\n", entry: true })?
+        for one in [("/", "/node", "Model"), ("/node?path=site.shop", "/node", "Model"), ("/find?q=shop", "/node", "Model"), ("/files", "/files", "Files"), ("/file?name=a", "/files", "Files"), ("/template?name=t", "/files", "Files"), ("/problems", "/problems", "To fix"), ("/log", "/log", "History"), ("/log?path=site.shop", "/log", "History")] {
+            let page = get(one.0)
+            assert page.contains("<a href=\"${one.1}\" aria-current=\"page\">${one.2}")
+            assert page.split("aria-current=\"page\"").len() == 2
+            assert page.contains("<span class=\"db\">x.db</span>") && !page.contains("class=\"count\"")
+        }
+        xfg.set(xfg.parse_ref("kinds.web.port#form-max"), "10")?
+        assert get("/files").contains(">To fix <span class=\"count\">1</span></a>")
+        assert get("/node?path=gone").contains("class=\"count\">1<")
+        // What there is to add to is seen at once when there is nothing else.
+        assert get("/node?path=site.host").contains("<details class=\"adding\" open=\"\">") && get("/node?path=site.shop").contains("<details class=\"adding\">")
+    }
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), NoTarget, Site(8391) } {
+        with_pages()?
+        for page in ["/", "/ui?view=ui.shapes"] {
+            assert get(page).contains("<a href=\"/\" aria-current=\"page\">Overview</a>")
+        }
+    }
+}

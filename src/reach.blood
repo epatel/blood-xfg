@@ -18,6 +18,8 @@ pub struct Reached {
 /// Where the files are that values point at.
 pub service Home {
     fn folder() -> str
+    /// What the database file is called.
+    fn name() -> str
 }
 
 /// The folder that the database file `db` is in.
@@ -25,6 +27,10 @@ pub layer Beside(db: str): Home {
     fn folder() -> str {
         let found = std.path.parent(db) ?? "."
         if found.is_empty() { "." } else { found }
+    }
+    fn name() -> str {
+        let parts = db.split("/")
+        parts[parts.len() - 1].clone()
     }
 }
 

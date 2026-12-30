@@ -8,6 +8,10 @@ struct Frame {
     redo: Option<xfg.Change>
     /// The node to come back to after an undo, or one of the pages in [[xfg.web.link]].
     at: str
+    /// What the database is called.
+    db: str = ""
+    /// How much there is to fix, for its tab.
+    to_fix: u64 = 0
     /// Uses the full width and the script of the template editor.
     editor: bool = false
     /// Shows a file, which is given colours.
@@ -74,7 +78,19 @@ fn notice(mut b: html.Buffer, f: Frame) -> () {
     b.close("div")
 }
 
+/// The start of a page, up to what is said on it.
 fn begin(mut b: html.Buffer, f: Frame) -> () {
+    top(mut b, f)
+    open_main(mut b, f)
+}
+
+fn open_main(mut b: html.Buffer, f: Frame) -> () {
+    b.open("main", [])
+    notice(mut b, f)
+}
+
+/// What is above every page. A tree beside it goes between this and [[xfg.web.open_main]].
+fn top(mut b: html.Buffer, f: Frame) -> () {
     b.doctype()
     b.open("html", [("lang", "en")])
     b.open("head", [])
@@ -89,25 +105,19 @@ fn begin(mut b: html.Buffer, f: Frame) -> () {
     b.close("head")
     b.open("body", [("class", if f.editor { "editor" } else if f.wide { "wide" } else { "" })])
     b.open("header", [])
+    b.open("div", [("class", "head")])
     b.element("a", [("href", "/"), ("class", "home")], "xfg")
+    b.element("span", [("class", "db")], f.db)
     b.open("form", [("action", "/find"), ("role", "search")])
     b.void_element("input", [("type", "search"), ("name", "q"), ("value", f.query.clone()), ("placeholder", "Find a path or value"), ("aria-label", "Find a path or value")])
     b.close("form")
-    b.open("nav", [("aria-label", "Pages")])
+    b.open("div", [("class", "steps")])
     step_button(mut b, "/undo", "Undo", f.undo, f.at)
     step_button(mut b, "/redo", "Redo", f.redo, f.at)
-    if f.ui {
-        b.element("a", [("href", "/")], "Overview")
-    }
-    b.element("a", [("href", "/node")], "Model")
-    b.element("a", [("href", "/files")], "Files")
-    b.element("a", [("href", "/problems")], "To fix")
-    b.element("a", [("href", "/generate")], "Generate")
-    b.element("a", [("href", "/log")], "History")
-    b.close("nav")
+    b.close("div")
+    b.close("div")
+    tabs(mut b, f)
     b.close("header")
-    b.open("main", [])
-    notice(mut b, f)
 }
 
 /// Fails if anything written was left out for not being allowed, which is a mistake in this file.
@@ -514,22 +524,47 @@ fn problems_page(f: Frame, t: xfg.Tree, x: ToFix, typed: Vec<str>) -> html.Html 
     end(move b)?
 }
 
-fn node_page(t: xfg.Tree, f: Frame, path: str, lib: Vec<xfg.Template>) -> html.Html fails { xfg.Error } {
-    let parts = xfg.split_path(path)?
-    let b = html.Buffer.new()
-    begin(mut b, f)
-    crumbs(mut b, path)
-    columns(mut b, node_columns(t, path)?, false)
+/// What a node is called, and what it is.
+fn title(mut b: html.Buffer, t: xfg.Tree, parts: Vec<str>) -> () {
+    b.open("div", [("class", "title")])
     b.element("h1", [], if parts.is_empty() { "Model" } else { parts[parts.len() - 1].clone() })
-    if parts.is_empty() {
-        intro(mut b, xfg.make_files(t, lib), lib.len(), xfg.problems(t)?.len())
-    }
     let kind = kind_of(t, parts)
     if !kind.is_empty() {
         b.open("p", [("class", "kind")])
         b.text("is a ")
         node_link(mut b, kind, kind)
         b.close("p")
+    }
+    b.close("div")
+}
+
+/// What can be done with a node, each behind a button. In an empty one there is only something to add, so that is open.
+fn actions(mut b: html.Buffer, t: xfg.Tree, f: Frame, path: str, empty: bool) -> () fails { xfg.Error } {
+    b.open("div", [("class", "node-actions")])
+    let more: Vec<(str, str)> = [("class", "adding")]
+    if empty {
+        more.push(("open", ""))
+    }
+    b.open("details", more)
+    b.element("summary", [], "Add a value")
+    add_form(mut b, path)
+    b.close("details")
+    if !path.is_empty() {
+        change_forms(mut b, t, f, path)?
+    }
+    b.close("div")
+}
+
+fn node_page(t: xfg.Tree, f: Frame, path: str, lib: Vec<xfg.Template>) -> html.Html fails { xfg.Error } {
+    let parts = xfg.split_path(path)?
+    let b = html.Buffer.new()
+    top(mut b, f)
+    model_side(mut b, t, path)?
+    open_main(mut b, f)
+    crumbs(mut b, path)
+    title(mut b, t, parts)
+    if parts.is_empty() {
+        intro(mut b, xfg.make_files(t, lib), lib.len(), xfg.problems(t)?.len())
     }
     note_form(mut b, t, path)?
     let own = own_rows(t, path)?
@@ -564,10 +599,7 @@ fn node_page(t: xfg.Tree, f: Frame, path: str, lib: Vec<xfg.Template>) -> html.H
     if !parts.is_empty() && values.is_empty() && inner.is_empty() {
         rule_form(mut b, path)
     }
-    add_form(mut b, path)
-    if !parts.is_empty() {
-        change_forms(mut b, t, f, path)?
-    }
+    actions(mut b, t, f, path, values.is_empty() && inner.is_empty())?
     let users = xfg.members(t, path)
     if !users.is_empty() {
         b.element("h2", [], "Of this kind")
@@ -591,7 +623,9 @@ fn node_page(t: xfg.Tree, f: Frame, path: str, lib: Vec<xfg.Template>) -> html.H
 
 fn find_page(t: xfg.Tree, f: Frame) -> html.Html fails { xfg.Error } {
     let b = html.Buffer.new()
-    begin(mut b, f)
+    top(mut b, f)
+    model_side(mut b, t, "")?
+    open_main(mut b, f)
     let want = f.query.trim()
     let hits = if want.is_empty() { [] } else { search(t, want) }
     b.element("h1", [], if hits.len() == 1 { "1 place" } else { "${hits.len()} places" })

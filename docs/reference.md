@@ -393,9 +393,14 @@ tags, and `pick_level` those of another list. Values and boxes on a page are sav
 together, as one change, and the page asks before it is left with something unsaved. Choices that depend on
 another value follow it while the page is filled in. [`web/src/ui.blood`](../web/src/ui.blood) starts with all that can be said, and [`examples/astros`](../examples/astros) uses most of it.
 
-"Browse", at the top of a page, has the way to it as lists side by side, each with what is inside the one chosen
-before it. It stays open or closed as it was left; `ui.columns = "yes"` has it open to begin with on the pages
-that the model describes.
+The tabs are at the top of every page, with the one that a page belongs to marked, and "To fix" has how much there is. "Add a value" on a
+node's page puts something in it.
+
+At the left of a node's page is the whole model as a tree, as it is stored, and at the left of a file or a template are all of
+them in their folders. What the page is about is marked and open, and what else is open stays so while you go around.
+
+On the pages that the model describes, "Browse" has the way to a page as lists side by side, each with what is inside the
+one chosen before it. It stays open or closed as it was left; `ui.columns = "yes"` has it open to begin with.
 
 "Change this node" on a node's page renames it, sets its kind, moves it among the nodes beside it, or
 deletes it with all that is in it. Renaming and deleting always show first what follows and which files change.

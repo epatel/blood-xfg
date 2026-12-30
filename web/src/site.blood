@@ -22,9 +22,17 @@ fn did_in(query: Vec<(str, str)>) -> i64 {
     std.num.parse_i64(text_in(query, "did")) ?? 0
 }
 
+/// How much there is to fix, or 0 when that can't be told: the page itself then says what is wrong.
+fn left_to_fix() -> u64 needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error } {
+    try { count_to_fix(to_fix(xfg.load_with_files()?, xfg.templates()?)?) } catch {
+        xfg.Error { .. } => 0
+        e => fail e
+    }
+}
+
 /// `did` is the number of the change that was just undone or redone.
-fn frame(title: str, query: str, at: str, did: i64 = 0) -> Frame needs { sql.Db } fails { sql.Error } {
-    let f = Frame { title: title.clone(), query: query.clone(), undo: xfg.next_undo()?, redo: xfg.next_redo()?, at: at.clone() }
+fn frame(title: str, query: str, at: str, did: i64 = 0) -> Frame needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error } {
+    let f = Frame { title: title.clone(), query: query.clone(), undo: xfg.next_undo()?, redo: xfg.next_redo()?, at: at.clone(), db: xfg.Home.name(), to_fix: left_to_fix()? }
     f.did = xfg.change_of(did)?
     if f.did is .Some(c) {
         f.outcome = xfg.outcome(c)?
@@ -72,7 +80,7 @@ fn show_template(name: str, did: i64) -> http.Response needs { sql.Db, std.sys.F
     let f = frame(name, "", template_link(name), did)?
     f.editor = true
     let made = xfg.make_files(xfg.load_with_files()?, lib)
-    http.Response.html(200, template_page(f, typed, stored, made, made)?)
+    http.Response.html(200, template_page(f, lib, typed, stored, made, made)?)
 }
 
 /// The text as typed, with the line ends the stored one has.
@@ -110,7 +118,7 @@ fn preview_template(form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.
     }
     let f = frame(typed.name, "", template_link(typed.name))?
     f.editor = true
-    http.Response.html(200, template_page(f, typed, find_one(lib, typed.name), before, xfg.make_files(t, next))?)
+    http.Response.html(200, template_page(f, lib, typed, find_one(lib, typed.name), before, xfg.make_files(t, next))?)
 }
 
 /// Carries a preview out of the transaction that is rolled back by failing with it.
@@ -256,7 +264,7 @@ fn show(id: u32, query: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sy
                 fail xfg.error(.NotFound, "'$of'")
             }
             let made = xfg.trace_files(t, xfg.templates()?)
-            http.Response.html(200, reach_page(frame("Where $of ends up", "", path)?, of, made.files, made.wrong)?)
+            http.Response.html(200, reach_page(t, frame("Where $of ends up", "", path)?, of, made.files, made.wrong)?)
         }
         29 => show_ui(text_in(query, "view"), text_in(query, "item"), did_in(query))?
         _ => show_node(text_in(query, "path"), did_in(query))?
@@ -669,7 +677,7 @@ fn change(id: u32, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.s
 }
 
 /// A page that says what went wrong. It must not fail itself.
-fn trouble(status: u16, what: str, form: Vec<(str, str)>) -> http.Response needs { sql.Db } {
+fn trouble(status: u16, what: str, form: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Fs, xfg.Home } {
     let bare = Frame { title: "Trouble", query: "", undo: .None, redo: .None, at: text_in(form, "at") }
     let f = frame("Trouble", "", text_in(form, "at")) ?? bare
     try {

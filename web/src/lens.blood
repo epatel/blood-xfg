@@ -594,7 +594,9 @@ fn file_page(f: Frame, t: xfg.Tree, lib: Vec<xfg.Template>, files: Vec<xfg.OutFi
         }
     }
     let b = html.Buffer.new()
-    begin(mut b, f)
+    top(mut b, f)
+    files_side(mut b, files, lib, file.path, "")
+    open_main(mut b, f)
     b.open("nav", [("class", "crumbs")])
     b.element("a", [("href", "/files")], "Files")
     b.close("nav")
@@ -625,9 +627,11 @@ fn file_page(f: Frame, t: xfg.Tree, lib: Vec<xfg.Template>, files: Vec<xfg.OutFi
 const REACH_LINES: u64 = 30
 
 /// Everything in the files that is made of a place, there or by inheritance from it.
-fn reach_page(f: Frame, of: str, files: Vec<xfg.OutFile>, wrong: str) -> html.Html fails { xfg.Error } {
+fn reach_page(t: xfg.Tree, f: Frame, of: str, files: Vec<xfg.OutFile>, wrong: str) -> html.Html fails { xfg.Error } {
     let b = html.Buffer.new()
-    begin(mut b, f)
+    top(mut b, f)
+    model_side(mut b, t, xfg.parse_ref(of).path)?
+    open_main(mut b, f)
     crumbs(mut b, xfg.parse_ref(of).path)
     b.element("h1", [], "Where $of ends up")
     let all = xfg.endings(files, of)
@@ -822,7 +826,7 @@ document.querySelector('.lens pre')?.addEventListener('click', async e => {
     dress(next);
     dressTweak();
     // Undo leads back to the part that is chosen now.
-    document.querySelector('header nav').replaceWith(page.querySelector('header nav'));
+    for (const part of ['.steps', '.tabs']) document.querySelector(part).replaceWith(page.querySelector(part));
     document.querySelector('.switch')?.replaceWith(page.querySelector('.switch') ?? '');
     const all = '.lens pre a', key = a => a.dataset.part ?? 'left ' + a.dataset.left;
     const looks = new Map([...page.querySelectorAll(all)].map(a => [key(a), a.className]));

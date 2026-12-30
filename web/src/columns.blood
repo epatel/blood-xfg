@@ -53,31 +53,6 @@ fn columns(mut b: html.Buffer, list: Vec<Vec<Group>>, open: bool) -> () {
     b.close("details")
 }
 
-/// The nodes on the way to `path`, each with those beside it, and what is inside the last.
-fn node_columns(t: xfg.Tree, path: str) -> Vec<Vec<Group>> fails { xfg.Error } {
-    let parts = xfg.split_path(path)?
-    let out: Vec<Vec<Group>> = []
-    let at = ""
-    for i in 0..parts.len() + 1 {
-        let next = if i < parts.len() { parts[i].clone() } else { "" }
-        let stops: Vec<Stop> = []
-        let seen = next.is_empty()
-        for n in inner_nodes(t, at)? {
-            seen = seen || n.name == next
-            stops.push(Stop { text: n.name.clone(), link: link(n.path), chosen: n.name == next, inherited: !n.own })
-        }
-        // A plain value isn't listed unless the page is about it.
-        if !seen {
-            stops.push(Stop { text: next.clone(), link: link(join(at, next)), chosen: true })
-        }
-        if !stops.is_empty() {
-            out.push([Group { title: if i == 0 { "Model" } else { parts[i - 1].clone() }, stops }])
-        }
-        at = join(at, next)
-    }
-    out
-}
-
 /// The levels in `views` as they are in `holder`. `view` and `item` are the chosen ones, or empty.
 fn level_groups(t: xfg.Tree, views: Vec<str>, holder: str, view: str, item: str) -> Vec<Group> fails { xfg.Error } {
     let out: Vec<Group> = []
@@ -106,7 +81,7 @@ fn level_groups(t: xfg.Tree, views: Vec<str>, holder: str, view: str, item: str)
     out
 }
 
-/// As [[xfg.web.node_columns]], for the levels that the model describes.
+/// The levels that the model describes, on the way to the chosen one, each with those beside it.
 fn ui_columns(t: xfg.Tree, view: str, item: str) -> Vec<Vec<Group>> fails { xfg.Error } {
     let back: Vec<(str, str)> = []
     let at = view.clone()

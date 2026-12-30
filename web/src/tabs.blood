@@ -1,0 +1,43 @@
+namespace xfg.web
+
+/// The address of the tab that a page belongs to.
+fn tab_of(f: Frame) -> str {
+    if f.title == "History" {
+        return "/log"
+    }
+    let page = f.at[0..f.at.find("?") ?? f.at.len()].clone()
+    match page {
+        "/problems" => "/problems"
+        "/generate" => "/generate"
+        "/files" => "/files"
+        "/file" => "/files"
+        "/template" => "/files"
+        "/ui" => "/"
+        "/" => "/"
+        // Any other place is the path of a node.
+        _ => "/node"
+    }
+}
+
+/// The pages there are, with the one that is open marked.
+fn tabs(mut b: html.Buffer, f: Frame) -> () {
+    let open = tab_of(f)
+    b.open("nav", [("class", "tabs"), ("aria-label", "Pages")])
+    for one in [("/", "Overview"), ("/node", "Model"), ("/files", "Files"), ("/problems", "To fix"), ("/generate", "Generate"), ("/log", "History")] {
+        if one.0 == "/" && !f.ui {
+            continue
+        }
+        let attrs: Vec<(str, str)> = [("href", one.0.clone())]
+        if one.0 == open {
+            attrs.push(("aria-current", "page"))
+        }
+        b.open("a", attrs)
+        b.text(one.1)
+        if one.0 == "/problems" && f.to_fix > 0 {
+            b.text(" ")
+            b.element("span", [("class", "count")], "${f.to_fix}")
+        }
+        b.close("a")
+    }
+    b.close("nav")
+}

@@ -148,8 +148,10 @@ for (const form of edits) form.addEventListener('input', () => { mark(); later(s
 for (const folder of document.querySelectorAll('details[data-folder]')) {
   const key = 'folder ' + folder.dataset.folder, keep = folder.matches('.browse') ? localStorage : sessionStorage;
   const was = keep.getItem(key);
-  if (was) folder.open = was === 'open';
-  folder.querySelector('summary').addEventListener('click', () => keep.setItem(key, folder.open ? 'closed' : 'open'));
+  // What the page is about stays in sight, and what is around it is still open on the next page.
+  if (folder.querySelector('ul [aria-current=location]')) keep.setItem(key, 'open');
+  else if (was) folder.open = was === 'open';
+  folder.querySelector('summary').addEventListener('click', e => e.target.closest('a') || keep.setItem(key, folder.open ? 'closed' : 'open'));
 }
 // Brings the chosen ones into view, without moving the page.
 const show = () => {
@@ -161,6 +163,15 @@ const show = () => {
     }
   }
 };
+// The tree stays where it was, or goes to what the page is about if that can't be seen.
+const side = document.querySelector('.side > div');
+if (side) {
+  const key = 'side ' + side.parentElement.ariaLabel;
+  side.scrollTop = sessionStorage.getItem(key) ?? 0;
+  const a = side.querySelector('[aria-current]')?.getBoundingClientRect(), box = side.getBoundingClientRect();
+  if (a && (a.top < box.top || a.bottom > Math.min(box.bottom, innerHeight))) side.scrollTop += a.top - box.top - side.clientHeight / 2;
+  addEventListener('pagehide', () => sessionStorage.setItem(key, side.scrollTop));
+}
 document.querySelector('.browse')?.addEventListener('toggle', show);
 show();
 """
