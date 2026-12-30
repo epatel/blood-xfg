@@ -22,6 +22,22 @@ fn did_in(query: Vec<(str, str)>) -> i64 {
     std.num.parse_i64(text_in(query, "did")) ?? 0
 }
 
+const PAGE_POLICY: str = "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+
+/// A picture can have styles and pictures in itself, but does nothing, also when it is opened as a page.
+const PICTURE_POLICY: str = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; sandbox; frame-ancestors 'none'"
+
+/// A file that is a picture, for the page that shows it.
+fn picture(name: str) -> http.Response needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    let made = xfg.make_files(xfg.load_with_files()?, xfg.templates()?)
+    for file in made.files {
+        if file.path == name && is_picture(name) {
+            return http.Response.text(200, file.text.clone()).with_content_type("image/svg+xml; charset=utf-8")
+        }
+    }
+    fail xfg.error(.NotFound, "picture '$name'")
+}
+
 /// How much there is to fix, or 0 when that can't be told: the page itself then says what is wrong.
 fn left_to_fix(t: xfg.Tree) -> u64 needs { sql.Db } fails { sql.Error } {
     try { count_to_fix(to_fix(t, xfg.templates()?)?) } catch {
@@ -278,6 +294,7 @@ fn show(id: u32, query: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sy
             }
             fail xfg.error(.NotFound, if made.wrong.is_empty() { "file '$name'" } else { "file '$name'; the files can't be made: ${made.wrong}" })
         }
+        46 => picture(text_in(query, "name"))?
         8 => show_template(text_in(query, "name"), did_in(query))?
         0 => show_tab(text_in(query, "tab"), did_in(query))?
         36 => http.Response.html(200, picks(text_in(query, "in"))?)
@@ -813,6 +830,7 @@ pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock, std.sys.Fs, x
         b.add(.Post, "/note", 44)?
         b.add(.Get, "/files", 6)?
         b.add(.Get, "/file", 7)?
+        b.add(.Get, "/picture", 46)?
         b.add(.Get, "/reach", 35)?
         b.add(.Get, "/pick", 36)?
         b.add(.Post, "/line", 37)?
@@ -864,7 +882,8 @@ pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock, std.sys.Fs, x
         if req.route_id() == 28 {
             return http.Response.text(200, HIGHLIGHT.clone()).with_content_type("text/javascript; charset=utf-8")
         }
+        let policy = if req.route_id() == 46 { PICTURE_POLICY } else { PAGE_POLICY }
         // Not `no-referrer`: with that, browsers hide the Origin that is checked above.
-        answer(req).with_header("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'").with_header("Referrer-Policy", "same-origin").with_header("X-Content-Type-Options", "nosniff").with_header("Cache-Control", "no-store")
+        answer(req).with_header("Content-Security-Policy", policy).with_header("Referrer-Policy", "same-origin").with_header("X-Content-Type-Options", "nosniff").with_header("Cache-Control", "no-store")
     }
 }

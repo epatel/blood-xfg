@@ -595,25 +595,50 @@ fn origins(mut b: html.Buffer, title: str, list: Vec<xfg.Origin>) -> () {
     b.close("ul")
 }
 
+/// Whether a file is shown as what it is for, and not as its text. A line that is left out has no place in that, and in
+/// a picture nothing can be marked.
+fn is_formatted(path: str, look: Look) -> bool {
+    if look.plain || !look.left.is_empty() {
+        return false
+    }
+    is_markdown(path) || is_picture(path) && look.part.is_none() && look.of.is_empty()
+}
+
 /// The other ways to look at a file.
 fn switches(mut b: html.Buffer, file: xfg.OutFile, look: Look, formatted: bool) -> () {
-    let markdown = is_markdown(file.path)
-    if !markdown && file.left.is_empty() {
+    let picture = is_picture(file.path)
+    let both = picture || is_markdown(file.path)
+    if !both && file.left.is_empty() {
         return
     }
     b.open("p", [("class", "switch")])
-    if formatted {
-        b.element("a", [("href", look_link(file.path, look.part, "", true))], "Show as text")
-    } else if markdown {
-        b.element("a", [("href", look_link(file.path, look.part, ""))], "Show formatted")
-    }
     if !file.left.is_empty() {
         if look.left.is_empty() {
-            b.element("a", [("href", look_link(file.path, look.part, "all", markdown))], "Show ${count_of(file.left.len(), "line that is", "lines that are")} left out")
+            b.element("a", [("href", look_link(file.path, look.part, "all", both))], "Show ${count_of(file.left.len(), "line that is", "lines that are")} left out")
         } else {
-            b.element("a", [("href", look_link(file.path, look.part, "", markdown))], "Hide what is left out")
+            b.element("a", [("href", look_link(file.path, look.part, "", both))], "Hide what is left out")
         }
     }
+    if formatted {
+        b.element("a", [("href", look_link(file.path, look.part, "", true))], "Show as text")
+    } else if picture {
+        b.element("a", [("href", file_link(file.path))], "Show picture")
+    } else if both {
+        b.element("a", [("href", look_link(file.path, look.part, ""))], "Show formatted")
+    }
+    b.close("p")
+}
+
+fn is_picture(path: str) -> bool {
+    std.text.ascii_lower_str(path).ends_with(".svg")
+}
+
+/// What a picture looks like. Its text tells where each part is from.
+fn draw_picture(mut b: html.Buffer, path: str) -> () {
+    let from = ""
+    std.url.push_with_query(mut from, "/picture", "name", path)
+    b.open("p", [("class", "picture")])
+    b.void_element("img", [("src", from), ("alt", "$path can't be drawn. Is it right as SVG?")])
     b.close("p")
 }
 
@@ -638,9 +663,12 @@ fn file_page(f: Frame, t: xfg.Tree, lib: Vec<xfg.Template>, files: Vec<xfg.OutFi
     b.open("p", [("class", "kind")])
     sources_of(mut b, file.from)
     b.close("p")
-    // A line that is left out has no place in what is formatted.
-    let formatted = is_markdown(file.path) && !look.plain && look.left.is_empty()
+    let formatted = is_formatted(file.path, look)
     switches(mut b, file, look, formatted)
+    if formatted && is_picture(file.path) {
+        draw_picture(mut b, file.path)
+        return end(move b)?
+    }
     b.open("div", [("class", "lens")])
     if formatted {
         b.open("div", [("class", "code markdown")])

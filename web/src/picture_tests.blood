@@ -1,0 +1,18 @@
+namespace xfg.web
+
+test "a picture is drawn or shown as text, and can't do anything" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), NoTarget, Site(8391) } {
+        sample()?
+        xfg.put_template(xfg.Template { name: "t", entry: true, body: "%file:art/a b.svg%\n<svg xmlns=\"http://www.w3.org/2000/svg\"><text>$$(site.host)</text></svg>\n%endfile%\n%file:a.txt%\n<svg/>\n%endfile%\n" })?
+        let page = get("/file?name=art/a%20b.svg")
+        assert page.contains("<img src=\"/picture?name=art%2Fa+b.svg\"") && !page.contains("data-part=") && page.contains("&amp;as=text\">Show as text</a>")
+        // Its text leads to what made it, also when a part is asked for from elsewhere.
+        for how in ["as=text", "part=1", "left=all"] {
+            let text = get("/file?name=art/a%20b.svg&$how")
+            assert !text.contains("<img") && text.contains(">sthlm</a>") && text.contains("\">Show picture</a>")
+        }
+        assert get("/picture?name=art/a%20b.svg").contains("<text>sthlm</text>")
+        // Only a file that is made and is a picture is given as one.
+        assert get("/picture?name=a.txt").starts_with("404 ") && get("/picture?name=gone.svg").starts_with("404 ") && !get("/file?name=a.txt").contains("<img")
+    }
+}
