@@ -18,6 +18,11 @@ test "a quoted text can have several lines, and what follows keeps its line" {
     assert script_said("set a 'one\ntwo'\nrm b")? == "1:set|a|one\ntwo\n3:rm|b"
 }
 
+test "a backslash at the very end is kept, and so is its command" {
+    assert script_said("set a 1\nset b 2\\")? == "1:set|a|1\n2:set|b|2\\"
+    assert script_said("set a 1 \\")? == "1:set|a|1|\\" && script_said("set a 1\\\n")? == "1:set|a|1"
+}
+
 test "a quote that isn't closed is told with its line" {
     let what = try { script_said("rm a\nset b 'x\ny\n")? } catch { e => describe(e) }
     assert what == "line 2: syntax error: a quote that isn't closed"

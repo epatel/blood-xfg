@@ -65,7 +65,8 @@ pub fn read_script(text: str) -> Vec<Said> fails { Error } {
                 inside = true
                 word.push_byte(if i + 1 < text.len() { text.byte(i + 1) } else { BACKSLASH })
             }
-            i += 2
+            // At the very end there is nothing after it, but the command still has to end.
+            i = std.num.min(i + 2, text.len())
             continue
         }
         inside = true
