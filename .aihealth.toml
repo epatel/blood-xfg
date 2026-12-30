@@ -8,6 +8,9 @@ exclude = [
     "examples/astros/android/*",
     "examples/astros/ios/*",
     "examples/astros/macos/*",
+    "examples/recept/lib/*",
+    "examples/recept/android/*",
+    "examples/recept/ios/*",
     ".claude/skills/*",
     ".claude/scripts/*",
 ]

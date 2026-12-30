@@ -1,0 +1,20 @@
+%answers%
+import 'package:flutter/material.dart';
+
+import '../content/guides.dart';
+import '../widgets/articles.dart';
+import '../widgets/page.dart';
+
+/// All pages that show how to do something.
+class $(class) extends StatelessWidget {
+  const $(class)({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return TabPage(
+      title: $(dart:title),
+      lead: $(dart:lead),
+      children: [ArticleGrid(guides.values)],
+    );
+  }
+}

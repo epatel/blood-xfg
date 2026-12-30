@@ -1,0 +1,160 @@
+%file:screens/recipe_page.dart%
+%include:header%
+import 'package:flutter/material.dart';
+
+import '../content/amounts.dart';
+import '../content/basket.dart';
+import '../content/types.dart';
+import '../design/components.dart';
+import '../design/tokens.dart';
+import '../widgets/article_page.dart';
+import '../widgets/page.dart';
+
+/// A recipe, for as many as are going to eat.
+class RecipePage extends StatefulWidget {
+  const RecipePage({super.key, required this.recipe});
+
+  final Recipe recipe;
+
+  @override
+  State<RecipePage> createState() => _RecipePageState();
+}
+
+class _RecipePageState extends State<RecipePage> {
+  late int _portions = widget.recipe.portions;
+  final _done = <int>{};
+
+  Recipe get _recipe => widget.recipe;
+
+  @override
+  Widget build(BuildContext context) {
+    return ArticlePage(
+      article: _recipe,
+      children: [
+        const SizedBox(height: Space.m),
+        Wrap(
+          spacing: Space.s,
+          runSpacing: Space.s,
+          children: [
+            Tag(child: Text(_recipe.course)),
+            Tag(child: Text(timeText(_recipe.minutes))),
+            Tag(child: Text(_recipe.difficulty)),
+            if (_recipe.oven case final oven?)
+              Tag(
+                child: Text(
+                  '${$(dart:words.oven)} $oven° (${$(dart:words.fan)} ${_recipe.fan}°)',
+                ),
+              ),
+          ],
+        ),
+        const Heading($(dart:words.ingredients)),
+        _portionsRow(),
+        const SizedBox(height: Space.s),
+        ..._ingredients(),
+        const SizedBox(height: Space.m),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: MainButton(
+            onTap: _addToBasket,
+            child: const Text($(dart:words.add)),
+          ),
+        ),
+        const Heading($(dart:words.steps)),
+        Text(
+          $(dart:words.steps_help),
+          style: Typeface.small.copyWith(color: context.colors.soft),
+        ),
+        for (final (index, step) in _recipe.steps.indexed)
+          StepCard(
+            number: index + 1,
+            step: step,
+            done: _done.contains(index),
+            onTap: () => setState(() {
+              if (!_done.remove(index)) _done.add(index);
+            }),
+          ),
+      ],
+    );
+  }
+
+  Widget _portionsRow() {
+    return Row(
+      children: [
+        _change(Icons.remove, $(dart:words.fewer), -1),
+        Flexible(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Space.m),
+            child: Text(
+              '$_portions ${_recipe.portionWord}',
+              style: Typeface.label,
+            ),
+          ),
+        ),
+        _change(Icons.add, $(dart:words.more), 1),
+      ],
+    );
+  }
+
+  Widget _change(IconData icon, String label, int by) {
+    return SmallButton(
+      onTap: () => setState(() => _portions = (_portions + by).clamp(1, 99)),
+      child: Icon(icon, semanticLabel: label),
+    );
+  }
+
+  /// A line for each, and a title above those that belong to another part than the one before.
+  List<Widget> _ingredients() {
+    final lines = <Widget>[];
+    String? part;
+    for (final item in _recipe.ingredients) {
+      if (item.part != null && item.part != part) {
+        lines.add(
+          Padding(
+            padding: const EdgeInsets.only(top: Space.m, bottom: Space.xs),
+            child: Text(item.part!, style: Typeface.label),
+          ),
+        );
+      }
+      part = item.part;
+      lines.add(_ingredient(item));
+    }
+    return lines;
+  }
+
+  Widget _ingredient(Ingredient item) {
+    final amount = item.amount == null
+        ? null
+        : item.amount! * _portions / _recipe.portions;
+    final note = item.note == null ? '' : ', ${item.note}';
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: Space.s),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: context.colors.line)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: [
+          SizedBox(
+            width: 88,
+            child: Text(measure(amount, item.unit), style: Typeface.label),
+          ),
+          Expanded(
+            child: Text(
+              '${wareText(item.ware, amount, item.unit)}$note',
+              style: Typeface.body,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _addToBasket() {
+    BasketScope.of(context).add(_recipe, _portions);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text($(dart:words.added))));
+  }
+}
+%endfile%

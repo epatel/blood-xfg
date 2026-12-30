@@ -1,0 +1,52 @@
+%file:screens/guide_page.dart%
+%include:header%
+import 'package:flutter/material.dart';
+
+import '../content/recipes.dart';
+import '../content/types.dart';
+import '../design/components.dart';
+import '../design/tokens.dart';
+import '../widgets/article_page.dart';
+import '../widgets/articles.dart';
+import '../widgets/page.dart';
+
+/// Shows how to do something, step by step, and which recipes need it.
+class GuidePage extends StatelessWidget {
+  const GuidePage({super.key, required this.guide});
+
+  final Guide guide;
+
+  @override
+  Widget build(BuildContext context) {
+    final users = recipes.values.where(
+      (recipe) => recipe.steps.any((step) => step.guide == guide),
+    );
+    return ArticlePage(
+      article: guide,
+      children: [
+        if (guide.warning case final warning?) ...[
+          const SizedBox(height: Space.l),
+          WarningBox(child: Text(warning)),
+        ],
+        const SizedBox(height: Space.s),
+        for (final (index, step) in guide.steps.indexed)
+          StepCard(number: index + 1, step: step),
+        if (users.isNotEmpty) ...[
+          const Heading($(dart:words.used_in)),
+          Wrap(
+            spacing: Space.s,
+            runSpacing: Space.s,
+            children: [
+              for (final recipe in users)
+                SmallButton(
+                  onTap: () => openArticle(context, recipe),
+                  child: Text(recipe.title),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+%endfile%

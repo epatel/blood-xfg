@@ -1,0 +1,128 @@
+%note% One widget for each component. They differ only in what the model says of them, so all are built on _Part.
+%file:design/components.dart%
+%include:header%
+import 'package:flutter/material.dart';
+
+import 'tokens.dart';
+
+%block:design.components%
+/// $(help).
+class $(class) extends StatelessWidget {
+  const $(class)({super.key, this.onTap, required this.child});
+
+  final VoidCallback? onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return _Part(
+      ground: context.colors.$($(ground)#name),
+      ink: context.colors.$($(ink)#name),
+%ifdef:this.stroke#value%
+      stroke: context.colors.$($(stroke)#name),
+%endif%
+      corner: Corner.$($(corner)#name),
+      padding: const EdgeInsets.symmetric(
+        horizontal: Space.$($(across)#name),
+        vertical: Space.$($(down)#name),
+      ),
+      typeface: Typeface.$($(typeface)#name),
+%ifisa:this=kinds.control%
+      height: $(height),
+%endif%
+      onTap: onTap,
+      child: child,
+    );
+  }
+}
+
+%endblock%
+/// All of them, by name and what they are for.
+final components = <(String, String, Widget Function(Widget child))>[
+%block:design.components%
+%ifeq:$(across).size=0%
+  (
+    $(dart:class),
+    $(dart:help),
+    // What is in it has its own distances.
+    (child) => $(class)(
+      child: Padding(padding: const EdgeInsets.all(Space.m), child: child),
+    ),
+  ),
+%else%
+  ($(dart:class), $(dart:help), (child) => $(class)(child: child)),
+%endif%
+%endblock%
+];
+
+/// The colours that components write with and paint on, and which one it is. A test looks if they can be read.
+List<(Color, Color, String)> usedTogether(AppColors colors) => [
+%block:design.components%
+  (colors.$($(ink)#name), colors.$($(ground)#name), $(dart:class)),
+%endblock%
+];
+
+class _Part extends StatelessWidget {
+  const _Part({
+    required this.ground,
+    required this.ink,
+    this.stroke,
+    required this.corner,
+    required this.padding,
+    required this.typeface,
+    this.height,
+    this.onTap,
+    required this.child,
+  });
+
+  final Color ground;
+  final Color ink;
+  final Color? stroke;
+  final double corner;
+  final EdgeInsets padding;
+  final TextStyle typeface;
+
+  /// The least it can be, for what is tapped. Its content is then in the middle.
+  final double? height;
+  final VoidCallback? onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final stroke = this.stroke;
+    final height = this.height;
+    return Material(
+      color: ground,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(corner),
+        side: stroke == null ? BorderSide.none : BorderSide(color: stroke),
+      ),
+      child: Semantics(
+        button: onTap != null,
+        child: InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: height ?? 0,
+              minWidth: height ?? 0,
+            ),
+            child: Padding(
+              padding: padding,
+              child: IconTheme.merge(
+                data: IconThemeData(color: ink, size: 20),
+                child: DefaultTextStyle.merge(
+                  style: typeface.copyWith(color: ink),
+                  child: height == null
+                      ? child
+                      : Center(widthFactor: 1, heightFactor: 1, child: child),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+%endfile%

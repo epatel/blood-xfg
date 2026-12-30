@@ -1,0 +1,47 @@
+%file:content/recipes.dart%
+%include:header%
+import 'guides.dart';
+import 'types.dart';
+import 'wares.dart';
+
+final recipes = <String, Recipe>{
+%block:recipes%
+  $(dart:this#name): Recipe(
+    title: $(dart:title),
+    intro: $(dart:intro),
+    picture: $(dart:picture),
+    course: $(dart:$(course).title),
+    difficulty: $(dart:difficulty),
+    portions: $(portions),
+    portionWord: $(dart:portion_word),
+    minutes: $(minutes),
+%ifdef:this.oven#value%
+    oven: $(oven),
+    fan: $(fan),
+%endif%
+    ingredients: [
+%block:this.ingredients%
+      Ingredient(
+        wares[$(dart:$(ware)#name)]!,
+%ifdef:this.amount#value%
+        amount: $(amount),
+%endif%
+        unit: Unit.$($(unit)#name),
+%ifdef:this.note#value%
+        note: $(dart:note),
+%endif%
+%ifdef:this.part#value%
+        part: $(dart:part),
+%endif%
+      ),
+%endblock%
+    ],
+    steps: [
+%block:this.steps%
+%include:step%
+%endblock%
+    ],
+  ),
+%endblock%
+};
+%endfile%

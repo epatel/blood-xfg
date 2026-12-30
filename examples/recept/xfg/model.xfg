@@ -1,0 +1,718 @@
+# An app with Swedish recipes. `generate.sh` turns this into lib/. The names of nodes are in English, and what
+# people read, in the app and in the forms of xfg-web, is in Swedish.
+
+kinds {
+  # ---- What there is to read ----
+
+  article {
+    title { form-label = "Rubrik" form-required = "yes" }
+    intro { form-label = "Inledning" form-type = "lines" form-required = "yes" }
+    picture { form-label = "Bild" form-type = "file" form-required = "yes" form-help = "generate.sh kopierar den till appen." }
+  }
+
+  recipe {
+    isa = "kinds.article"
+    course { form-label = "Sort" form-kind = "kinds.course" form-required = "yes" }
+    difficulty { value = "Enkelt" form-label = "Svårighet" form-choices = "Enkelt,Medel,Kräver tålamod" }
+    portions { value = 4 form-label = "Antal" form-type = "int" form-min = 1 form-max = 60 form-help = "Så många som mängderna räcker till." }
+    portion_word { value = "portioner" form-label = "Räknas i" form-help = "Till exempel portioner, bitar eller bullar." }
+    work { value = 20 form-label = "Arbete, minuter" form-type = "int" form-min = 0 form-help = "Tiden i stegen, som i ugnen, räknas till av sig själv." }
+    # What the app shows: the work and all steps that take time, up to the next five minutes.
+    minutes { value = "$(calc:($(work)+$(sum:minutes,steps)+4)/5*5)" form-readonly = "yes" }
+    ingredients { form-each = "kinds.ingredient" }
+    steps { form-each = "kinds.step" }
+  }
+  dinner {
+    isa = "kinds.recipe"
+    course { value = "courses.dinner" }
+  }
+  # Something for the oven. A fan oven is always set 20 degrees lower, so nobody has to write that.
+  oven_recipe {
+    isa = "kinds.recipe"
+    oven { value = 200 form-label = "Ugn, grader" form-type = "int" form-min = 50 form-max = 300 }
+    fan { value = "$(calc:$(oven)-20)" form-readonly = "yes" }
+  }
+  pie {
+    isa = "kinds.oven_recipe"
+    course { value = "courses.dinner" }
+    oven { value = 225 }
+    portion_word { value = "bitar" }
+  }
+  cake {
+    isa = "kinds.oven_recipe"
+    course { value = "courses.fika" }
+    oven { value = 175 }
+    portion_word { value = "bitar" }
+  }
+  buns {
+    isa = "kinds.oven_recipe"
+    course { value = "courses.fika" }
+    oven { value = 225 }
+    portions { value = 20 }
+    portion_word { value = "bullar" }
+    difficulty { value = "Medel" }
+  }
+
+  # How to do something. Steps of recipes lead to these.
+  guide {
+    isa = "kinds.article"
+    warning { form-label = "Var försiktig" form-type = "lines" form-help = "Visas i en ruta ovanför stegen." }
+    steps { form-each = "kinds.drawn_step" }
+  }
+  knife_guide {
+    isa = "kinds.guide"
+    warning { value = "Böj in fingertopparna på handen som håller, så att kniven glider mot knogarna. En vass kniv är säkrare än en slö." }
+  }
+  stove_guide {
+    isa = "kinds.guide"
+    warning { value = "Vänd handtaget inåt över spisen, så att ingen råkar dra ner pannan. Fettet är hett." }
+  }
+
+  # ---- Steps ----
+
+  step {
+    text { form-label = "Gör så här" form-type = "lines" form-required = "yes" }
+    guide { form-label = "Visa hur" form-kind = "kinds.guide" form-help = "Steget får en knapp till den sidan." }
+  }
+  timed_step {
+    isa = "kinds.step"
+    minutes { form-label = "Minuter" form-type = "int" form-min = 1 form-required = "yes" }
+  }
+  # The temperature is that of the recipe, so it can't be another one in the text.
+  oven_step {
+    isa = "kinds.timed_step"
+    until { form-label = "Tills" form-required = "yes" form-help = "Hur man ser att det är klart: tills …" }
+    text { value = "Grädda mitt i ugnen i $(^.^.oven)° (varmluft $(^.^.fan)°) i ungefär $(minutes) minuter, tills $(until)." form-readonly = "yes" }
+  }
+  drawn_step {
+    isa = "kinds.step"
+    picture { form-label = "Bild" form-type = "file" form-required = "yes" }
+  }
+
+  # ---- What is needed ----
+
+  ingredient {
+    ware { form-label = "Vara" form-kind = "kinds.ware" form-required = "yes" }
+    # What the lists in xfg-web call it.
+    called { value = "$($(ware).title)" form-readonly = "yes" }
+    amount { form-label = "Mängd" form-type = "number" form-min = 0 form-help = "Tomt om det är efter smak." }
+    unit { value = "$($(ware).unit)" form-label = "Mått" form-kind = "kinds.unit" form-help = "Som varan brukar mätas, om inget annat väljs." }
+    note { form-label = "Hur" form-help = "Till exempel rumsvarmt." }
+    part { form-label = "Del" form-help = "Till exempel Fyllning. De som har samma ska stå intill varandra." }
+  }
+  ware {
+    title { form-label = "Namn" form-required = "yes" form-help = "Med liten bokstav, som i en mening." }
+    many { value = "$(title)" form-label = "Flera" form-help = "Som i 2 gula lökar." }
+    aisle { form-label = "Avdelning" form-kind = "kinds.aisle" form-required = "yes" form-help = "Var den finns i affären." }
+    unit { form-label = "Mått" form-kind = "kinds.unit" form-required = "yes" }
+  }
+  produce { isa = "kinds.ware" aisle { value = "aisles.produce" } unit { value = "units.piece" } }
+  dairy   { isa = "kinds.ware" aisle { value = "aisles.dairy" } unit { value = "units.dl" } }
+  meat    { isa = "kinds.ware" aisle { value = "aisles.meat" } unit { value = "units.g" } }
+  dry     { isa = "kinds.ware" aisle { value = "aisles.dry" } unit { value = "units.dl" } }
+  spice   { isa = "kinds.ware" aisle { value = "aisles.spice" } unit { value = "units.tsk" } }
+
+  course { title { form-label = "Namn" form-required = "yes" } }
+  aisle { title { form-label = "Namn" form-required = "yes" } }
+  unit { label { value = "" form-label = "Skrivs" form-help = "Tomt för det som räknas i antal." } }
+
+  # ---- The design system ----
+
+  # A colour is one to paint on, to write with, or to draw lines with. A component can only have the right sort.
+  color {
+    light { form-label = "Ljust läge" form-type = "color" form-required = "yes" }
+    dark { form-label = "Mörkt läge" form-type = "color" form-required = "yes" }
+    help { form-label = "Används till" form-required = "yes" }
+  }
+  ground { isa = "kinds.color" }
+  ink { isa = "kinds.color" }
+  stroke { isa = "kinds.color" }
+
+  # All distances are a number of the same unit, so that things line up.
+  space {
+    times { form-label = "Gånger enheten" form-type = "int" form-min = 0 form-max = 20 form-required = "yes" }
+    size { value = "$(calc:$(times)*$(design.unit))" form-readonly = "yes" }
+  }
+  corner { size { form-label = "Rundning" form-type = "int" form-min = 0 form-required = "yes" } }
+  typeface {
+    size { form-label = "Storlek" form-type = "int" form-min = 13 form-max = 60 form-required = "yes" }
+    weight { value = 400 form-label = "Tjocklek" form-choices = "400,500,600,700,800" }
+    height { value = 1.4 form-label = "Radhöjd" form-type = "number" form-min = 1 form-max = 2 }
+    sample { form-label = "Exempel" form-required = "yes" }
+  }
+
+  component {
+    class { form-label = "Klass i Dart" form-required = "yes" form-pattern = "[A-Z][A-Za-z0-9]*" }
+    help { form-label = "Används till" form-required = "yes" }
+    ground { form-label = "Bakgrund" form-kind = "kinds.ground" form-required = "yes" }
+    ink { form-label = "Text" form-kind = "kinds.ink" form-required = "yes" }
+    stroke { form-label = "Kant" form-kind = "kinds.stroke" form-help = "Tomt för ingen kant." }
+    corner { form-label = "Hörn" form-kind = "kinds.corner" form-required = "yes" }
+    across { form-label = "Luft i sidled" form-kind = "kinds.space" form-required = "yes" }
+    down { form-label = "Luft uppe och nere" form-kind = "kinds.space" form-required = "yes" }
+    typeface { form-label = "Typsnitt" form-kind = "kinds.typeface" form-required = "yes" }
+  }
+  # Holds other things.
+  surface {
+    isa = "kinds.component"
+    corner { value = "design.corners.medium" }
+    across { value = "design.spaces.m" }
+    down { value = "design.spaces.m" }
+    typeface { value = "design.typefaces.body" }
+  }
+  # Something to tap. Never lower than a finger needs.
+  control {
+    isa = "kinds.component"
+    corner { value = "design.corners.round" }
+    across { value = "design.spaces.m" }
+    down { value = "design.spaces.xs" }
+    typeface { value = "design.typefaces.label" }
+    height { value = 48 form-label = "Lägsta höjd" form-type = "int" form-min = 48 form-help = "48 är det minsta som är lätt att träffa." }
+  }
+  # A few words or a number about something.
+  mark {
+    isa = "kinds.component"
+    corner { value = "design.corners.small" }
+    across { value = "design.spaces.s" }
+    down { value = "design.spaces.xs" }
+    typeface { value = "design.typefaces.small" }
+  }
+
+  # ---- The screens. Each is a tab. ----
+
+  screen {
+    class { form-label = "Klass i Dart" form-required = "yes" form-pattern = "[A-Z][A-Za-z0-9]*" }
+    title { form-label = "Rubrik" form-required = "yes" }
+    lead { form-label = "Under rubriken" form-type = "lines" form-required = "yes" }
+    icon { form-label = "Ikon" form-required = "yes" form-help = "Ett namn ur Icons i Flutter." }
+    template { form-readonly = "yes" }
+  }
+  recipes_screen { isa = "kinds.screen" template { value = "screens/recipes" } }
+  guides_screen { isa = "kinds.screen" template { value = "screens/guides" } }
+  basket_screen { isa = "kinds.screen" template { value = "screens/basket" } empty { form-label = "När den är tom" form-type = "lines" form-required = "yes" } }
+  design_screen { isa = "kinds.screen" template { value = "screens/design" } }
+}
+
+app {
+  class { value = "ReceptApp" }
+  title { value = "Recept" form-label = "Namn" }
+  # What Flutter itself says, such as on the button back.
+  language { value = "sv" form-label = "Språk" }
+}
+
+# Tabs come in this order.
+screens {
+  recipes {
+    isa = "kinds.recipes_screen"
+    class { value = "RecipesScreen" }
+    title { value = "Recept" }
+    lead { value = "Svenska klassiker, steg för steg." }
+    icon { value = "restaurant_menu" }
+  }
+  guides {
+    isa = "kinds.guides_screen"
+    class { value = "GuidesScreen" }
+    title { value = "Så gör du" }
+    lead { value = "Handgreppen som recepten bygger på." }
+    icon { value = "back_hand_outlined" }
+  }
+  basket {
+    isa = "kinds.basket_screen"
+    class { value = "BasketScreen" }
+    title { value = "Inköp" }
+    lead { value = "Ordnat som i affären." }
+    icon { value = "shopping_basket_outlined" }
+    empty { value = "Listan är tom. Öppna ett recept och lägg till det du behöver." }
+  }
+  design {
+    isa = "kinds.design_screen"
+    class { value = "DesignScreen" }
+    title { value = "Formspråk" }
+    lead { value = "Färger, mått och delar som hela appen är byggd av." }
+    icon { value = "palette_outlined" }
+  }
+}
+
+design {
+  unit { value = 4 form-label = "Enhet" form-type = "int" form-min = 2 form-max = 8 form-help = "Alla avstånd är ett antal sådana." }
+  colors {
+    paper    { isa = "kinds.ground" light { value = "0xFFF3F6F8" } dark { value = "0xFF10181D" } help { value = "Bakom allt" } }
+    raised   { isa = "kinds.ground" light { value = "0xFFFFFFFF" } dark { value = "0xFF1B262D" } help { value = "Kort och listor" } }
+    accent   { isa = "kinds.ground" light { value = "0xFF2D4B8E" } dark { value = "0xFFAFC6F5" } help { value = "Det viktigaste att trycka på" } }
+    tint     { isa = "kinds.ground" light { value = "0xFFE1EAF8" } dark { value = "0xFF263A5E" } help { value = "Etiketter och mindre knappar" } }
+    sun      { isa = "kinds.ground" light { value = "0xFFF6C445" } dark { value = "0xFFF6C445" } help { value = "Stegens nummer" } }
+    caution  { isa = "kinds.ground" light { value = "0xFFFBE4E1" } dark { value = "0xFF4A2226" } help { value = "Det man ska akta sig för" } }
+    ink      { isa = "kinds.ink" light { value = "0xFF17242B" } dark { value = "0xFFEAF0F3" } help { value = "Vanlig text" } }
+    soft     { isa = "kinds.ink" light { value = "0xFF4C5D66" } dark { value = "0xFFA9B8C0" } help { value = "Text som är mindre viktig" } }
+    onAccent { isa = "kinds.ink" light { value = "0xFFFFFFFF" } dark { value = "0xFF122347" } help { value = "Text på accent" } }
+    onTint   { isa = "kinds.ink" light { value = "0xFF24407C" } dark { value = "0xFFD3E0FA" } help { value = "Text på tint" } }
+    onSun    { isa = "kinds.ink" light { value = "0xFF17242B" } dark { value = "0xFF17242B" } help { value = "Text på sun" } }
+    onCaution { isa = "kinds.ink" light { value = "0xFF7D1B29" } dark { value = "0xFFFFD5D3" } help { value = "Text på caution" } }
+    line     { isa = "kinds.stroke" light { value = "0xFFD3DCE1" } dark { value = "0xFF33424B" } help { value = "Kanter och linjer" } }
+  }
+  spaces {
+    none { isa = "kinds.space" times { value = 0 } }
+    xs { isa = "kinds.space" times { value = 1 } }
+    s  { isa = "kinds.space" times { value = 2 } }
+    m  { isa = "kinds.space" times { value = 4 } }
+    l  { isa = "kinds.space" times { value = 6 } }
+    xl { isa = "kinds.space" times { value = 10 } }
+  }
+  corners {
+    small  { isa = "kinds.corner" size { value = 6 } }
+    medium { isa = "kinds.corner" size { value = 16 } }
+    round  { isa = "kinds.corner" size { value = 24 } }
+  }
+  typefaces {
+    display { isa = "kinds.typeface" size { value = 34 } weight { value = 800 } height { value = 1.1 } sample { value = "Nybakade kanelbullar" } }
+    title   { isa = "kinds.typeface" size { value = 21 } weight { value = 700 } height { value = 1.25 } sample { value = "Det här behöver du" } }
+    body    { isa = "kinds.typeface" size { value = 17 } height { value = 1.5 } sample { value = "Smält smöret, häll i mjölken och värm till 37 grader." } }
+    label   { isa = "kinds.typeface" size { value = 16 } weight { value = 600 } height { value = 1.25 } sample { value = "Lägg på inköpslistan" } }
+    small   { isa = "kinds.typeface" size { value = 14 } weight { value = 500 } height { value = 1.3 } sample { value = "45 min" } }
+  }
+  components {
+    card {
+      isa = "kinds.surface"
+      class { value = "AppCard" }
+      help { value = "Något att öppna, eller som hör ihop" }
+      ground { value = "design.colors.raised" }
+      ink { value = "design.colors.ink" }
+      stroke { value = "design.colors.line" }
+      across { value = "design.spaces.none" }
+      down { value = "design.spaces.none" }
+    }
+    warning {
+      isa = "kinds.surface"
+      class { value = "WarningBox" }
+      help { value = "Något att akta sig för" }
+      ground { value = "design.colors.caution" }
+      ink { value = "design.colors.onCaution" }
+    }
+    main_button {
+      isa = "kinds.control"
+      class { value = "MainButton" }
+      help { value = "Det man oftast vill göra på en sida" }
+      ground { value = "design.colors.accent" }
+      ink { value = "design.colors.onAccent" }
+      across { value = "design.spaces.l" }
+    }
+    small_button {
+      isa = "kinds.control"
+      class { value = "SmallButton" }
+      help { value = "Annat som går att göra" }
+      ground { value = "design.colors.tint" }
+      ink { value = "design.colors.onTint" }
+    }
+    choice {
+      isa = "kinds.control"
+      class { value = "Choice" }
+      help { value = "Ett av flera val" }
+      ground { value = "design.colors.raised" }
+      ink { value = "design.colors.ink" }
+      stroke { value = "design.colors.line" }
+    }
+    chosen {
+      isa = "kinds.control"
+      class { value = "Chosen" }
+      help { value = "Det val som gäller" }
+      ground { value = "design.colors.accent" }
+      ink { value = "design.colors.onAccent" }
+    }
+    tag {
+      isa = "kinds.mark"
+      class { value = "Tag" }
+      help { value = "Tid, sort och annat kort" }
+      ground { value = "design.colors.tint" }
+      ink { value = "design.colors.onTint" }
+    }
+    number {
+      isa = "kinds.mark"
+      class { value = "StepNumber" }
+      help { value = "Vilket steg det är" }
+      ground { value = "design.colors.sun" }
+      ink { value = "design.colors.onSun" }
+      typeface { value = "design.typefaces.label" }
+    }
+  }
+}
+
+# What the app says besides what is in the recipes.
+words {
+  all { value = "Alla" }
+  ingredients { value = "Det här behöver du" }
+  steps { value = "Gör så här" }
+  steps_help { value = "Tryck på ett steg när det är klart." }
+  add { value = "Lägg på inköpslistan" }
+  added { value = "Ligger nu på inköpslistan" }
+  oven { value = "Ugn" }
+  fan { value = "varmluft" }
+  fewer { value = "Färre" }
+  more { value = "Fler" }
+  used_in { value = "Används i" }
+  clear { value = "Töm listan" }
+  colors { value = "Färger" }
+  spaces { value = "Avstånd" }
+  corners { value = "Hörn" }
+  typefaces { value = "Text" }
+  components { value = "Delar" }
+}
+
+courses {
+  dinner { isa = "kinds.course" title { value = "Middag" } }
+  fika { isa = "kinds.course" title { value = "Fika" } }
+}
+
+# The shopping list is in this order.
+aisles {
+  produce { isa = "kinds.aisle" title { value = "Frukt och grönt" } }
+  meat { isa = "kinds.aisle" title { value = "Kött och chark" } }
+  dairy { isa = "kinds.aisle" title { value = "Mejeri" } }
+  dry { isa = "kinds.aisle" title { value = "Skafferi" } }
+  spice { isa = "kinds.aisle" title { value = "Kryddor" } }
+}
+
+units {
+  piece { isa = "kinds.unit" }
+  g { isa = "kinds.unit" label { value = "g" } }
+  l { isa = "kinds.unit" label { value = "l" } }
+  dl { isa = "kinds.unit" label { value = "dl" } }
+  msk { isa = "kinds.unit" label { value = "msk" } }
+  tsk { isa = "kinds.unit" label { value = "tsk" } }
+  krm { isa = "kinds.unit" label { value = "krm" } }
+}
+
+wares {
+  onion { isa = "kinds.produce" title { value = "gul lök" } many { value = "gula lökar" } }
+  mince { isa = "kinds.meat" title { value = "blandfärs" } }
+  pork { isa = "kinds.meat" title { value = "rimmat fläsk" } }
+  milk { isa = "kinds.dairy" title { value = "mjölk" } }
+  cream { isa = "kinds.dairy" title { value = "vispgrädde" } }
+  butter { isa = "kinds.dairy" title { value = "smör" } unit { value = "units.g" } }
+  egg { isa = "kinds.dairy" title { value = "ägg" } unit { value = "units.piece" } }
+  cheese { isa = "kinds.dairy" title { value = "Västerbottensost" } unit { value = "units.g" } }
+  yeast { isa = "kinds.dairy" title { value = "färsk jäst" } unit { value = "units.g" } }
+  flour { isa = "kinds.dry" title { value = "vetemjöl" } }
+  sugar { isa = "kinds.dry" title { value = "strösocker" } }
+  pearl_sugar { isa = "kinds.dry" title { value = "pärlsocker" } }
+  cocoa { isa = "kinds.dry" title { value = "kakao" } unit { value = "units.msk" } }
+  crumbs { isa = "kinds.dry" title { value = "ströbröd" } }
+  peas { isa = "kinds.dry" title { value = "torkade gula ärter" } unit { value = "units.g" } }
+  mustard { isa = "kinds.dry" title { value = "senap" } unit { value = "units.msk" } }
+  salt { isa = "kinds.spice" title { value = "salt" } }
+  white_pepper { isa = "kinds.spice" title { value = "malen vitpeppar" } unit { value = "units.krm" } }
+  cinnamon { isa = "kinds.spice" title { value = "malen kanel" } unit { value = "units.msk" } }
+  cardamom { isa = "kinds.spice" title { value = "stött kardemumma" } }
+  vanilla_sugar { isa = "kinds.spice" title { value = "vaniljsocker" } }
+  thyme { isa = "kinds.spice" title { value = "torkad timjan" } }
+  marjoram { isa = "kinds.spice" title { value = "torkad mejram" } }
+}
+
+guides {
+  knead {
+    isa = "kinds.guide"
+    title { value = "Så knådar du deg" }
+    intro { value = "Knådningen gör degen seg, så att den kan hålla kvar luften när den jäser. Räkna med tio minuter för hand." }
+    picture { value = "assets/knada_3.png" }
+    steps {
+      push { picture { value = "assets/knada_1.png" } text { value = "Tryck ut degen med handloven, bort från dig." } }
+      fold { picture { value = "assets/knada_2.png" } text { value = "Vik tillbaka den över sig själv. Vrid den ett kvarts varv och tryck igen." } }
+      done { picture { value = "assets/knada_3.png" } text { value = "Fortsätt tills degen är blank och släpper bordet. Tryck med ett finger: den ska fjädra tillbaka." } }
+    }
+  }
+  chop_onion {
+    isa = "kinds.knife_guide"
+    title { value = "Så hackar du lök" }
+    intro { value = "Roten håller ihop löken medan du skär. Därför får den sitta kvar till sist." }
+    picture { value = "assets/lok_2.png" }
+    steps {
+      halve { picture { value = "assets/lok_1.png" } text { value = "Dela löken mitt igenom roten. Dra av skalet." } }
+      slice { picture { value = "assets/lok_2.png" } text { value = "Lägg halvan med snittet nedåt. Skär täta snitt mot roten, men inte igenom den." } }
+      dice { picture { value = "assets/lok_3.png" } text { value = "Skär sedan på tvären, så faller löken i tärningar. Släng roten." } }
+    }
+  }
+  flip_pancake {
+    isa = "kinds.stove_guide"
+    title { value = "Så vänder du en pannkaka" }
+    intro { value = "Den första blir sällan bra. Det är pannan som inte är varm nog än." }
+    picture { value = "assets/vanda_3.png" }
+    steps {
+      pour { picture { value = "assets/vanda_1.png" } text { value = "Häll i smeten och luta pannan runt, så att den täcker hela botten." } }
+      loosen { picture { value = "assets/vanda_2.png" } text { value = "Vänta tills ytan har stelnat. Lossa kanten runt om med stekspaden." } }
+      flip { picture { value = "assets/vanda_3.png" } text { value = "Vänd med spaden, eller skjut pannan framåt och uppåt i ett ryck. Andra sidan behöver bara en halv minut." } }
+    }
+  }
+}
+
+recipes {
+  cinnamon_buns {
+    isa = "kinds.buns"
+    title { value = "Kanelbullar" }
+    intro { value = "Mjuka bullar med mycket fyllning. Kanelbullens dag är den 4 oktober, men de smakar lika bra alla andra dagar." }
+    picture { value = "assets/kanelbullar.png" }
+    work { value = 45 }
+    ingredients {
+      yeast { part { value = "Deg" } ware { value = "wares.yeast" } amount { value = 25 } }
+      milk { part { value = "Deg" } ware { value = "wares.milk" } amount { value = 2.5 } }
+      butter { part { value = "Deg" } ware { value = "wares.butter" } amount { value = 75 } }
+      sugar { part { value = "Deg" } ware { value = "wares.sugar" } amount { value = 0.75 } }
+      salt { part { value = "Deg" } ware { value = "wares.salt" } amount { value = 0.5 } }
+      cardamom { part { value = "Deg" } ware { value = "wares.cardamom" } amount { value = 2 } }
+      flour { part { value = "Deg" } ware { value = "wares.flour" } amount { value = 7 } }
+      butter_filling { part { value = "Fyllning" } ware { value = "wares.butter" } amount { value = 75 } note { value = "rumsvarmt" } }
+      sugar_filling { part { value = "Fyllning" } ware { value = "wares.sugar" } amount { value = 0.75 } }
+      cinnamon { part { value = "Fyllning" } ware { value = "wares.cinnamon" } amount { value = 1.5 } }
+      egg { part { value = "Till sist" } ware { value = "wares.egg" } amount { value = 1 } note { value = "uppvispat" } }
+      pearl_sugar { part { value = "Till sist" } ware { value = "wares.pearl_sugar" } }
+    }
+    steps {
+      warm { text { value = "Smält smöret, häll i mjölken och värm till 37 grader. Rör ut jästen i lite av det." } }
+      knead { text { value = "Blanda i resten till degen, men spara lite av mjölet. Knåda tills degen är blank." } guide { value = "guides.knead" } }
+      rise { isa = "kinds.timed_step" minutes { value = 45 } text { value = "Låt degen jäsa under en duk, tills den är dubbelt så stor." } }
+      roll { text { value = "Kavla ut degen till en rektangel. Bred på smöret, strö över socker och kanel och rulla ihop. Skär i $(^.^.portions) bitar och lägg dem på plåtar." } }
+      rise_again { isa = "kinds.timed_step" minutes { value = 30 } text { value = "Låt bullarna jäsa under duk. Sätt på ugnen under tiden." } }
+      brush { text { value = "Pensla med ägget och strö över pärlsocker." } }
+      bake { isa = "kinds.oven_step" minutes { value = 9 } until { value = "de är gyllenbruna" } }
+    }
+  }
+  sticky_cake {
+    isa = "kinds.cake"
+    title { value = "Kladdkaka" }
+    intro { value = "En skål, en slev och en form. Den ska vara kladdig i mitten, så ta ut den innan den ser klar ut." }
+    picture { value = "assets/kladdkaka.png" }
+    portions { value = 8 }
+    work { value = 15 }
+    ingredients {
+      butter { ware { value = "wares.butter" } amount { value = 100 } }
+      sugar { ware { value = "wares.sugar" } amount { value = 2.5 } }
+      egg { ware { value = "wares.egg" } amount { value = 2 } }
+      flour { ware { value = "wares.flour" } amount { value = 1.5 } }
+      cocoa { ware { value = "wares.cocoa" } amount { value = 4 } }
+      vanilla_sugar { ware { value = "wares.vanilla_sugar" } amount { value = 1 } }
+      salt { ware { value = "wares.salt" } amount { value = 1 } unit { value = "units.krm" } }
+      crumbs { ware { value = "wares.crumbs" } note { value = "till formen" } }
+    }
+    steps {
+      form { text { value = "Sätt på ugnen. Smörj en form med löstagbar kant, 24 centimeter, och strö i ströbröd." } }
+      melt { text { value = "Smält smöret i en kastrull och ta den från värmen. Rör i socker och ägg." } }
+      mix { text { value = "Rör i det torra, bara tills smeten är jämn. Häll den i formen." } }
+      bake { isa = "kinds.oven_step" minutes { value = 18 } until { value = "kanten har stelnat men mitten dallrar" } }
+      cool { isa = "kinds.timed_step" minutes { value = 60 } text { value = "Låt kakan svalna. Då sätter den sig. Servera med grädde och bär." } }
+    }
+  }
+  pancakes {
+    isa = "kinds.dinner"
+    title { value = "Pannkakor" }
+    intro { value = "Tunna, med frasig kant. Sylt och grädde hör till, och ärtsoppa före om det är torsdag." }
+    picture { value = "assets/pannkakor.png" }
+    work { value = 35 }
+    ingredients {
+      flour { ware { value = "wares.flour" } amount { value = 2.5 } }
+      salt { ware { value = "wares.salt" } amount { value = 0.5 } }
+      milk { ware { value = "wares.milk" } amount { value = 6 } }
+      egg { ware { value = "wares.egg" } amount { value = 3 } }
+      butter { ware { value = "wares.butter" } amount { value = 50 } }
+    }
+    steps {
+      whisk { text { value = "Vispa mjöl, salt och hälften av mjölken till en slät smet. Vispa i resten av mjölken och äggen." } }
+      swell { isa = "kinds.timed_step" minutes { value = 15 } text { value = "Låt smeten svälla." } }
+      melt { text { value = "Smält smöret i stekpannan och rör ner det i smeten." } }
+      fry { text { value = "Stek tunna pannkakor på ganska hög värme. Rör om i smeten emellanåt." } guide { value = "guides.flip_pancake" } }
+    }
+  }
+  meatballs {
+    isa = "kinds.dinner"
+    title { value = "Köttbullar" }
+    intro { value = "Små bullar blir saftigast. Servera med gräddsås, potatismos, lingon och pressgurka." }
+    picture { value = "assets/kottbullar.png" }
+    difficulty { value = "Medel" }
+    work { value = 40 }
+    ingredients {
+      crumbs { ware { value = "wares.crumbs" } amount { value = 0.75 } }
+      milk { ware { value = "wares.milk" } amount { value = 1.5 } }
+      onion { ware { value = "wares.onion" } amount { value = 1 } }
+      mince { ware { value = "wares.mince" } amount { value = 500 } }
+      egg { ware { value = "wares.egg" } amount { value = 1 } }
+      salt { ware { value = "wares.salt" } amount { value = 1 } }
+      white_pepper { ware { value = "wares.white_pepper" } amount { value = 1 } }
+      butter { ware { value = "wares.butter" } amount { value = 40 } note { value = "till stekningen" } }
+    }
+    steps {
+      swell { isa = "kinds.timed_step" minutes { value = 10 } text { value = "Blanda ströbröd och mjölk och låt det svälla." } }
+      onion { text { value = "Finhacka löken och stek den mjuk i lite av smöret." } guide { value = "guides.chop_onion" } }
+      mix { text { value = "Blanda färsen med ströbrödet, löken, ägget, salt och peppar. Rör inte mer än du behöver." } }
+      roll { text { value = "Rulla små bullar med blöta händer." } }
+      fry { text { value = "Stek dem runt om i smör på medelvärme, i omgångar. De är klara när de är genomstekta, 70 grader inuti." } }
+    }
+  }
+  pea_soup {
+    isa = "kinds.dinner"
+    title { value = "Ärtsoppa" }
+    intro { value = "Torsdagssoppan. Den sköter sig själv, men ärterna ska ligga i blöt över natten." }
+    picture { value = "assets/artsoppa.png" }
+    difficulty { value = "Kräver tålamod" }
+    portions { value = 6 }
+    ingredients {
+      peas { ware { value = "wares.peas" } amount { value = 500 } }
+      pork { ware { value = "wares.pork" } amount { value = 400 } }
+      onion { ware { value = "wares.onion" } amount { value = 2 } }
+      thyme { ware { value = "wares.thyme" } amount { value = 1 } }
+      marjoram { ware { value = "wares.marjoram" } amount { value = 1 } }
+      salt { ware { value = "wares.salt" } }
+      mustard { ware { value = "wares.mustard" } note { value = "till serveringen" } }
+    }
+    steps {
+      soak { isa = "kinds.timed_step" minutes { value = 720 } text { value = "Lägg ärterna i blöt i rikligt med kallt vatten över natten. Häll av vattnet." } }
+      onion { text { value = "Hacka löken." } guide { value = "guides.chop_onion" } }
+      boil { text { value = "Koka upp ärterna i 1,5 liter nytt vatten. Skumma av och ta bort skal som flyter upp." } }
+      simmer { isa = "kinds.timed_step" minutes { value = 90 } text { value = "Lägg i fläsket, löken och kryddorna. Låt sjuda under lock tills ärterna är mjuka. Späd om soppan blir för tjock." } }
+      serve { text { value = "Ta upp fläsket, skär det i bitar och lägg tillbaka det. Smaka av med salt och servera med senap." } }
+    }
+  }
+  cheese_pie {
+    isa = "kinds.pie"
+    title { value = "Västerbottenpaj" }
+    intro { value = "Given till kräftskivan, och lika god kall dagen efter." }
+    picture { value = "assets/vasterbottenpaj.png" }
+    portions { value = 8 }
+    work { value = 25 }
+    ingredients {
+      flour { part { value = "Pajskal" } ware { value = "wares.flour" } amount { value = 3 } }
+      butter { part { value = "Pajskal" } ware { value = "wares.butter" } amount { value = 125 } note { value = "kallt" } }
+      egg { part { value = "Fyllning" } ware { value = "wares.egg" } amount { value = 3 } }
+      cream { part { value = "Fyllning" } ware { value = "wares.cream" } amount { value = 3 } }
+      cheese { part { value = "Fyllning" } ware { value = "wares.cheese" } amount { value = 300 } note { value = "riven" } }
+      white_pepper { part { value = "Fyllning" } ware { value = "wares.white_pepper" } amount { value = 1 } }
+    }
+    steps {
+      crust { text { value = "Nyp ihop mjöl och smör med en matsked kallt vatten till en deg. Tryck ut den i en pajform och nagga botten." } }
+      rest { isa = "kinds.timed_step" minutes { value = 30 } text { value = "Låt pajskalet vila i kylen. Sätt på ugnen." } }
+      blind { isa = "kinds.oven_step" minutes { value = 10 } until { value = "skalet har fått lite färg" } }
+      fill { text { value = "Vispa ihop ägg och grädde. Rör i osten och peppar och häll fyllningen i skalet." } }
+      bake { isa = "kinds.oven_step" minutes { value = 25 } until { value = "pajen är gyllene och har stelnat" } }
+      cool { isa = "kinds.timed_step" minutes { value = 20 } text { value = "Låt pajen svalna, så går den lättare att skära." } }
+    }
+  }
+}
+
+# What xfg-web shows, besides the model itself.
+ui {
+  title { value = "Recept" }
+  intro { value = "Skriv recept och visa handgrepp. Generate gör appen av det." }
+  recipes {
+    title { value = "Recept" }
+    of { value = "recipes" }
+    new { value = "kinds.recipe" }
+    name_help { value = "engelska ord med _ emellan, som apple_pie" }
+    heading { value = "title" }
+    show { value = "course, minutes, portions" }
+    order { value = "yes" }
+    inside {
+      ingredients {
+        title { value = "Ingredienser" }
+        of { value = "ingredients" }
+        new { value = "kinds.ingredient" }
+        naming { value = "letters" }
+        heading { value = "called" }
+        show { value = "amount, unit, part" }
+        order { value = "yes" }
+      }
+      steps {
+        title { value = "Steg" }
+        help { value = "I ett oven_step skrivs temperaturen av sig själv." }
+        of { value = "steps" }
+        new { value = "kinds.step" }
+        naming { value = "letters" }
+        show { value = "text, minutes, guide" }
+        order { value = "yes" }
+      }
+    }
+  }
+  guides {
+    title { value = "Så gör du" }
+    help { value = "Sidor som visar hur, med en bild till varje steg." }
+    of { value = "guides" }
+    new { value = "kinds.guide" }
+    heading { value = "title" }
+    order { value = "yes" }
+    inside {
+      steps {
+        title { value = "Steg" }
+        of { value = "steps" }
+        new { value = "kinds.drawn_step" }
+        naming { value = "letters" }
+        show { value = "text, picture" }
+        order { value = "yes" }
+      }
+    }
+  }
+  wares {
+    tab { value = "Varor" }
+    title { value = "Varor" }
+    help { value = "Sorten säger var i affären varan finns och hur den mäts." }
+    of { value = "wares" }
+    new { value = "kinds.ware" }
+    heading { value = "title" }
+    show { value = "aisle, unit" }
+  }
+  aisles {
+    tab { value = "Varor" }
+    title { value = "Avdelningar" }
+    help { value = "Inköpslistan är i den här ordningen." }
+    of { value = "aisles" }
+    new { value = "kinds.aisle" }
+    heading { value = "title" }
+    order { value = "yes" }
+  }
+  design {
+    tab { value = "Formspråk" }
+    title { value = "Enheten" }
+    at { value = "design" }
+    fields { value = "unit" }
+  }
+  colors {
+    tab { value = "Formspråk" }
+    title { value = "Färger" }
+    help { value = "Att måla på (ground), skriva med (ink) och dra linjer med (stroke)." }
+    of { value = "design.colors" }
+    new { value = "kinds.color" }
+    show { value = "light, dark, help" }
+  }
+  spaces {
+    tab { value = "Formspråk" }
+    title { value = "Avstånd" }
+    of { value = "design.spaces" }
+    show { value = "times, size" }
+  }
+  corners {
+    tab { value = "Formspråk" }
+    title { value = "Hörn" }
+    of { value = "design.corners" }
+    show { value = "size" }
+  }
+  typefaces {
+    tab { value = "Formspråk" }
+    title { value = "Text" }
+    of { value = "design.typefaces" }
+    show { value = "size, weight, height" }
+  }
+  components {
+    tab { value = "Formspråk" }
+    title { value = "Delar" }
+    help { value = "En surface håller annat, en control trycker man på, och en mark är några ord." }
+    of { value = "design.components" }
+    new { value = "kinds.component" }
+    show { value = "ground, ink, help" }
+  }
+  screens {
+    tab { value = "Appen" }
+    title { value = "Flikar" }
+    of { value = "screens" }
+    show { value = "title, icon" }
+    order { value = "yes" }
+  }
+  words {
+    tab { value = "Appen" }
+    title { value = "Ord i appen" }
+    at { value = "words" }
+  }
+}

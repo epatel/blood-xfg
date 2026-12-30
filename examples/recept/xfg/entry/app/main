@@ -1,0 +1,9 @@
+%file:main.dart%
+%include:header%
+import 'package:flutter/material.dart';
+
+import 'app.dart';
+import 'content/basket.dart';
+
+void main() => runApp($(app.class)(basket: Basket()));
+%endfile%

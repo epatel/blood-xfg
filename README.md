@@ -85,6 +85,7 @@ All of them are run as tests by `make check`, and each has a `test.sh` that runs
 | [`examples/complete_demo`](examples/complete_demo) | A drum machine that uses every command, tag, function, rule and page setting. It makes a page that plays, the same sound in C and Python, a database and a cover |
 | [`examples/servers`](examples/servers) | Three servers, where one changed fact has to be followed on several hosts: nginx, systemd, firewalls, PostgreSQL and deploy scripts |
 | [`examples/astros`](examples/astros) | A Flutter app that shows who is in space. Its data, provider and screens are described in a model, which writes `lib/`. The rest is an ordinary Flutter project |
+| [`examples/recept`](examples/recept) | A Flutter app for phones and the web, with Swedish recipes, pages that show how, and a shopping list. Its content, its kinds and a whole design system are in the model |
 | [`examples/codegen`](examples/codegen) | Types and objects, described once, as a C program and the same one in Python, with the script that builds and compares them |
 | [`examples/depends`](examples/depends) | Services in the order to start them: a template that includes itself to write each after what it needs |
 | [`self`](self) | xfg's own commands: an xfg built from what this generates makes the same file again |

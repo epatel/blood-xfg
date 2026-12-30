@@ -1,0 +1,91 @@
+%note% The colours of Flutter's own parts, such as the bar with the tabs, are taken from the design system too.
+%file:app.dart%
+%include:header%
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+
+import 'content/basket.dart';
+import 'design/tokens.dart';
+%block:screens%
+import 'screens/$(this#name)_screen.dart';
+%endblock%
+
+class $(app.class) extends StatelessWidget {
+  const $(app.class)({super.key, required this.basket});
+
+  final Basket basket;
+
+  @override
+  Widget build(BuildContext context) {
+    return BasketScope(
+      basket: basket,
+      child: MaterialApp(
+        title: $(dart:app.title),
+        locale: const Locale($(dart:app.language)),
+        supportedLocales: const [Locale($(dart:app.language))],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        debugShowCheckedModeBanner: false,
+        theme: _theme(Brightness.light, AppColors.light),
+        darkTheme: _theme(Brightness.dark, AppColors.dark),
+        home: const _Tabs(),
+      ),
+    );
+  }
+
+  ThemeData _theme(Brightness brightness, AppColors colors) {
+    return ThemeData(
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: colors.accent,
+        brightness: brightness,
+        primary: colors.accent,
+        onPrimary: colors.onAccent,
+        secondaryContainer: colors.tint,
+        onSecondaryContainer: colors.onTint,
+        surface: colors.paper,
+        onSurface: colors.ink,
+        onSurfaceVariant: colors.soft,
+        surfaceContainer: colors.raised,
+        outlineVariant: colors.line,
+      ),
+      extensions: [colors],
+    );
+  }
+}
+
+class _Tabs extends StatefulWidget {
+  const _Tabs();
+
+  @override
+  State<_Tabs> createState() => _TabsState();
+}
+
+class _TabsState extends State<_Tabs> {
+  int _selected = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: IndexedStack(
+        index: _selected,
+        children: const [
+%block:screens%
+          $(class)(),
+%endblock%
+        ],
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _selected,
+        onDestinationSelected: (index) => setState(() => _selected = index),
+        destinations: const [
+%block:screens%
+          NavigationDestination(
+            icon: Icon(Icons.$(icon)),
+            label: $(dart:title),
+          ),
+%endblock%
+        ],
+      ),
+    );
+  }
+}
+%endfile%

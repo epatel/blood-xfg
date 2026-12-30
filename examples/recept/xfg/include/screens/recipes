@@ -1,0 +1,60 @@
+%answers%
+import 'package:flutter/material.dart';
+
+import '../content/recipes.dart';
+import '../design/components.dart';
+import '../design/tokens.dart';
+import '../widgets/articles.dart';
+import '../widgets/page.dart';
+
+/// All recipes, or those of one course.
+class $(class) extends StatefulWidget {
+  const $(class)({super.key});
+
+  @override
+  State<$(class)> createState() => _$(class)State();
+}
+
+class _$(class)State extends State<$(class)> {
+  static const _courses = [
+%block:courses%
+    $(dart:title),
+%endblock%
+  ];
+
+  /// The course to show, or null for all.
+  String? _course;
+
+  @override
+  Widget build(BuildContext context) {
+    return TabPage(
+      title: $(dart:title),
+      lead: $(dart:lead),
+      children: [
+        Wrap(
+          spacing: Space.s,
+          runSpacing: Space.s,
+          children: [
+            _choice($(dart:words.all), null),
+            for (final course in _courses) _choice(course, course),
+          ],
+        ),
+        const SizedBox(height: Space.l),
+        ArticleGrid(
+          recipes.values.where((it) => _course == null || it.course == _course),
+        ),
+      ],
+    );
+  }
+
+  Widget _choice(String text, String? course) {
+    void choose() => setState(() => _course = course);
+    final chosen = course == _course;
+    return Semantics(
+      selected: chosen,
+      child: chosen
+          ? Chosen(onTap: choose, child: Text(text))
+          : Choice(onTap: choose, child: Text(text)),
+    );
+  }
+}

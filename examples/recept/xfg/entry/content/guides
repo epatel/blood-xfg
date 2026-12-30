@@ -1,0 +1,22 @@
+%file:content/guides.dart%
+%include:header%
+import 'types.dart';
+
+final guides = <String, Guide>{
+%block:guides%
+  $(dart:this#name): Guide(
+    title: $(dart:title),
+    intro: $(dart:intro),
+    picture: $(dart:picture),
+%ifdef:this.warning#value%
+    warning: $(dart:warning),
+%endif%
+    steps: [
+%block:this.steps%
+%include:step%
+%endblock%
+    ],
+  ),
+%endblock%
+};
+%endfile%

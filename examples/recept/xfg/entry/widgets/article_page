@@ -1,0 +1,132 @@
+%file:widgets/article_page.dart%
+%include:header%
+import 'package:flutter/material.dart';
+
+import '../content/amounts.dart';
+import '../content/types.dart';
+import '../design/components.dart';
+import '../design/tokens.dart';
+import 'articles.dart';
+import 'page.dart';
+
+/// The page of a recipe or a guide: its picture, title and introduction, and what is under those.
+class ArticlePage extends StatelessWidget {
+  const ArticlePage({super.key, required this.article, required this.children});
+
+  final Article article;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: context.colors.paper,
+        scrolledUnderElevation: 0,
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(Space.m, 0, Space.m, Space.xl),
+        child: Centered(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(Corner.medium),
+                child: Picture(article.picture),
+              ),
+              const SizedBox(height: Space.l),
+              Semantics(
+                header: true,
+                child: Text(article.title, style: Typeface.display),
+              ),
+              const SizedBox(height: Space.s),
+              Text(
+                article.intro,
+                style: Typeface.body.copyWith(color: context.colors.soft),
+              ),
+              ...children,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A step with its number. It can have a picture, a time, and a button to the page that shows how.
+class StepCard extends StatelessWidget {
+  const StepCard({
+    super.key,
+    required this.number,
+    required this.step,
+    this.done = false,
+    this.onTap,
+  });
+
+  final int number;
+  final RecipeStep step;
+  final bool done;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final picture = step.picture;
+    final minutes = step.minutes;
+    final guide = step.guide;
+    return Padding(
+      padding: const EdgeInsets.only(top: Space.m),
+      child: AppCard(
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (picture != null) Picture(picture),
+            Padding(
+              padding: const EdgeInsets.all(Space.m),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  StepNumber(child: Text('$number')),
+                  const SizedBox(width: Space.m),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          step.text,
+                          style: done
+                              ? TextStyle(
+                                  color: context.colors.soft,
+                                  decoration: TextDecoration.lineThrough,
+                                )
+                              : null,
+                        ),
+                        if (minutes != null || guide != null) ...[
+                          const SizedBox(height: Space.s),
+                          Wrap(
+                            spacing: Space.s,
+                            runSpacing: Space.s,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              if (minutes != null)
+                                Tag(child: Text(timeText(minutes))),
+                              if (guide != null)
+                                SmallButton(
+                                  onTap: () => openArticle(context, guide),
+                                  child: Text(guide.title),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+%endfile%

@@ -1,0 +1,14 @@
+%file:content/wares.dart%
+%include:header%
+import 'types.dart';
+
+const wares = <String, Ware>{
+%block:wares%
+  $(dart:this#name): Ware(
+    $(dart:title),
+    many: $(dart:many),
+    aisle: Aisle.$($(aisle)#name),
+  ),
+%endblock%
+};
+%endfile%

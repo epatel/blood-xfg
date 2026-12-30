@@ -1,0 +1,99 @@
+%note% The colours, distances, corners and typefaces, under the names that they have in the model.
+%file:design/tokens.dart%
+%include:header%
+import 'package:flutter/material.dart';
+
+/// The colours of the design system. Read them with `context.colors`.
+class AppColors extends ThemeExtension<AppColors> {
+  const AppColors({
+%block:design.colors%
+    required this.$(this#name),
+%endblock%
+  });
+
+  static const light = AppColors(
+%block:design.colors%
+    $(this#name): Color($(light)),
+%endblock%
+  );
+
+  static const dark = AppColors(
+%block:design.colors%
+    $(this#name): Color($(dark)),
+%endblock%
+  );
+
+%block:design.colors%
+  /// $(help).
+  final Color $(this#name);
+
+%endblock%
+  /// All of them, by name and what they are for.
+  List<(String, String, Color)> get all => [
+%block:design.colors%
+    ($(dart:this#name), $(dart:help), $(this#name)),
+%endblock%
+  ];
+
+  @override
+  AppColors copyWith() => this;
+
+  @override
+  AppColors lerp(AppColors? other, double t) {
+    if (other == null) return this;
+    return AppColors(
+%block:design.colors%
+      $(this#name): Color.lerp($(this#name), other.$(this#name), t)!,
+%endblock%
+    );
+  }
+}
+
+extension ColorsOfContext on BuildContext {
+  AppColors get colors => Theme.of(this).extension<AppColors>()!;
+}
+
+/// Distances. Each is a number of times $(design.unit).
+abstract final class Space {
+%block:design.spaces%
+  static const double $(this#name) = $(size);
+%endblock%
+
+  static const all = {
+%block:design.spaces%
+    $(dart:this#name): $(this#name),
+%endblock%
+  };
+}
+
+/// How round corners are.
+abstract final class Corner {
+%block:design.corners%
+  static const double $(this#name) = $(size);
+%endblock%
+
+  static const all = {
+%block:design.corners%
+    $(dart:this#name): $(this#name),
+%endblock%
+  };
+}
+
+/// How text looks. The colour comes from what it is in.
+abstract final class Typeface {
+%block:design.typefaces%
+  static const $(this#name) = TextStyle(
+    fontSize: $(size),
+    fontWeight: FontWeight.w$(weight),
+    height: $(height),
+  );
+%endblock%
+
+  /// All of them, with a text to show each with.
+  static const all = [
+%block:design.typefaces%
+    ($(dart:this#name), $(dart:sample), $(this#name)),
+%endblock%
+  ];
+}
+%endfile%

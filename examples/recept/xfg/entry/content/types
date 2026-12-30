@@ -1,0 +1,110 @@
+%file:content/types.dart%
+%include:header%
+
+/// Something to read, with a picture.
+sealed class Article {
+  const Article({
+    required this.title,
+    required this.intro,
+    required this.picture,
+  });
+
+  final String title;
+  final String intro;
+  final String picture;
+}
+
+class Recipe extends Article {
+  const Recipe({
+    required super.title,
+    required super.intro,
+    required super.picture,
+    required this.course,
+    required this.difficulty,
+    required this.portions,
+    required this.portionWord,
+    required this.minutes,
+    this.oven,
+    this.fan,
+    required this.ingredients,
+    required this.steps,
+  });
+
+  final String course;
+  final String difficulty;
+  final int portions;
+  final String portionWord;
+  final int minutes;
+
+  /// Degrees, and those of a fan oven.
+  final int? oven;
+  final int? fan;
+  final List<Ingredient> ingredients;
+  final List<RecipeStep> steps;
+}
+
+class Guide extends Article {
+  const Guide({
+    required super.title,
+    required super.intro,
+    required super.picture,
+    this.warning,
+    required this.steps,
+  });
+
+  final String? warning;
+  final List<RecipeStep> steps;
+}
+
+class RecipeStep {
+  const RecipeStep(this.text, {this.minutes, this.guide, this.picture});
+
+  final String text;
+  final int? minutes;
+  final Guide? guide;
+  final String? picture;
+}
+
+class Ingredient {
+  const Ingredient(this.ware, {this.amount, required this.unit, this.note, this.part});
+
+  final Ware ware;
+
+  /// Null if it is to taste.
+  final double? amount;
+  final Unit unit;
+  final String? note;
+  final String? part;
+}
+
+class Ware {
+  const Ware(this.title, {required this.many, required this.aisle});
+
+  final String title;
+  final String many;
+  final Aisle aisle;
+}
+
+/// Where things are in the shop, in the order of the shopping list.
+enum Aisle {
+%block:aisles%
+  $(this#name)($(dart:title)),
+%endblock%
+  ;
+
+  const Aisle(this.title);
+
+  final String title;
+}
+
+enum Unit {
+%block:units%
+  $(this#name)($(dart:label)),
+%endblock%
+  ;
+
+  const Unit(this.label);
+
+  final String label;
+}
+%endfile%

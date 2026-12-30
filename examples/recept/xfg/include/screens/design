@@ -1,0 +1,120 @@
+%answers%
+import 'package:flutter/material.dart';
+
+import '../design/components.dart';
+import '../design/tokens.dart';
+import '../widgets/page.dart';
+
+/// The design system, shown with itself.
+class $(class) extends StatelessWidget {
+  const $(class)({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return TabPage(
+      title: $(dart:title),
+      lead: $(dart:lead),
+      width: 760,
+      children: [
+        const Heading($(dart:words.colors)),
+        for (final (name, help, color) in context.colors.all)
+          _row(
+            context,
+            name,
+            help,
+            Container(
+              width: 96,
+              height: 40,
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(Corner.small),
+                border: Border.all(color: context.colors.line),
+              ),
+            ),
+          ),
+        const Heading($(dart:words.typefaces)),
+        for (final (name, sample, style) in Typeface.all)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: Space.s),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(sample, style: style),
+                _soft(context, '$name, ${style.fontSize!.round()}'),
+              ],
+            ),
+          ),
+        const Heading($(dart:words.spaces)),
+        for (final MapEntry(key: name, value: size) in Space.all.entries)
+          _row(
+            context,
+            name,
+            '${size.round()}',
+            SizedBox(
+              width: 96,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Container(
+                  width: size,
+                  height: 20,
+                  color: context.colors.accent,
+                ),
+              ),
+            ),
+          ),
+        const Heading($(dart:words.corners)),
+        for (final MapEntry(key: name, value: size) in Corner.all.entries)
+          _row(
+            context,
+            name,
+            '${size.round()}',
+            Container(
+              width: 96,
+              height: 56,
+              decoration: BoxDecoration(
+                color: context.colors.tint,
+                borderRadius: BorderRadius.circular(size),
+              ),
+            ),
+          ),
+        const Heading($(dart:words.components)),
+        for (final (name, help, make) in components)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: Space.s),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                make(Text(help)),
+                const SizedBox(height: Space.xs),
+                _soft(context, name),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _row(BuildContext context, String name, String help, Widget sample) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: Space.s),
+      child: Row(
+        children: [
+          sample,
+          const SizedBox(width: Space.m),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(name, style: Typeface.label),
+                _soft(context, help),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _soft(BuildContext context, String text) =>
+      Text(text, style: Typeface.small.copyWith(color: context.colors.soft));
+}

@@ -1,0 +1,7 @@
+%note% Writes each of the tabs, by the template that its kind names.
+%block:screens%
+%file:screens/$(this#name)_screen.dart%
+%include:header%
+%include:$(template)%
+%endfile%
+%endblock%

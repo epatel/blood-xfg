@@ -1,0 +1,30 @@
+%file:content/amounts.dart%
+%include:header%
+import 'types.dart';
+
+/// An amount as it is written in a Swedish recipe: 2½, 0,3 or 125.
+String amountText(double amount) {
+  if (amount >= 20) return amount.round().toString();
+  final quarters = (amount * 4).round();
+  if (quarters > 0 && (amount - quarters / 4).abs() < 0.04) {
+    final whole = quarters ~/ 4;
+    return '${whole == 0 ? '' : whole}${const ['', '¼', '½', '¾'][quarters % 4]}';
+  }
+  return amount.toStringAsFixed(amount < 0.1 ? 2 : 1).replaceAll('.', ',');
+}
+
+/// How much, with its unit, or nothing if it is to taste.
+String measure(double? amount, Unit unit) =>
+    amount == null ? '' : '${amountText(amount)} ${unit.label}'.trim();
+
+/// What a ware is called when there is so much of it.
+String wareText(Ware ware, double? amount, Unit unit) =>
+    unit.label.isEmpty && amount != null && amount > 1 ? ware.many : ware.title;
+
+/// Minutes, as 45 min or 1 tim 30 min.
+String timeText(int minutes) {
+  final hours = minutes ~/ 60;
+  final rest = minutes % 60;
+  return [if (hours > 0) '$hours tim', if (rest > 0 || hours == 0) '$rest min'].join(' ');
+}
+%endfile%

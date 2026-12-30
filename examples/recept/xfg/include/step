@@ -1,0 +1,14 @@
+%answers%
+%note% One step, of a recipe or of a guide.
+      RecipeStep(
+        $(dart:text),
+%ifdef:this.minutes#value%
+        minutes: $(minutes),
+%endif%
+%ifdef:this.guide#value%
+        guide: guides[$(dart:$(guide)#name)]!,
+%endif%
+%ifdef:this.picture#value%
+        picture: $(dart:picture),
+%endif%
+      ),
