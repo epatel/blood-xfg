@@ -13,13 +13,14 @@ menu:
 	echo "6 make tools                - agent tools: local changes and updates"
 	echo "7 make tools_update         - update the agent tools, then show what changed"
 	echo "8 make update_phony         - update .PHONY in Makefile"
+	echo "9 make badges               - score the code with aihealth, and draw the badges of the README"
 
 select:
 	read -p ">>> " P ; "$(MAKE)" --no-print-directory menu | grep "^$$P " | cut -d ' ' -f2-3 | bash
 
 .SILENT:
 
-.PHONY: info menu select check test build web commands tools tools_update update_phony
+.PHONY: info menu select check test build web commands tools tools_update update_phony badges
 
 # One build is shared by the scripts, which then run at the same time.
 check: test
@@ -63,3 +64,6 @@ update_phony:
 	sed -i.bak "s/^\.PHONY:.*/.PHONY: $$targets/" Makefile && \
 	echo "Updated .PHONY: $$targets" && \
 	rm -f Makefile.bak
+
+badges:
+	python3 docs/badges.py

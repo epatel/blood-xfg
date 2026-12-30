@@ -21,6 +21,8 @@ const pictures = [
   ['preview', `${plain}/node?path=kinds.web.port`, 640, [set('[aria-label="Value of kinds.web.port"]', '8080'), press('Preview')]],
   ['template', `${plain}/template?name=header`, 560, [set('textarea', '# Made by xfg. Edit the model instead.\n# Runs at $(site.host)\n')]],
   ['file', `${plain}/file?name=nginx%2Fshop.conf`, 620, [`[...document.querySelectorAll('pre *')].filter(x => x.textContent.trim() === '80').pop().click()`]],
+  ['picture', `${pages}/file?name=sites.svg`, 540],
+  ['markdown', `${pages}/file?name=README.md`, 540],
   ['pages', `${pages}/`, 430],
   ['form', `${pages}/ui?view=ui.sites&item=site.shop`, 640],
 ];

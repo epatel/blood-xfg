@@ -38,6 +38,52 @@ $(this#name),$(url)
 %endfile%
 END
 
+cat > map <<'END'
+%note% The sites, drawn: a row for each.
+%file:sites.svg%
+%set:HEIGHT=$(calc:($(site#num)-1)*90+20)%
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 $(HEIGHT)" width="640" font-family="Georgia, serif">
+<rect width="640" height="$(HEIGHT)" fill="#f4efe6"/>
+%set:MIDDLE=$(calc:$(HEIGHT)/2)%
+%set:Y=20%
+%block:site%
+%ifdef:url%
+<path d="M200 $(MIDDLE) C270 $(MIDDLE) 270 $(calc:$(Y)+35) 340 $(calc:$(Y)+35)" fill="none" stroke="#4f7f8c" stroke-width="3"/>
+<rect x="340" y="$(Y)" width="270" height="70" rx="8" fill="#4f7f8c"/>
+<text x="360" y="$(calc:$(Y)+31)" font-size="20" fill="#f4efe6">$(this#name)</text>
+<text x="360" y="$(calc:$(Y)+54)" font-size="14" fill="#f4efe6">port $(port)</text>
+%set:Y=$(calc:$(Y)+90)%
+%endif%
+%endblock%
+<rect x="30" y="$(calc:$(MIDDLE)-35)" width="170" height="70" rx="8" fill="#c8553d"/>
+<text x="115" y="$(calc:$(MIDDLE)+7)" font-size="20" text-anchor="middle" fill="#f4efe6">$(site.host)</text>
+</svg>
+%endfile%
+END
+cat > readme <<'END'
+%file:README.md%
+# Our sites
+
+All of them run on **$(site.host)**.
+
+| Site | Port | Address |
+|---|---|---|
+%block:site%
+%ifdef:url%
+| $(this#name) | $(port) | [$(url)]($(url)) |
+%endif%
+%endblock%
+
+## Each on its own
+
+%block:site%
+%ifdef:url%
+- `$(this#name)` listens on port $(port), and logs to `/var/log/$(this#name).log`
+%endif%
+%endblock%
+%endfile%
+END
+
 export XFG_DB=plain.db
 "$XFG" init
 "$XFG" do <<'END'
@@ -89,6 +135,8 @@ set ui.sites.show 'port, url'
 set ui.sites.inside.features.title Features
 set ui.sites.inside.features.of features
 set ui.sites.inside.features.pick features
+template put map map --entry
+template put readme readme --entry
 END
 "$XFG" check
 XFG_DB=pages.db "$XFG" check

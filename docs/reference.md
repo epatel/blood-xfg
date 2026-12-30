@@ -337,11 +337,12 @@ worked out on a page.
 "Files" lists what `gen` would write and which templates each file comes from. Templates are edited there too,
 and what the files become is shown while you type. "Preview" next to a value does the same for a value: it
 makes the change, generates everything, shows the lines that differ, and takes the change back. Nothing is
-saved until "Save", and the browser never writes the files themselves; that is for `xfg gen`.
+saved until "Save", and the files themselves are written only by `xfg gen`, or by ["Generate"](#writing-the-files-from-the-browser).
 
 A file whose name ends with `.md` is shown formatted, with its headings, lists and tables, and "Show as text" has it as it is
 written. HTML in it is not used, only shown, and a link tells where it leads when you point at it.
-A file whose name ends with `.svg` is drawn, and "Show as text" has the text to click in. Scripts in it are not run, and what it asks for from elsewhere is not fetched.
+A file whose name ends with `.svg` is drawn, and "Show as text" has the text to click in. Scripts in it are not run, and what it
+asks for from elsewhere is not fetched.
 
 Click anything in a file to see what made it: the value it comes from and where that is set, the node it was
 made for, the conditions it depends on, and the line of the template. What is underlined comes from the model.

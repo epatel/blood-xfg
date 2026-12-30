@@ -53,7 +53,8 @@ Try one before it is done: `xfg try do examples/complete_demo/changes/cowbell.do
 | What is in a file that a value points at | [`entry/web`](entry/web), with the badge and the text |
 | Every command, with undo, renaming and going back to text | [`tour.sh`](tour.sh) |
 
-In the browser, also try: click something in a file under "Files" to see what made it and change it there, "Where it ends up" on
+In the browser, also try: `art/cover.svg` and `README.md` under "Files", which are shown as what they are. "Show as text" has
+their text. Click something in a file to see what made it and change it there, "Where it ends up" on
 the page of a sound, "Preview" after turning a knob, and "Generate".
 
 ## Is it complete?

@@ -1,5 +1,8 @@
 # xfg
 
+[![Code health by aihealth](docs/img/aihealth.svg)](https://github.com/epatel/ai-health)
+[![Made with Claude](docs/img/claude.svg)](https://claude.com/claude-code)
+
 ![One point of light at a glass prism spreads into many rays, each ending in a point of its own.](docs/img/hero.jpg)
 
 ## TL;DR
@@ -120,7 +123,8 @@ blood build xfg.web.main -o xfg-web
 </picture>
 
 Click anything in a generated file to see what made it, and change it there: for this one, or for all that inherit it.
-Every line that would change, in all files, is shown before it is saved. There are also forms for the values with
+Every line that would change, in all files, is shown before it is saved. Markdown files are shown formatted, and SVG files
+are drawn. There are also forms for the values with
 their rules, an editor for the templates, and pages that the model itself describes for those who shouldn't have to
 know it. The [reference](docs/reference.md#in-the-browser) tells about all of it.
 
@@ -137,4 +141,4 @@ refuses a `match` that leaves a command out. Without `--write`, the script check
 date, that [`cards/xfg.md`](cards/xfg.md) is what `xfg card` prints, and that an xfg built from the generated file generates the same file again.
 
 The pictures of the editor are taken by `sh docs/pictures.sh`, and `python3 docs/check.py` runs the commands in this page
-and in the guide to see that they still give what is shown.
+and in the guide to see that they still give what is shown. `make badges` scores the code again for the badge at the top.
