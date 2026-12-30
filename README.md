@@ -142,3 +142,8 @@ date, that [`cards/xfg.md`](cards/xfg.md) is what `xfg card` prints, and that an
 
 The pictures of the editor are taken by `sh docs/pictures.sh`, and `python3 docs/check.py` runs the commands in this page
 and in the guide to see that they still give what is shown. `make badges` scores the code again for the badge at the top.
+
+## License
+
+[PolyForm Noncommercial 1.0.0](LICENSE.md): use it, change it and share it for anything that isn't commercial. For commercial use, ask
+first. The editor contains [highlight.js](https://highlightjs.org), which has a [BSD license](web/highlight-LICENSE) of its own.
