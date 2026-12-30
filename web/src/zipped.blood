@@ -1,0 +1,49 @@
+namespace xfg.web
+
+/// What the zip is called: as the database, `shop.zip` for `shop.db`.
+fn zip_name(db: str) -> str {
+    let stem = if db.ends_with(".db") { db[0..db.len() - 3] } else { db[0..db.len()] }
+    let out = ""
+    for i in 0..stem.len() {
+        let c = stem.byte(i)
+        // Those would have to be written in a special way in the header.
+        let special = c <= ' ' || c > '~' || c == '"' || c == '\\'
+        out.push(if special { "-" } else { stem[i..i + 1] })
+    }
+    "${if out.is_empty() { "files" } else { out }}.zip"
+}
+
+/// All files in one, as `xfg gen` would write them.
+fn zip_of(files: Vec<xfg.OutFile>) -> Vec<u8> fails { xfg.Error } {
+    let all = zip.Archive.new()
+    for file in files {
+        try { zip.Archive.put(mut all, file.path, std.bytes.of_str(file.text), .Deflated)? } catch {
+            e => fail xfg.error(.Refused, "'${file.path}' can't be in a zip: $e")
+        }
+    }
+    all.to_bytes()
+}
+
+/// The files to save, once nothing is left to fix, which is when `xfg gen` writes them.
+fn download(x: ToFix, db: str) -> http.Response fails { xfg.Error } {
+    if count_to_fix(x) > 0 {
+        fail xfg.error(.Refused, "there is something to fix first")
+    }
+    if x.made.is_empty() {
+        fail xfg.error(.NotFound, "files; no template makes one")
+    }
+    http.Response.bytes(200, zip_of(x.made)?).with_content_type("application/zip").with_header("Content-Disposition", "attachment; filename=\"${zip_name(db)}\"")
+}
+
+/// Where to get the zip, or why there is none now.
+fn zip_link(mut b: html.Buffer, f: Frame) -> () {
+    b.open("p", [])
+    if f.to_fix == 0 {
+        b.element("a", [("href", "/files.zip"), ("download", "")], "Download all as a zip")
+    } else {
+        b.text("They can be downloaded as a zip once nothing is left ")
+        b.element("a", [("href", "/problems")], "to fix")
+        b.text(".")
+    }
+    b.close("p")
+}

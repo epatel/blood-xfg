@@ -294,6 +294,7 @@ fn show(id: u32, query: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sy
             }
             fail xfg.error(.NotFound, if made.wrong.is_empty() { "file '$name'" } else { "file '$name'; the files can't be made: ${made.wrong}" })
         }
+        47 => download(to_fix(xfg.load_with_files()?, xfg.templates()?)?, xfg.Home.name())?
         46 => picture(text_in(query, "name"))?
         8 => show_template(text_in(query, "name"), did_in(query))?
         0 => show_tab(text_in(query, "tab"), did_in(query))?
@@ -829,6 +830,7 @@ pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock, std.sys.Fs, x
         b.add(.Post, "/rule", 15)?
         b.add(.Post, "/note", 44)?
         b.add(.Get, "/files", 6)?
+        b.add(.Get, "/files.zip", 47)?
         b.add(.Get, "/file", 7)?
         b.add(.Get, "/picture", 46)?
         b.add(.Get, "/reach", 35)?

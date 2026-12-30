@@ -136,6 +136,7 @@ fn files_page(f: Frame, made: xfg.Made, lib: Vec<xfg.Template>) -> html.Html fai
         b.element("p", [], "No files yet. A template makes one with a line %file:NAME% and, after the text, %endfile%.")
     } else {
         b.element("p", [("class", "lead")], "The model makes ${count_of(made.files.len(), "file", "files")} as it is now. Open one to see what each part of it comes from, and to change that.")
+        zip_link(mut b, f)
     }
     b.element("h2", [], "Templates")
     folders(mut b, "templates", [Item { path: x.name.clone(), link: template_link(x.name), note: about_template(x) } for x in lib])

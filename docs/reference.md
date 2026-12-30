@@ -339,6 +339,9 @@ and what the files become is shown while you type. "Preview" next to a value doe
 makes the change, generates everything, shows the lines that differ, and takes the change back. Nothing is
 saved until "Save", and the files themselves are written only by `xfg gen`, or by ["Generate"](#writing-the-files-from-the-browser).
 
+"Download all as a zip" gives all files in one, the same as `xfg gen` would write, and named as the database. As with `gen`, nothing
+can be left to fix. What a script of `--script` does to the files afterwards is not in it.
+
 A file whose name ends with `.md` is shown formatted, with its headings, lists and tables, and "Show as text" has it as it is
 written. HTML in it is not used, only shown, and a link tells where it leads when you point at it.
 A file whose name ends with `.svg` is drawn, and "Show as text" has the text to click in. Scripts in it are not run, and what it
