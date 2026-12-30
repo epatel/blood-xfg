@@ -1,6 +1,6 @@
 # xfg reference
 
-The finer points, each in its place. [The guide](index.html) explains the same things with examples and pictures, and the
+The finer points, each in its place. [The guide](https://epatel.github.io/blood-xfg/) explains the same things with examples and pictures, and the
 [README](../README.md) is where to begin.
 
 - [The tree](#the-tree)

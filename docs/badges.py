@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Draws the badges at the top of the README: python3 docs/badges.py. They are files here, since shields.io can't read the
-score of a private repository. It needs aihealth, and its Blood grammar in ~/blood-grammar or on $PYTHONPATH."""
+"""Draws the badges at the top of the README and the guide: python3 docs/badges.py. They are files here, so that
+no other service is asked for them. It needs aihealth, and its Blood grammar in ~/blood-grammar or on $PYTHONPATH."""
 import json, os, subprocess, sys
 from html import escape
 from pathlib import Path

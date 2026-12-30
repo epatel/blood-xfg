@@ -13,7 +13,7 @@ menu:
 	echo "6 make tools                - agent tools: local changes and updates"
 	echo "7 make tools_update         - update the agent tools, then show what changed"
 	echo "8 make update_phony         - update .PHONY in Makefile"
-	echo "9 make badges               - score the code with aihealth, and draw the badges of the README"
+	echo "9 make badges               - score the code with aihealth, and draw the badges of the README and the guide"
 
 select:
 	read -p ">>> " P ; "$(MAKE)" --no-print-directory menu | grep "^$$P " | cut -d ' ' -f2-3 | bash

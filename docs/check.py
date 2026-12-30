@@ -66,10 +66,12 @@ reference = (root / "docs/reference.md").read_text()
 for name, text in [("README.md", readme), ("docs/reference.md", reference), ("docs/index.html", guide)]:
     for link in re.findall(r'\]\(([^)\s]+)\)|(?:href|src|srcset)="([^"]+)"', text):
         link = html.unescape(link[0] or link[1])
-        if re.match(r"https?:|data:", link):
+        # The guide is a web page of its own, so it links to the repository. Those files have to be here.
+        ours = re.match(r"https://github\.com/epatel/blood-xfg/(?:tree|blob)/main/(.*)", link)
+        if not ours and re.match(r"https?:|data:", link):
             continue
-        path, _, anchor = link.partition("#")
-        there = (root / name).parent / path if path else root / name
+        path, _, anchor = (ours[1] if ours else link).partition("#")
+        there = root / path if ours else (root / name).parent / path if path else root / name
         if not there.exists() or (anchor and anchor not in anchors(there.read_text())):
             wrong.append(f"{name}: the link {link} leads nowhere")
 

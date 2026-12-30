@@ -68,8 +68,7 @@ Values come from both. This goes on in the same database:
 
 ## Where to read more
 
-- [The guide](docs/index.html) goes through it all with examples and pictures. GitHub shows only its source, so open it in a
-  browser from a copy of the repository.
+- [The guide](https://epatel.github.io/blood-xfg/) goes through it all with examples and pictures. Its source is `docs/index.html`.
 - [The reference](docs/reference.md) has the finer points: references, templates, rules, the browser, history and text.
 - [The card](cards/xfg.md) is a page for agents, and a quick one for anyone. `xfg card` prints it.
 - `xfg --help` lists the commands, and `xfg COMMAND --help` tells about one.
