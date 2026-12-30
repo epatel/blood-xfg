@@ -1,10 +1,10 @@
-// Drives a Chrome without a window for docs/pictures.sh: node pictures.mjs FOLDER EDITOR EDITOR-WITH-PAGES
+// Drives a Chrome without a window for docs/pictures.sh: node pictures.mjs FOLDER EDITOR EDITOR-WITH-PAGES EDITOR-OF-THE-FESTIVAL
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const [folder, plain, pages] = process.argv.slice(2);
+const [folder, plain, pages, festival] = process.argv.slice(2);
 const chrome = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const wait = ms => new Promise(done => setTimeout(done, ms));
 
@@ -24,6 +24,7 @@ const pictures = [
   ['picture', `${pages}/file?name=sites.svg`, 540],
   ['markdown', `${pages}/file?name=README.md`, 540],
   ['pages', `${pages}/`, 430],
+  ['festival', `${festival}/ui?view=ui.days.inside.concerts&item=days.friday.concerts.A`, 940],
   ['form', `${pages}/ui?view=ui.sites&item=site.shop`, 640],
 ];
 

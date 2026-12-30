@@ -3,6 +3,7 @@
 The finer points, each in its place. [The guide](index.html) explains the same things with examples and pictures, and the
 [README](../README.md) is where to begin.
 
+- [The tree](#the-tree)
 - [Text, numbers, true and false, lists](#text-numbers-true-and-false-lists)
 - [References](#references)
 - [Notes](#notes)
@@ -16,6 +17,122 @@ The finer points, each in its place. [The guide](index.html) explains the same t
 - [History](#history)
 - [Upgrades](#upgrades)
 - [Text](#text)
+
+## The tree
+
+A model is a tree of nodes. A path, such as `site.shop.port`, names one of them. What is stored in a node is attributes, each a name and a
+value:
+
+| Written | Is |
+|---|---|
+| `site.shop.port` | the node, and its value, which is the attribute `value` |
+| `site.shop.port#unit` | another attribute of it. Any name will do, and `$(site.shop.port#unit)` reads it |
+| `site.shop#isa` | the kind of the node, set with `xfg isa` |
+| `site.shop#note` | why it is as it is, see [Notes](#notes) |
+| `site.shop.port#form-min` and others | rules for the value, see [Rules for values](#rules-for-values) |
+| `#name` `#path` `#num` `#subitems` | worked out, and not stored: the last name of the path, all of it, how many nodes are in it, and their names |
+| `#content` | the text of the [file that the value points at](#files-that-values-point-at) |
+
+A name can have letters of any language, digits, `-` and `_`. It can't have a space or any of `. # = $ ( ) { } " % ^ , : \`, and not be `this`. A
+node needs no value, and what a path goes through is made when it is needed.
+
+```console
+$ xfg init
+$ xfg set kinds.web.port 80
+$ xfg set 'kinds.web.port#unit' tcp
+$ xfg set kinds.web.log.level info
+$ xfg set kinds.web.log.days 30
+$ xfg isa kinds.shop kinds.web
+$ xfg set kinds.shop.log.days 90
+$ xfg isa site.books kinds.shop
+$ xfg set site.books.log.level debug
+$ xfg tree
+kinds
+  web
+    port = 80
+    log
+      level = info
+      days = 30
+  shop  (isa kinds.web)
+    log
+      days = 90
+site
+  books  (isa kinds.shop)
+    log
+      level = debug
+$ xfg get 'site.books#subitems'
+port,log
+$ xfg get 'site.books.port#unit'
+tcp
+```
+
+### What a node gets from its kind
+
+A node has all that its kind has, at any depth, and a kind can be a kind of another. A node is of one kind. What is nearest is used: first what is set at the place
+itself, then what its kind has, then the kind of that. Each attribute is looked up by itself, so setting one value leaves the others
+inherited:
+
+```console
+$ xfg get site.books.log.level
+debug
+$ xfg get site.books.log.days
+90
+$ xfg explain site.books.log.days
+site.books.log.days#value = 90
+  from kinds.shop.log.days = 90
+  hides kinds.web.log.days = 30
+```
+
+A node inside can have a kind of its own. That then goes before what the node around it inherits there:
+
+```console
+$ xfg set kinds.quiet.level error
+$ xfg isa site.books.log kinds.quiet
+$ xfg unset site.books.log.level
+$ xfg explain site.books.log.level
+site.books.log.level#value = error
+  from kinds.quiet.level = error
+  hides kinds.web.log.level = info
+$ xfg get site.books.log.days
+90
+```
+
+An inherited node can't be removed at the place that inherits it, only given other values there.
+
+### Commands for the tree
+
+| Command | Does |
+|---|---|
+| `xfg init` | makes a new database, `$XFG_DB` or `xfg.db` |
+| `xfg set PATH VALUE`, `xfg set PATH#ATTR VALUE` | sets a value or an attribute, and makes the nodes on the way |
+| `xfg unset PATH`, `xfg unset PATH#ATTR` | takes away what is set there, so that the inherited one shows. The node stays |
+| `xfg isa PATH KIND` | makes the node one of that kind; a new node if there is none. Without `KIND` it is of none |
+| `xfg rm PATH` | removes a node and all in it, unless it is the kind of something |
+| `xfg rename PATH NAME`, `xfg move PATH BEFORE` | see [Renaming](#renaming) and [Order](#order) |
+| `xfg get PATH` | the value, worked out |
+| `xfg explain PATH` | the value as it is written, the node it comes from, and what that hides |
+| `xfg tree PATH` | what is stored, without what is inherited |
+| `xfg show PATH` | what is known of a node, for someone who hasn't seen the model |
+| `xfg card` | a page for agents: the idea and all commands |
+
+### As text
+
+`xfg export` writes the tree like this, and `xfg import` reads it. `isa` and other attributes are written beside `value`:
+
+```
+kinds {
+  web {
+    port { value = 80 unit = "tcp" }
+  }
+}
+site {
+  # Sold out until May.
+  books {
+    isa = "kinds.web"
+    port { value = 8080 }
+  }
+}
+```
 
 ## Text, numbers, true and false, lists
 
@@ -247,6 +364,162 @@ is wrong if it isn't the line itself, the node or list item it was at, and the l
 xfg: line:1: not found: host, in the value of kinds.web.url (for site.blog; included by part:1, from main:4)
 ```
 
+### Templates by example
+
+These all go with this model:
+
+```console
+$ xfg init
+$ xfg set kinds.web.port 80
+$ xfg set site.host example.org
+$ xfg isa site.shop kinds.web
+$ xfg isa site.blog kinds.web
+$ xfg set site.blog.port 8080
+```
+
+**A file for each node, and one with all of them.** `%ifdef:port%` leaves out `site.host`, which is in the same place. `%iflast%` is for what goes
+between:
+
+```console
+$ xfg template put each /dev/stdin --entry <<'END'
+%block:site%
+%ifdef:port%
+%file:$(this#name).conf%
+listen $(port);
+server_name $(this#name).$(^.host);
+%endfile%
+%endif%
+%endblock%
+%file:ports.txt%
+%block:site%
+%ifdef:port%
+$(port)\
+%ifnlast%
+, \
+%endif%
+%endif%
+%endblock%
+
+%endfile%
+END
+$ xfg gen out
+3 files in out
+$ cat out/blog.conf
+listen 8080;
+server_name blog.example.org;
+$ cat out/ports.txt
+80, 8080
+```
+
+**Conditions**, with a number, a text, a kind and a list:
+
+```console
+$ xfg template put conditions /dev/stdin --entry <<'END'
+%file:conditions.txt%
+%block:site%
+%ifisa:this=kinds.web%
+$(this#name): \
+%if:port<1024%
+needs root, \
+%else%
+needs no root, \
+%endif%
+%ifreal:this.port%
+has its own port, \
+%endif%
+%ifdef:tags%
+is about $(join:tags, and )
+%else%
+is about nothing
+%endif%
+%endif%
+%endblock%
+%endfile%
+END
+$ xfg set site.blog.tags '["news", "it"]' --type list
+$ xfg gen out
+4 files in out
+$ cat out/conditions.txt
+shop: needs root, is about nothing
+blog: needs no root, has its own port, is about news and it
+```
+
+**A template that others include**, which is given a value and answers with another. `%answers:LINE%` lets out only `LINE`:
+
+```console
+$ xfg template put url /dev/stdin <<'END'
+%answers:LINE%
+%note% Gives LINE: the address of the current node, with SCHEME.
+%set:HOST=$(this#name).$(^.host)%
+%set:LINE=$(SCHEME)://$(HOST):$(port)/%
+END
+$ xfg template put addresses /dev/stdin --entry <<'END'
+%file:addresses.json%
+[
+%local:site.shop%
+%include:url|SCHEME=https%
+  $(json:LINE),
+%endlocal%
+%local:site.blog%
+%include:url|SCHEME=http%
+  $(json:LINE)
+%endlocal%
+]
+%endfile%
+END
+$ xfg gen out
+5 files in out
+$ cat out/addresses.json
+[
+  "https://shop.example.org:80/",
+  "http://blog.example.org:8080/"
+]
+```
+
+**Adding to a file** that another template has begun. Templates run in the order of their names, and `each` comes before `more`. `%file:` begins the
+file anew, so what is added before that is lost:
+
+```console
+$ xfg template put more /dev/stdin --entry <<'END'
+%file+:ports.txt%
+and that is all
+%endfile%
+END
+$ xfg gen out
+5 files in out
+$ cat out/ports.txt
+80, 8080
+and that is all
+```
+
+**Stopping with a message**, when something is wrong that no rule can say:
+
+```console
+$ xfg template put stop /dev/stdin --entry <<'END'
+%block:site%
+%ifdef:port%
+%ifeq:port=22%
+%fail:$(this#name) can't use the port of ssh%
+%endif%
+%endif%
+%endblock%
+END
+$ xfg try set site.shop.port 22
+Only tried: nothing is saved.
+The files can't be made then: stop:4: refused: shop can't use the port of ssh (for site.shop)
+xfg: with this there is something to fix
+```
+
+### Commands for templates
+
+| Command | Does |
+|---|---|
+| `xfg template put NAME FILE` | stores a file as a template. `--entry` has `gen` run it, and `--part` makes it one that is only included. Without either it stays as it was, and a new one is only included |
+| `xfg template list` | lists them, with `*` at those that `gen` runs |
+| `xfg template show NAME` | prints one |
+| `xfg template edit NAME` | opens one in `$EDITOR` |
+| `xfg template rm NAME` | removes one |
+
 ## Rules for values
 
 A value can say how it is to be filled in, with attributes that are inherited like everything else, so one
@@ -380,41 +653,171 @@ Files, the lines a preview shows, and templates in the editor have colours when 
 something [highlight.js](https://highlightjs.org) knows. In a template, tags and references have their own.
 That script is part of `xfg-web`; `sh web/highlight.sh VERSION` fetches another version of it.
 
-The model can also describe pages for those who shouldn't have to know it, in a node called `ui`. The first
-tabs then show those, and the model itself is under "Model". Each node in `ui` is a list of what is in a place:
-
-```
-ui {
-  title { value = "Astros app" }
-  screens {
-    title { value = "Screens" }
-    of { value = "screens" }                    # the place
-    new { value = "kinds.screen" }              # its variants are what Add offers
-    show { value = "title, source, icon" }      # columns
-    tab { value = "Look" }                      # the tab it is in
-  }
-}
-```
-
-Each node in the list has a page with a form for its values, where the `form-` rules say what they are called and
-what there is to choose from. `form-kind = "kinds.source"` gives a choice of the nodes of that kind. Lists within
-each one go in `inside`. A list can also be boxes to tick: `pick` offers the nodes in a place, such as a list of
-tags, and `pick_level` those of another list. Values and boxes on a page are saved
-together, as one change, and the page asks before it is left with something unsaved. Choices that depend on
-another value follow it while the page is filled in. [`web/src/ui.blood`](../web/src/ui.blood) starts with all that can be said, and [`examples/astros`](../examples/astros) uses most of it.
-
 The tabs are at the top of every page, with the one that a page belongs to marked, and "To fix" has how much there is. "Add a value" on a
 node's page puts something in it.
 
 At the left of a node's page is the whole model as a tree, as it is stored, and at the left of a file or a template are all of
 them in their folders. What the page is about is marked and open, and what else is open stays so while you go around.
 
-The pages that the model describes have tabs of their own, before the others. Lists with the same `tab` are together in one, and
+The [pages that the model describes](#pages-that-the-model-describes) have tabs of their own, before the others. Lists with the same `tab` are together in one, and
 those without it are in the first, which is called what `ui.title` says. At the left of these pages is what is in the tab: each
 list with its nodes, the one that the page is about marked, and `+` to add one. The title of a list leads to all of it as a table.
 
 "Change this node" on a node's page renames it, sets its kind, moves it among the nodes beside it, or
 deletes it with all that is in it. Renaming and deleting always show first what follows and which files change.
+
+### Pages that the model describes
+
+The model can also describe pages for those who shouldn't have to know it, in a node called `ui`. The first tabs then show those, and
+the model itself is under "Model". Each node in `ui` is a list of what is in a place, or a page about one place. The shortest is this:
+
+```
+ui {
+  screens {
+    of { value = "screens" }
+  }
+}
+```
+
+Each node in the list has a page with a form for its values, where the [`form-` rules](#rules-for-values) say what they are called and
+what there is to choose from: `form-kind = "kinds.source"` gives a choice of the nodes of that kind.
+
+These are for `ui` itself:
+
+| In `ui` | Says |
+|---|---|
+| `title` | what the first tab is called; `Overview` without it |
+| `intro` | a text at the top of that tab |
+
+And these for each list in it:
+
+| Setting | Says |
+|---|---|
+| `of` | the place whose nodes are listed |
+| `at` | instead of `of`: one place, which gets a page of its own |
+| `title`, `help` | what the list is called, and a line about it. Without `title` its name is used: `list_screen` is "List screen" |
+| `tab` | the tab it is in. Lists with the same one are together, and those without it are in the first |
+| `heading` | the value that each node is called by, such as `title`, instead of its name |
+| `show` | the values that are columns in the list, with commas between them |
+| `fields` | the values on the page of each, in that order. Without it, all are there that aren't `form-readonly` |
+| `skip` | names to leave out |
+| `order` | `yes`: each page has a choice of what it comes before |
+| `new` | the kind that "Add" makes. If other kinds beside it are kinds of it, those are offered instead. `plain` makes a node of no kind. Without `new` or `new_from`, nothing can be added |
+| `new_from`, `new_inside` | instead of `new`: a place where each node is a kind to offer, or has one at the path `new_inside` |
+| `naming` | how something new gets its name. `letters`: its kind and a letter, `bandA`, `bandB`. `letter`: only the letter. `kind`: as its kind, so there can be one of each. Without it, the page asks |
+| `name_help` | what to write as the name, where the page asks |
+| `inside` | lists within each node, described in the same way. Their `of` and `at` start at that node, and `this` is the node itself |
+| `for` | in `inside`: only for nodes of these kinds, with commas between them |
+| `pick` | instead of `new`: boxes to tick, one for each node in that place. What is ticked becomes a node in `of` with the same name |
+| `pick_level` | boxes too, for the nodes of another list, given as its path in `ui`. What is ticked becomes a value in `of`, with a letter as its name |
+| `pick_within` | with `pick_level`: a list that both are inside of. Only what is in the same node of that is offered |
+
+This model of a festival uses all of them. `xfg import DIR` reads it from `DIR/model.xfg`:
+
+```xfg
+kinds {
+  concert {
+    title { form-required = "yes" }
+    start { value = "20:00" form-pattern = "[0-2][0-9]:[0-5][0-9]" form-help = "Such as 20:30." }
+    stage { form-kind = "kinds.stage" }
+  }
+  band { isa = "kinds.concert" }
+  dj   { isa = "kinds.concert" start { value = "23:00" } }
+  stage {
+    title    { form-required = "yes" }
+    capacity { value = 200 form-min = 1 }
+  }
+}
+festival {
+  name { value = "Summer sounds" }
+  year { value = 2027 }
+  secret { value = "not for the page" }
+}
+genres { folk { } jazz { } techno { } }
+catalogue {
+  piano  { item { amount { value = 1 } } }
+  lights { item { amount { value = 8 } } }
+}
+stages {
+  meadow { isa = "kinds.stage" title { value = "The meadow" } capacity { value = 900 } gear { lights { isa = "catalogue.lights.item" } } }
+  barn   { isa = "kinds.stage" title { value = "The barn" } }
+  spare  { isa = "kinds.stage" title { value = "Not in use" } }
+}
+days {
+  friday {
+    concerts {
+      A { isa = "kinds.band" title { value = "The Reeds" } stage { value = "stages.meadow" } genres { folk { } } guests { A { value = "Ann on fiddle" } } }
+      B { isa = "kinds.dj" title { value = "Night shift" } stage { value = "stages.barn" } genres { techno { } } }
+    }
+  }
+  saturday { concerts { A { isa = "kinds.band" title { value = "Trio Blue" } stage { value = "stages.barn" } } } }
+}
+ui {
+  title { value = "Festival" }
+  intro { value = "What is played, when and where." }
+  about {
+    title { value = "About" }
+    at { value = "festival" }                              # one place, and not a list
+    fields { value = "name, year" }                        # only these, in this order
+  }
+  days {
+    of { value = "days" }
+    new { value = "plain" }                                # Add makes a node of no kind
+    name_help { value = "a weekday" }
+    inside {
+      concerts {
+        title { value = "Concerts" }
+        help { value = "In the order they are played." }
+        of { value = "concerts" }                          # days.friday.concerts, and so on
+        new { value = "kinds.concert" }                    # Add offers a band or a dj
+        naming { value = "letter" }                        # A, B, C ..
+        heading { value = "title" }                        # and is called what its title says
+        show { value = "start, stage" }
+        order { value = "yes" }
+        inside {
+          genres { of { value = "genres" } pick { value = "genres" } }
+          guests { for { value = "kinds.band" } of { value = "guests" } new { value = "plain" } naming { value = "letter" } }
+          clashes {
+            title { value = "At the same time as" }
+            of { value = "clashes" }
+            pick_level { value = "ui.days.inside.concerts" }
+            pick_within { value = "ui.days" }              # only those of the same day
+          }
+        }
+      }
+    }
+  }
+  stages {
+    tab { value = "Places" }                               # a tab of its own
+    of { value = "stages" }
+    skip { value = "spare" }
+    new { value = "kinds.stage" }
+    heading { value = "title" }
+    show { value = "capacity" }
+    inside {
+      gear {
+        of { value = "gear" }
+        new_from { value = "catalogue" }                   # Add offers piano and lights ..
+        new_inside { value = "item" }                      # .. and makes a kind of catalogue.piano.item
+        naming { value = "kind" }                          # called piano
+        show { value = "amount" }
+      }
+    }
+  }
+}
+```
+
+The page of a concert then has its values, the boxes of `genres` and `clashes`, the list of `guests` since it is a band, and what it
+comes before:
+
+<picture>
+  <source srcset="img/festival-dark.png" media="(prefers-color-scheme: dark)">
+  <img src="img/festival-light.png" width="810" alt="The page of the concert The Reeds, in the tab Festival, with a tab Places beside it. It has fields for title, start and stage, boxes for genres and for what is at the same time, a list of guests, and a choice of what it comes before.">
+</picture>
+
+Values and boxes on a page are saved together, as one change, and the page asks before it is left with something unsaved. Choices
+that depend on another value follow it while the page is filled in. [`examples/astros`](../examples/astros) and
+[`examples/complete_demo`](../examples/complete_demo) have such pages too.
 
 ### Writing the files from the browser
 

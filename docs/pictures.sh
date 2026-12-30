@@ -7,7 +7,7 @@ root=$(dirname "$here")
 XFG=${XFG:-$root/xfg}
 XFG_WEB=${XFG_WEB:-$root/xfg-web}
 work=$(mktemp -d)
-trap 'kill $plain $pages 2> /dev/null || true; rm -r "$work"' EXIT
+trap 'kill $plain $pages $festival 2> /dev/null || true; rm -r "$work"' EXIT
 cd "$work"
 
 cat > header <<'END'
@@ -145,5 +145,13 @@ XFG_DB=pages.db "$XFG" check
 plain=$!
 XFG_DB=pages.db "$XFG_WEB" 8394 > pages.log 2>&1 &
 pages=$!
+# The model that the reference shows.
+mkdir text
+sed -n '/^```xfg$/,/^```$/p' "$here/reference.md" | sed '/^```/d' > text/model.xfg
+export XFG_DB=festival.db
+"$XFG" init
+"$XFG" import text
+"$XFG_WEB" 8397 > festival.log 2>&1 &
+festival=$!
 sleep 1
-node "$here/pictures.mjs" "$here/img" http://localhost:8393 http://localhost:8394
+node "$here/pictures.mjs" "$here/img" http://localhost:8393 http://localhost:8394 http://localhost:8397

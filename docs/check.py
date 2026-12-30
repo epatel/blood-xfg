@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Runs the commands in the README and the guide, and compares what they give with what is shown there. Also looks if
-links lead somewhere, and if the reference has every command, tag and rule: python3 docs/check.py, with ./xfg or $XFG."""
+"""Runs the commands in the README, the guide and the reference, and compares what they give with what is shown there. Also looks if
+links lead somewhere, and if the reference has every tag, rule and page setting: python3 docs/check.py, with ./xfg or $XFG."""
 import html, os, re, subprocess, sys, tempfile
 from pathlib import Path
 
@@ -73,6 +73,27 @@ for name, text in [("README.md", readme), ("docs/reference.md", reference), ("do
         if not there.exists() or (anchor and anchor not in anchors(there.read_text())):
             wrong.append(f"{name}: the link {link} leads nowhere")
 
+# Examples in the reference: each `xfg init` begins a new folder.
+folder = None
+for block in re.findall(r"^```console\n(.*?)\n```$", reference, re.S | re.M):
+    for step in re.split(r"^\$ ", block, flags=re.M)[1:]:
+        command, _, shown = step.partition("\n")
+        if "<<'END'" in command:
+            text, _, shown = shown.partition("\nEND")
+            command, shown = f"{command}\n{text}\nEND", shown.lstrip("\n")
+        if command == "xfg init":
+            folder = place()
+        compare("the reference", command.split("\n")[0], shown.rstrip("\n").split("\n") if shown.strip() else [], run(command, folder.name))
+with place() as folder:
+    Path(folder, "text").mkdir()
+    Path(folder, "text/model.xfg").write_text(re.search(r"^```xfg\n(.*?)^```$", reference, re.S | re.M)[1])
+    compare("the reference", "the model with pages", [], run("xfg init && xfg import text && xfg check", folder))
+pages = reference[reference.index("### Pages that the model describes"):]
+settings = set(re.findall(r'ui_(?:text|list)\(t, \w+, "(\w+)"\)', "".join(p.read_text() for p in (root / "web/src").glob("*.blood"))))
+for word in sorted(settings | {"inside"}):
+    if not re.search(rf"^\|.*`{word}`.*\|.*\|$", pages, re.M):
+        wrong.append(f"docs/reference.md doesn't tell of {word} in ui")
+
 card = subprocess.run([xfg, "card"], capture_output=True, text=True).stdout
 for word in sorted(set(re.findall(r"`#(form-[a-z]+)`", card)) | set(re.findall(r"`(%[a-z]+)[:%]", card))):
     if word not in reference:
@@ -83,6 +104,6 @@ for word in commands:
     if not re.search(rf"<code>{word}</code>", guide):
         wrong.append(f"the guide doesn't tell of the command {word}")
 
-if wrong or not commands:
+if wrong or not commands or not settings:
     sys.exit("\n".join(wrong or ["found no commands"]))
-print(f"ok: the README and the guide show what xfg does, and leave none of the {len(commands)} commands out")
+print(f"ok: the README, the guide and the reference show what xfg does, and leave none of the {len(commands)} commands out")
