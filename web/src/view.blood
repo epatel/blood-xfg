@@ -42,44 +42,68 @@ fn join(path: str, name: str) -> str {
     if path.is_empty() { name.clone() } else { "$path.$name" }
 }
 
+/// The nodes that say something of `attr` at a path, the nearest first.
+fn holders(t: xfg.Tree, path: str, attr: str) -> Vec<u64> fails { xfg.Error } {
+    [id for id in xfg.sources(t, xfg.split_path(path)?) if t.nodes[id].attrs.contains(attr)]
+}
+
 /// The value at `path#attr`, if there is one or a rule asks for one.
 fn row(t: xfg.Tree, label: str, path: str, attr: str) -> Option<Row> fails { xfg.Error } {
-    let has: Vec<u64> = []
-    for id in xfg.sources(t, xfg.split_path(path)?) {
-        if t.nodes[id].attrs.contains(attr) {
-            has.push(id)
-        }
-    }
+    let has = holders(t, path, attr)?
     let r = xfg.Ref { path: path.clone(), attr: attr.clone() }
     let rule = xfg.rule_at(t, r)?
-    let complaint = if has.is_empty() && xfg.in_kind(t, path)? { "" } else { xfg.complaint(t, r, rule)? ?? "" }
-    let place = if attr == "value" { path.clone() } else { "$path#$attr" }
-    let note = if attr == "value" { note_text(t, xfg.split_path(path)?) } else { "" }
+    let is_value = attr == "value"
+    let out = Row { label: label.clone(), place: if is_value { path.clone() } else { "$path#$attr" }, raw: "", result: "", broken: false, rule, complaint: "", own: false, from: "", hides: .None, note: if is_value { note_text(t, xfg.split_path(path)?) } else { "" } }
     if has.is_empty() {
-        return if rule.any { .Some(Row { label: label.clone(), place, raw: "", result: "", broken: false, rule, complaint, own: false, from: "", hides: .None, note }) } else { .None }
+        if !xfg.in_kind(t, path)? {
+            out.complaint = xfg.complaint(t, r, out.rule)? ?? ""
+        }
+        return if out.rule.any { .Some(out) } else { .None }
     }
-    let from = xfg.path_of(t, has[0])
-    let own = from == path
-    let hides: Option<str> = if own && has.len() > 1 { .Some(xfg.path_of(t, has[1])) } else { .None }
-    let raw = if t.nodes[has[0]].attrs.get_view(attr) is .Some(v) { xfg.shown(v) } else { "" }
-    let broken = false
-    let result = try {
+    out.complaint = xfg.complaint(t, r, out.rule)? ?? ""
+    out.from = xfg.path_of(t, has[0])
+    out.own = out.from == path
+    if out.own && has.len() > 1 {
+        out.hides = .Some(xfg.path_of(t, has[1]))
+    }
+    if t.nodes[has[0]].attrs.get_view(attr) is .Some(v) {
+        out.raw = xfg.shown(v)
+    }
+    out.result = try {
         xfg.shown(xfg.typed_value_of(t, r)?)
     } catch {
         e => {
-            broken = true
+            out.broken = true
             xfg.describe(e)
         }
     }
     // What it is called may be wrong too, which is said when its value is as it should be.
-    if own && attr == "value" && complaint.is_empty() {
-        complaint = xfg.wrong_name(t, path)? ?? ""
+    if out.own && is_value && out.complaint.is_empty() {
+        out.complaint = xfg.wrong_name(t, path)? ?? ""
     }
-    .Some(Row { label: label.clone(), place, raw, result, broken, rule, complaint, own, from, hides, note })
+    .Some(out)
 }
 
 /// What the node itself says: its own value and its other attributes.
 fn own_rows(t: xfg.Tree, path: str) -> Vec<Row> fails { xfg.Error } {
+    let out: Vec<Row> = []
+    // Its value comes first, also when it only has rules for one.
+    if row(t, "value", path, "value")? is .Some(r) {
+        // The page has the note already.
+        out.push(Row { note: "", ..r.clone() })
+    }
+    for name in attr_names(t, path)? {
+        if name != "value" && name != xfg.NOTE {
+            if row(t, "#$name", path, name)? is .Some(r) {
+                out.push(r.clone())
+            }
+        }
+    }
+    out
+}
+
+/// The attributes that something is said of at a path, in the order of the alphabet.
+fn attr_names(t: xfg.Tree, path: str) -> Vec<str> fails { xfg.Error } {
     let names: Vec<str> = []
     for id in xfg.sources(t, xfg.split_path(path)?) {
         for name in t.nodes[id].attrs.keys_view() {
@@ -89,27 +113,7 @@ fn own_rows(t: xfg.Tree, path: str) -> Vec<Row> fails { xfg.Error } {
         }
     }
     names.sort()
-    let out: Vec<Row> = []
-    // Its value comes first, also when it only has rules for one.
-    for name in ["value"] {
-        let found = row(t, name, path, name)?
-        if found is .Some(r) {
-            // The page has the note already.
-            let bare = r.clone()
-            bare.note = ""
-            out.push(bare)
-        }
-    }
-    for name in names {
-        if name == "value" || name == xfg.NOTE {
-            continue
-        }
-        let found = row(t, "#$name", path, name)?
-        if found is .Some(r) {
-            out.push(r.clone())
-        }
-    }
-    out
+    names
 }
 
 /// The values one step below the node.

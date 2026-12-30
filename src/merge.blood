@@ -21,21 +21,7 @@ fn facts_of(t: Tree, lib: Vec<Template>) -> Facts {
     let next: Vec<u64> = [0]
     while !next.is_empty() {
         let id = next.pop() ?? 0
-        let path = path_of(t, id)
-        if id != 0 {
-            f.all.insert("node $path", "")
-            f.paths.push(path.clone())
-        }
-        if t.nodes[id].isa is .Some(base) {
-            f.all.insert("isa $path", path_of(t, base))
-        }
-        for name in t.nodes[id].attrs.keys_view() {
-            if t.nodes[id].attrs.get_view(name) is .Some(v) {
-                f.all.insert("attr $path#$name", v.text.clone())
-                f.kinds.insert("attr $path#$name", v.kind)
-            }
-        }
-        f.order.insert(path.clone(), [t.nodes[c].name.clone() for c in t.nodes[id].children])
+        node_facts(t, id, mut f)
         for k in 0..t.nodes[id].children.len() {
             next.push(t.nodes[id].children[t.nodes[id].children.len() - 1 - k])
         }
@@ -44,6 +30,24 @@ fn facts_of(t: Tree, lib: Vec<Template>) -> Facts {
         f.all.insert("template ${x.name}", "${if x.entry { "entry" } else { "include" }}\n${x.body}")
     }
     f
+}
+
+fn node_facts(t: Tree, id: u64, mut f: Facts) -> () {
+    let path = path_of(t, id)
+    if id != 0 {
+        f.all.insert("node $path", "")
+        f.paths.push(path.clone())
+    }
+    if t.nodes[id].isa is .Some(base) {
+        f.all.insert("isa $path", path_of(t, base))
+    }
+    for name in t.nodes[id].attrs.keys_view() {
+        if t.nodes[id].attrs.get_view(name) is .Some(v) {
+            f.all.insert("attr $path#$name", v.text.clone())
+            f.kinds.insert("attr $path#$name", v.kind)
+        }
+    }
+    f.order.insert(path.clone(), [t.nodes[c].name.clone() for c in t.nodes[id].children])
 }
 
 /// What a text says, found out by reading it into a database of its own.
@@ -115,15 +119,8 @@ pub fn merge_text(last: Vec<OutFile>, there: Vec<OutFile>) -> Merge needs { sql.
     let base = facts_in(last)?
     let theirs = facts_in(there)?
     let mine = facts_of(load_stored()?, templates()?)
-    let names: Vec<str> = []
-    for name in theirs.all.keys_view() {
-        names.push(name.clone())
-    }
-    for name in base.all.keys_view() {
-        if !theirs.all.contains(name) {
-            names.push(name.clone())
-        }
-    }
+    let names = [name.clone() for name in theirs.all.keys_view()]
+    names.append_move([name.clone() for name in base.all.keys_view() if !theirs.all.contains(name)])
     let takings: Vec<Taking> = []
     for name in names {
         if same_fact(base, theirs, name) || same_fact(theirs, mine, name) {
@@ -133,8 +130,9 @@ pub fn merge_text(last: Vec<OutFile>, there: Vec<OutFile>) -> Merge needs { sql.
     }
     let moved: Vec<str> = []
     for path in theirs.order.keys_view() {
+        let theirs_only = reordered(base, theirs, path) && !reordered(base, mine, path)
         // The order that was made here stays.
-        if mine.order.contains(path) && reordered(base, theirs, path) && !reordered(base, mine, path) && reordered(mine, theirs, path) {
+        if theirs_only && mine.order.contains(path) && reordered(mine, theirs, path) {
             moved.push(path.clone())
         }
     }
@@ -145,26 +143,25 @@ pub fn merge_text(last: Vec<OutFile>, there: Vec<OutFile>) -> Merge needs { sql.
 fn woven(first: Vec<str>, other: Vec<str>) -> Vec<str> {
     let out = first.clone()
     for k in 0..other.len() {
-        if out.contains(other[k]) {
-            continue
+        if !out.contains(other[k]) {
+            let at = if k > 0 { place_after(out, other[k - 1]) } else { 0 }
+            let next = [out[i].clone() for i in 0..at]
+            next.push(other[k].clone())
+            next.append_move([out[i].clone() for i in at..out.len()])
+            out = next
         }
-        let at: u64 = 0
-        if k > 0 {
-            for i in 0..out.len() {
-                if out[i] == other[k - 1] {
-                    at = i + 1
-                }
-            }
-        }
-        let next: Vec<str> = []
-        for i in 0..out.len() {
-            if i == at { next.push(other[k].clone()) }
-            next.push(out[i].clone())
-        }
-        if at == out.len() { next.push(other[k].clone()) }
-        out = next
     }
     out
+}
+
+/// Where what comes after `name` is, or the start if that isn't there.
+fn place_after(list: Vec<str>, name: str) -> u64 {
+    for i in 0..list.len() {
+        if list[i] == name {
+            return i + 1
+        }
+    }
+    0
 }
 
 /// Every node that something is said of has to be there, with those it is in.
@@ -184,62 +181,64 @@ fn place_of(name: str) -> str {
     if name.starts_with("attr ") { parse_ref(path).path } else { path }
 }
 
-/// Takes their changes. Where both changed something, theirs is taken if it is in `pick`. Run it in a
-/// transaction, in an open change.
-pub fn take_text(m: Merge, pick: Vec<str>) -> () needs { sql.Db } fails { sql.Error, Error } {
-    let want = m.mine.all.clone()
-    let kinds = m.mine.kinds.clone()
+/// What the database is to say.
+struct Wanted {
+    all: Map<str, str>
+    kinds: Map<str, Kind>
+}
+
+/// What is here with their changes in it. Where both changed something, theirs is taken if it is in `pick`.
+fn wanted(m: Merge, pick: Vec<str>) -> Wanted {
+    let w = Wanted { all: m.mine.all.clone(), kinds: m.mine.kinds.clone() }
     for x in m.takings {
         if x.both && !pick.contains(x.fact) {
             continue
         }
         if x.theirs is .Some(v) {
-            want.insert(x.fact.clone(), v.clone())
-            kinds.insert(x.fact.clone(), m.theirs.kinds.get_cloned(x.fact) ?? .Text)
+            w.all.insert(x.fact.clone(), v.clone())
+            w.kinds.insert(x.fact.clone(), m.theirs.kinds.get_cloned(x.fact) ?? .Text)
         } else {
-            let _ = want.remove(x.fact)
+            let _ = w.all.remove(x.fact)
         }
     }
     // A node that they removed stays if there is something in it that they don't know of.
-    let said = [name.clone() for name in want.keys_view() if !name.starts_with("template ")]
+    let said = [name.clone() for name in w.all.keys_view() if !name.starts_with("template ")]
     for name in said {
-        keep_place(mut want, place_of(name))
+        keep_place(mut w.all, place_of(name))
     }
-    let gone: Vec<str> = []
-    for path in m.mine.paths {
-        if !want.contains("node $path") {
-            gone.push(path.clone())
-        }
-    }
+    w
+}
+
+/// What is said here that isn't wanted any more, of those facts that start with `what`.
+fn unwanted(mine: Facts, w: Wanted, what: str) -> Vec<str> {
+    [name.clone() for name in mine.all.keys_view() if name.starts_with(what) && !w.all.contains(name)]
+}
+
+/// Whether something is here already as it is wanted.
+fn is_so_here(mine: Facts, w: Wanted, name: str) -> bool {
+    mine.all.get_cloned(name) == w.all.get_cloned(name) && (mine.kinds.get_cloned(name) ?? .Text) == (w.kinds.get_cloned(name) ?? .Text)
+}
+
+/// Takes their changes. Where both changed something, theirs is taken if it is in `pick`. Run it in a
+/// transaction, in an open change.
+pub fn take_text(m: Merge, pick: Vec<str>) -> () needs { sql.Db } fails { sql.Error, Error } {
+    let w = wanted(m, pick)
     for path in m.theirs.paths {
-        if want.contains("node $path") {
+        if w.all.contains("node $path") {
             let _ = ensure_path(path)?
         }
     }
-    for name in m.mine.all.keys_view() {
-        if name.starts_with("isa ") && !want.contains(name) {
-            clear_isa(place_of(name))?
+    for name in unwanted(m.mine, w, "isa ") {
+        clear_isa(place_of(name))?
+    }
+    for name in w.all.keys_view() {
+        if !is_so_here(m.mine, w, name) {
+            store_fact(w, name)?
         }
     }
-    for name in want.keys_view() {
-        let text = want.get_cloned(name) ?? ""
-        if m.mine.all.get_cloned(name) == .Some(text.clone()) && (m.mine.kinds.get_cloned(name) ?? .Text) == (kinds.get_cloned(name) ?? .Text) {
-            continue
-        }
-        if name.starts_with("isa ") {
-            if !want.contains("node $text") {
-                fail error(.Refused, "'${place_of(name)}' is a '$text', which is removed")
-            }
-            let to = stored_id(text)?
-            let node = stored_id(place_of(name))?
-            let _ = sql"UPDATE node SET isa = $to WHERE id = $node".exec()?
-        } else if name.starts_with("attr ") {
-            let r = parse_ref(name["attr ".len()..name.len()].clone())
-            set_value(stored_id(r.path)?, r.attr, Value { text, kind: kinds.get_cloned(name) ?? .Text })?
-        }
-    }
-    for name in m.mine.all.keys_view() {
-        if name.starts_with("attr ") && !want.contains(name) && !gone.contains(place_of(name)) {
+    let gone = [path.clone() for path in m.mine.paths if !w.all.contains("node $path")]
+    for name in unwanted(m.mine, w, "attr ") {
+        if !gone.contains(place_of(name)) {
             unset(parse_ref(name["attr ".len()..name.len()].clone()))?
         }
     }
@@ -247,35 +246,60 @@ pub fn take_text(m: Merge, pick: Vec<str>) -> () needs { sql.Db } fails { sql.Er
     for k in 0..gone.len() {
         remove(gone[gone.len() - 1 - k])?
     }
-    for name in m.mine.all.keys_view() {
-        if name.starts_with("template ") && !want.contains(name) {
-            remove_template(place_of(name))?
+    take_templates(m.mine, w)?
+    take_order(m, w)?
+    check_taken(w)?
+}
+
+/// Stores what a node is a kind of, or a value. Nodes are there already, and templates are for [[xfg.take_templates]].
+fn store_fact(w: Wanted, name: str) -> () needs { sql.Db } fails { sql.Error, Error } {
+    let text = w.all.get_cloned(name) ?? ""
+    if name.starts_with("isa ") {
+        if !w.all.contains("node $text") {
+            fail error(.Refused, "'${place_of(name)}' is a '$text', which is removed")
         }
+        let to = stored_id(text)?
+        let node = stored_id(place_of(name))?
+        let _ = sql"UPDATE node SET isa = $to WHERE id = $node".exec()?
+    } else if name.starts_with("attr ") {
+        let r = parse_ref(name["attr ".len()..name.len()].clone())
+        set_value(stored_id(r.path)?, r.attr, Value { text, kind: w.kinds.get_cloned(name) ?? .Text })?
     }
-    for name in want.keys_view() {
-        let text = want.get_cloned(name) ?? ""
-        if name.starts_with("template ") && m.mine.all.get_cloned(name) != .Some(text.clone()) {
+}
+
+fn take_templates(mine: Facts, w: Wanted) -> () needs { sql.Db } fails { sql.Error, Error } {
+    for name in unwanted(mine, w, "template ") {
+        remove_template(place_of(name))?
+    }
+    for name in w.all.keys_view() {
+        if name.starts_with("template ") && !is_so_here(mine, w, name) {
+            let text = w.all.get_cloned(name) ?? ""
             let cut = text.find("\n") ?? 0
             put_template(Template { name: place_of(name), body: text[cut + 1..text.len()].clone(), entry: text[0..cut] == "entry" })?
         }
     }
+}
+
+fn take_order(m: Merge, w: Wanted) -> () needs { sql.Db } fails { sql.Error, Error } {
     for path in m.theirs.order.keys_view() {
-        if !path.is_empty() && !want.contains("node $path") {
+        if !path.is_empty() && !w.all.contains("node $path") {
             continue
         }
         let ours = names_in(m.mine, path)
         let others = names_in(m.theirs, path)
-        let names = if m.moved.contains(path) { woven(others, ours) } else { woven(ours, others) }
-        set_order(path, names)?
+        set_order(path, if m.moved.contains(path) { woven(others, ours) } else { woven(ours, others) })?
     }
-    // Checks that what is stored is what was asked for, and that no kind goes in a circle.
+}
+
+/// Checks that what is stored is what was asked for, and that no kind goes in a circle.
+fn check_taken(w: Wanted) -> () needs { sql.Db } fails { sql.Error, Error } {
     let now = facts_of(load_stored()?, templates()?)
-    for name in want.keys_view() {
-        if now.all.get_cloned(name) != want.get_cloned(name) {
+    for name in w.all.keys_view() {
+        if now.all.get_cloned(name) != w.all.get_cloned(name) {
             fail error(.Refused, "'$name' didn't come out as it should; nothing was taken")
         }
     }
-    if now.all.len() != want.len() {
+    if now.all.len() != w.all.len() {
         fail error(.Refused, "something else came along; nothing was taken")
     }
 }

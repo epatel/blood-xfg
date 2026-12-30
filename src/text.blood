@@ -14,27 +14,31 @@ fn quote(value: str) -> str {
     "\"$safe\""
 }
 
-fn write_node(t: Tree, id: u64, indent: str, mut out: str) -> () {
-    let inner = "$indent  "
-    if t.nodes[id].isa is .Some(base) {
-        out.push("${indent}isa = ${quote(path_of(t, base))}\n")
-    }
-    let names = [k.clone() for k in t.nodes[id].attrs.keys_view()]
+/// The attributes of a node, in the order of the alphabet. A note that is written above the node is left out.
+fn write_attrs(n: Node, indent: str, mut out: str) -> () {
+    let names = [k.clone() for k in n.attrs.keys_view()]
     names.sort()
     for name in names {
-        if t.nodes[id].attrs.get_view(name) is .Some(v) {
-            if name == NOTE && as_comment(v, "").is_some() {
-                continue
-            }
+        let .Some(v) = n.attrs.get_view(name) else {
+            continue
+        }
+        if name != NOTE || as_comment(v, "").is_none() {
             out.push("$indent$name = ${if v.kind == .Text { quote(v.text) } else { v.text.clone() }}\n")
         }
     }
+}
+
+fn write_node(t: Tree, id: u64, indent: str, mut out: str) -> () {
+    if t.nodes[id].isa is .Some(base) {
+        out.push("${indent}isa = ${quote(path_of(t, base))}\n")
+    }
+    write_attrs(t.nodes[id], indent, mut out)
     for c in t.nodes[id].children {
         if t.nodes[c].attrs.get_view(NOTE) is .Some(v) {
             out.push(as_comment(v, indent) ?? "")
         }
         out.push("$indent${t.nodes[c].name} {\n")
-        write_node(t, c, inner, mut out)
+        write_node(t, c, "$indent  ", mut out)
         out.push("$indent}\n")
     }
 }
@@ -98,128 +102,177 @@ fn take_notes(text: str, mut notes: Vec<Comment>, mut out: Vec<Event>) -> () {
     notes.clear()
 }
 
-fn parse_text(text: str) -> Vec<Event> fails { Error } {
-    let out: Vec<Event> = []
-    let depth: u64 = 0
-    let notes: Vec<Comment> = []
-    let i = skip_noting(text, 0, mut notes)
-    while i < text.len() {
-        if text.byte(i) == '}' {
-            if depth == 0 {
-                fail bad(text, i, "stray '}'")
-            }
-            depth -= 1
-            take_notes(text, mut notes, mut out)
-            out.push(Event.Close)
-            i = skip_noting(text, i + 1, mut notes)
-            continue
-        }
-        let start = i
-        while i < text.len() && is_word(text.byte(i)) {
-            i += 1
-        }
-        if i == start {
-            fail bad(text, i, "expected a name")
-        }
-        let name = text[start..i].clone()
-        let before = notes.len()
-        let above = first_above(text, notes, start)
-        i = skip_noting(text, i, mut notes)
-        if i < text.len() && text.byte(i) == '{' {
-            depth += 1
-            // What is right above a node is about it, and the rest about the one it is in.
-            let own = said(text, notes, above, before)
-            put_note(said(text, notes, 0, above), mut out)
-            out.push(Event.Open { name })
-            put_note(own, mut out)
-            notes = [notes[k] for k in before..notes.len()]
-            i = skip_noting(text, i + 1, mut notes)
-            continue
-        }
-        if i == text.len() || text.byte(i) != '=' {
-            fail bad(text, i, "expected '{' or '=' after '$name'")
-        }
-        i = skip_noting(text, i + 1, mut notes)
-        if i == text.len() || text.byte(i) != '"' {
-            if i < text.len() && text.byte(i) == '[' {
-                let read = read_list(text, i)?
-                out.push(Event.Attr { name, value: list_value(read.0) })
-                i = skip_noting(text, read.1, mut notes)
-                continue
-            }
-            let from = i
-            while i < text.len() && is_word(text.byte(i)) {
-                i += 1
-            }
-            let found = bare_value(text[from..i].clone())
-            let .Some(v) = found else {
-                fail bad(text, from, "expected a value in quotes, a number, true, false or a list for '$name'")
-            }
-            out.push(Event.Attr { name, value: Value { text: v.text.clone(), kind: v.kind } })
-            i = skip_noting(text, i, mut notes)
-            continue
-        }
-        let read = read_quoted(text, i)?
-        out.push(Event.Attr { name, value: text_value(read.0) })
-        i = skip_noting(text, read.1, mut notes)
+/// How far a text is read.
+struct Parsing {
+    text: view str
+    at: u64
+    /// How many nodes are open.
+    depth: u64
+    /// The comments since the last thing that was read.
+    notes: Vec<Comment>
+    out: Vec<Event>
+}
+
+/// Goes on at `from`, or at what is there after blanks and comments.
+fn go_on(mut p: Parsing, from: u64) -> () {
+    p.at = skip_noting(p.text, from, mut p.notes)
+}
+
+fn is_at_byte(p: Parsing, b: u8) -> bool {
+    p.at < p.text.len() && p.text.byte(p.at) == b
+}
+
+/// The end of the word that starts at `from`.
+fn word_stop(text: str, from: u64) -> u64 {
+    let i = from
+    while i < text.len() && is_word(text.byte(i)) {
+        i += 1
     }
-    if depth > 0 {
+    i
+}
+
+fn parse_text(text: str) -> Vec<Event> fails { Error } {
+    let p = Parsing { text, at: 0, depth: 0, notes: [], out: [] }
+    go_on(mut p, 0)
+    while p.at < text.len() {
+        if is_at_byte(p, '}') { parse_close(mut p)? } else { parse_named(mut p)? }
+    }
+    if p.depth > 0 {
         fail bad(text, text.len(), "missing '}'")
     }
-    take_notes(text, mut notes, mut out)
-    out
+    take_notes(text, mut p.notes, mut p.out)
+    p.out
+}
+
+fn parse_close(mut p: Parsing) -> () fails { Error } {
+    if p.depth == 0 {
+        fail bad(p.text, p.at, "stray '}'")
+    }
+    p.depth -= 1
+    take_notes(p.text, mut p.notes, mut p.out)
+    p.out.push(Event.Close)
+    go_on(mut p, p.at + 1)
+}
+
+/// A name, with what is after it: the start of a node, or the value of an attribute.
+fn parse_named(mut p: Parsing) -> () fails { Error } {
+    let start = p.at
+    let end = word_stop(p.text, start)
+    if end == start {
+        fail bad(p.text, start, "expected a name")
+    }
+    let name = p.text[start..end].clone()
+    let before = p.notes.len()
+    let above = first_above(p.text, p.notes, start)
+    go_on(mut p, end)
+    if is_at_byte(p, '{') {
+        p.depth += 1
+        // What is right above a node is about it, and the rest about the one it is in.
+        let own = said(p.text, p.notes, above, before)
+        put_note(said(p.text, p.notes, 0, above), mut p.out)
+        p.out.push(Event.Open { name })
+        put_note(own, mut p.out)
+        p.notes = [p.notes[k] for k in before..p.notes.len()]
+        go_on(mut p, p.at + 1)
+        return
+    }
+    if !is_at_byte(p, '=') {
+        fail bad(p.text, p.at, "expected '{' or '=' after '$name'")
+    }
+    go_on(mut p, p.at + 1)
+    let read = parse_value(p, name)?
+    p.out.push(Event.Attr { name, value: read.0.clone() })
+    go_on(mut p, read.1)
+}
+
+/// The value that is read next, and where it ends.
+fn parse_value(p: Parsing, name: str) -> (Value, u64) fails { Error } {
+    if is_at_byte(p, '"') {
+        let read = read_quoted(p.text, p.at)?
+        return (text_value(read.0), read.1)
+    }
+    if is_at_byte(p, '[') {
+        let read = read_list(p.text, p.at)?
+        return (list_value(read.0), read.1)
+    }
+    let end = word_stop(p.text, p.at)
+    let .Some(v) = bare_value(p.text[p.at..end].clone()) else {
+        fail bad(p.text, p.at, "expected a value in quotes, a number, true, false or a list for '$name'")
+    }
+    (v, end)
 }
 
 /// Adds `.xfg` texts to the model. `isa` may point at anything in any of them. The original's
 /// `filename` attributes are dropped, since nothing is saved per file any more. Comments become notes.
 pub fn read_texts(texts: Vec<str>) -> () needs { sql.Db } fails { sql.Error, Error } {
-    let kinds: Vec<Ref> = []
-    let notes = Map.new<i64, str>()
+    let r = TextReader { ids: [], names: [], kinds: [], notes: Map.new<i64, str>() }
     for text in texts {
-        let ids: Vec<i64> = [0]
-        let names: Vec<str> = []
+        r.ids = [0]
+        r.names = []
         for e in parse_text(text)? {
-            let here = ids[ids.len() - 1]
-            match e {
-                .Open { name } => {
-                    ids.push(ensure_child(here, name)?)
-                    names.push(name.clone())
-                }
-                .Close => {
-                    let _ = ids.pop() ?? 0
-                    let _ = names.pop() ?? ""
-                }
-                .Note { text } => {
-                    note_more(mut notes, here, text)
-                }
-                .Attr { name, value } => {
-                    if name == "isa" {
-                        let base = value.text.clone()
-                        if value.text.starts_with("^.") {
-                            let up = names.clone()
-                            let _ = up.pop() ?? ""
-                            base = std.text.join(relative_path(up, value.text[2..value.text.len()].clone())?, ".")
-                        }
-                        kinds.push(Ref { path: std.text.join(names, "."), attr: base })
-                    } else if name == NOTE && value.kind == .Text {
-                        note_more(mut notes, here, value.text)
-                    } else if name != "filename" {
-                        set_value(here, name, value)?
-                    }
-                }
-            }
+            store_event(mut r, e)?
         }
     }
-    for node in notes.keys_view() {
-        set_value(node, NOTE, text_value(notes.get_cloned(node) ?? ""))?
+    for node in r.notes.keys_view() {
+        set_value(node, NOTE, text_value(r.notes.get_cloned(node) ?? ""))?
     }
-    for k in kinds {
-        let node = stored_id(k.path)?
-        let to = try { stored_id(k.attr)? } catch {
-            Error { .. } => { fail error(.NotFound, "'${k.path}' is a '${k.attr}', which is not stored") }
-            e => { fail e }
-        }
-        let _ = sql"UPDATE node SET isa = $to WHERE id = $node".exec()?
+    for k in r.kinds {
+        store_kind(k)?
     }
     let _ = load()?
+}
+
+/// What is read of texts so far, besides what is stored of it right away.
+struct TextReader {
+    /// The nodes that are open, from the top, and the names of all but the top.
+    ids: Vec<i64>
+    names: Vec<str>
+    /// What each node is a kind of, as `attr`. It may only come later.
+    kinds: Vec<Ref>
+    notes: Map<i64, str>
+}
+
+fn store_event(mut r: TextReader, e: Event) -> () needs { sql.Db } fails { sql.Error, Error } {
+    let here = r.ids[r.ids.len() - 1]
+    match e {
+        .Open { name } => {
+            r.ids.push(ensure_child(here, name)?)
+            r.names.push(name.clone())
+        }
+        .Close => {
+            let _ = r.ids.pop() ?? 0
+            let _ = r.names.pop() ?? ""
+        }
+        .Note { text } => note_more(mut r.notes, here, text)
+        .Attr { name, value } => store_attr(mut r, here, name, value)?
+    }
+}
+
+fn store_attr(mut r: TextReader, node: i64, name: str, value: Value) -> () needs { sql.Db } fails { sql.Error, Error } {
+    if name == "isa" {
+        r.kinds.push(Ref { path: std.text.join(r.names, "."), attr: kind_path(r.names, value.text)? })
+    } else if name == NOTE && value.kind == .Text {
+        note_more(mut r.notes, node, value.text)
+    } else if name != "filename" {
+        set_value(node, name, value)?
+    }
+}
+
+/// The path of a kind. One that starts with `^.` is seen from the node that it is written in.
+fn kind_path(names: Vec<str>, text: str) -> str fails { Error } {
+    if !text.starts_with("^.") {
+        return text.clone()
+    }
+    let up = names.clone()
+    let _ = up.pop() ?? ""
+    std.text.join(relative_path(up, text[2..text.len()].clone())?, ".")
+}
+
+fn store_kind(k: Ref) -> () needs { sql.Db } fails { sql.Error, Error } {
+    let node = stored_id(k.path)?
+    let to = try { stored_id(k.attr)? } catch {
+        Error { .. } => { fail error(.NotFound, "'${k.path}' is a '${k.attr}', which is not stored") }
+        e => { fail e }
+    }
+    let _ = sql"UPDATE node SET isa = $to WHERE id = $node".exec()?
 }

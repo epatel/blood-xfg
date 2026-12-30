@@ -52,77 +52,96 @@ fn text_lines(text: str) -> Vec<str> {
     lines
 }
 
-pub fn compare(old: str, new: str) -> Vec<Line> {
-    let a = text_lines(old)
-    let b = text_lines(new)
+/// Two texts from line `top` on, where they begin to differ: `n` lines of `a` and `m` of `b`.
+@derive(Copy)
+struct Middle {
+    a: view Vec<str>
+    b: view Vec<str>
+    top: u64
+    n: u64
+    m: u64
+}
+
+/// For `x` and `y`, at `x * (m + 1) + y`: how many lines the rests from there have in common, in order.
+fn in_common(q: Middle) -> Vec<u32> {
+    let wide = q.m + 1
+    let out = Vec.filled<u32>((q.n + 1) * wide, 0)
+    for back in 0..q.n {
+        let x = q.n - 1 - back
+        for side in 0..q.m {
+            let y = q.m - 1 - side
+            out[x * wide + y] = if q.a[q.top + x] == q.b[q.top + y] { out[(x + 1) * wide + y + 1] + 1 } else { std.num.max(out[(x + 1) * wide + y], out[x * wide + y + 1]) }
+        }
+    }
+    out
+}
+
+/// The lines of the middle, with as many as can be in both.
+fn compare_middle(q: Middle) -> Vec<Line> {
     let out: Vec<Line> = []
-    let top: u64 = 0
-    while top < a.len() && top < b.len() && a[top] == b[top] {
-        out.push(Line { mark: " ", text: a[top].clone() })
-        top += 1
-    }
-    let tail: u64 = 0
-    while top + tail < a.len() && top + tail < b.len() && a[a.len() - 1 - tail] == b[b.len() - 1 - tail] {
-        tail += 1
-    }
-    let n = a.len() - top - tail
-    let m = b.len() - top - tail
     let i: u64 = 0
     let j: u64 = 0
-    if n * m <= MAX_PAIRS {
-        // common[i, j]: how many lines the rests from i and j have in common, in order.
-        let wide = m + 1
-        let common = Vec.filled<u32>((n + 1) * wide, 0)
-        for back in 0..n {
-            let x = n - 1 - back
-            for side in 0..m {
-                let y = m - 1 - side
-                common[x * wide + y] = if a[top + x] == b[top + y] { common[(x + 1) * wide + y + 1] + 1 } else { std.num.max(common[(x + 1) * wide + y], common[x * wide + y + 1]) }
-            }
-        }
-        while i < n && j < m {
-            if a[top + i] == b[top + j] {
-                out.push(Line { mark: " ", text: a[top + i].clone() })
+    if q.n * q.m <= MAX_PAIRS {
+        let wide = q.m + 1
+        let common = in_common(q)
+        while i < q.n && j < q.m {
+            if q.a[q.top + i] == q.b[q.top + j] {
+                out.push(Line { mark: " ", text: q.a[q.top + i].clone() })
                 i += 1
                 j += 1
             } else if common[(i + 1) * wide + j] >= common[i * wide + j + 1] {
-                out.push(Line { mark: "-", text: a[top + i].clone() })
+                out.push(Line { mark: "-", text: q.a[q.top + i].clone() })
                 i += 1
             } else {
-                out.push(Line { mark: "+", text: b[top + j].clone() })
+                out.push(Line { mark: "+", text: q.b[q.top + j].clone() })
                 j += 1
             }
         }
     }
-    for k in i..n {
-        out.push(Line { mark: "-", text: a[top + k].clone() })
+    out.append_move([Line { mark: "-", text: q.a[q.top + k].clone() } for k in i..q.n])
+    out.append_move([Line { mark: "+", text: q.b[q.top + k].clone() } for k in j..q.m])
+    out
+}
+
+pub fn compare(old: str, new: str) -> Vec<Line> {
+    let a = text_lines(old)
+    let b = text_lines(new)
+    let most = std.num.min(a.len(), b.len())
+    let top: u64 = 0
+    while top < most && a[top] == b[top] {
+        top += 1
     }
-    for k in j..m {
-        out.push(Line { mark: "+", text: b[top + k].clone() })
+    let tail: u64 = 0
+    while top + tail < most && a[a.len() - 1 - tail] == b[b.len() - 1 - tail] {
+        tail += 1
     }
-    for k in 0..tail {
-        out.push(Line { mark: " ", text: a[a.len() - tail + k].clone() })
-    }
+    let out = [Line { mark: " ", text: a[k].clone() } for k in 0..top]
+    out.append_move(compare_middle(Middle { a, b, top, n: a.len() - top - tail, m: b.len() - top - tail }))
+    out.append_move([Line { mark: " ", text: a[k].clone() } for k in a.len() - tail..a.len()])
     out
 }
 
 /// Keeps three lines around each change.
 pub fn shorten(lines: Vec<Line>) -> Vec<Line> {
-    let keep = Vec.filled<bool>(lines.len(), false)
-    for i in 0..lines.len() {
-        if lines[i].mark != " " {
-            for k in (if i > 3 { i - 3 } else { 0 })..std.num.min(i + 4, lines.len()) {
-                keep[k] = true
-            }
-        }
-    }
     let out: Vec<Line> = []
+    // Up to where lines are kept, after the last change, and where the next one is.
+    let until: u64 = 0
+    let next: u64 = 0
+    let was_kept = true
     for i in 0..lines.len() {
-        if keep[i] {
+        while next < lines.len() && (next < i || lines[next].mark == " ") {
+            next += 1
+        }
+        if next == i {
+            until = i + 4
+        }
+        let keep = i < until || (next < lines.len() && next - i <= 3)
+        if keep {
             out.push(lines[i].clone())
-        } else if i == 0 || keep[i - 1] {
+        } else if was_kept {
             out.push(Line { mark: "…", text: "" })
         }
+        was_kept = keep
     }
     out
 }
@@ -231,48 +250,49 @@ pub fn does_well(after: Made, wrong_before: Vec<str>, wrong_after: Vec<str>) -> 
 /// What a change does to the files and to what breaks a rule, as text.
 pub fn tell_effect(before: Made, after: Made, wrong_before: Vec<str>, wrong_after: Vec<str>) -> str {
     let out = ""
-    let list = differences(before.files, after.files)
     if !after.wrong.is_empty() {
         out.push("The files can't be made${if before.wrong == after.wrong { ", with or without this" } else { " then" }}: ${after.wrong}\n")
     } else if !before.wrong.is_empty() {
         out.push("The files can be made again: ${number_of(after.files.len(), "file", "files")}. Without this they can't: ${before.wrong}\n")
-        list.clear()
-    } else if list.is_empty() {
-        out.push("No file would change.\n")
     } else {
-        // Files that are no longer made count too.
-        let total = after.files.len()
-        for d in list {
-            if d.how == "gone" { total += 1 }
-        }
-        out.push("${list.len()} of ${number_of(total, "file", "files")} would change.\n")
+        tell_differences(differences(before.files, after.files), after.files.len(), mut out)
     }
-    if after.wrong.is_empty() {
-        for i in 0..std.num.min(list.len(), TRY_FILES) {
-            let d = list[i]
-            out.push("\n${d.path}${if d.how == "new" { ", a new file" } else if d.how == "gone" { ", no longer made" } else { "" }}\n")
-            for k in 0..std.num.min(d.lines.len(), TRY_LINES) {
-                out.push("${"${d.lines[k].mark} ${d.lines[k].text}".trim_end()}\n")
-            }
-            if d.lines.len() > TRY_LINES {
-                out.push("… ${d.lines.len() - TRY_LINES} more lines\n")
-            }
-        }
-        if list.len() > TRY_FILES {
-            out.push("\nAnd ${number_of(list.len() - TRY_FILES, "more file", "more files")}.\n")
-        }
-    }
-    let worse = [w.clone() for w in wrong_after if !wrong_before.contains(w)]
-    if !worse.is_empty() {
-        out.push("\nThis would then be wrong:\n")
-        for w in worse { out.push("  $w\n") }
-    }
-    let better = [w.clone() for w in wrong_before if !wrong_after.contains(w)]
-    if !better.is_empty() {
-        out.push("\nThis would no longer be wrong:\n")
-        for w in better { out.push("  $w\n") }
-    }
+    tell_values("This would then be wrong", [w.clone() for w in wrong_after if !wrong_before.contains(w)], mut out)
+    tell_values("This would no longer be wrong", [w.clone() for w in wrong_before if !wrong_after.contains(w)], mut out)
     out
+}
+
+/// The files that differ, with their lines. There are `count` after the change.
+fn tell_differences(list: Vec<Difference>, count: u64, mut out: str) -> () {
+    if list.is_empty() {
+        out.push("No file would change.\n")
+        return
+    }
+    // Files that are no longer made count too.
+    let gone = [true for d in list if d.how == "gone"].len()
+    out.push("${list.len()} of ${number_of(count + gone, "file", "files")} would change.\n")
+    for i in 0..std.num.min(list.len(), TRY_FILES) {
+        let d = list[i]
+        out.push("\n${d.path}${if d.how == "new" { ", a new file" } else if d.how == "gone" { ", no longer made" } else { "" }}\n")
+        for k in 0..std.num.min(d.lines.len(), TRY_LINES) {
+            out.push("${"${d.lines[k].mark} ${d.lines[k].text}".trim_end()}\n")
+        }
+        if d.lines.len() > TRY_LINES {
+            out.push("… ${d.lines.len() - TRY_LINES} more lines\n")
+        }
+    }
+    if list.len() > TRY_FILES {
+        out.push("\nAnd ${number_of(list.len() - TRY_FILES, "more file", "more files")}.\n")
+    }
+}
+
+fn tell_values(title: str, list: Vec<str>, mut out: str) -> () {
+    if !list.is_empty() {
+        out.push("\n$title:\n")
+    }
+    for w in list {
+        out.push("  $w\n")
+    }
 }
 
 /// What is wrong with a value that was just set, also in a kind, where [[xfg.problems]] doesn't look.
@@ -280,7 +300,8 @@ pub fn wrong_with(t: Tree, lib: Vec<Template>, r: Ref) -> Option<str> fails { Er
     if wrong_name(t, r.path)? is .Some(what) {
         return .Some(what.clone())
     }
-    let .Some(found) = lookup(t, split_path(r.path)?, r.attr) else {
+    let path = split_path(r.path)?
+    let .Some(found) = lookup(t, path, r.attr) else {
         return .None
     }
     // A note can say anything.
@@ -288,28 +309,33 @@ pub fn wrong_with(t: Tree, lib: Vec<Template>, r: Ref) -> Option<str> fails { Er
         return .None
     }
     if found.value.is_empty() {
-        // In a kind that is for those of it to fill in, unless there was something.
-        let left = in_kind(t, r.path)? || is_new_kind(t, split_path(r.path)?)
-        if r.attr != "value" || (left && !takes_away(t, sources(t, split_path(r.path)?))) {
-            return .None
-        }
-        return complaint(t, r, rule_at(t, r)?)?
+        return wrong_when_empty(t, r, path)?
     }
     if r.attr == EACH {
-        return wrong_each(t, split_path(r.path)?)
+        return wrong_each(t, path)
     }
-    if r.attr == "form-pattern" {
-        let why = wrong_pattern(found.value)
-        if !why.is_empty() && !found.value.contains("$(") {
-            return .Some(why)
-        }
+    let why = if r.attr == "form-pattern" && !found.value.contains("$(") { wrong_pattern(found.value) } else { "" }
+    if !why.is_empty() {
+        return .Some(why)
     }
     if complaint(t, r, rule_at(t, r)?)? is .Some(what) {
         let list = found.kind == .Text && found.value.starts_with("[")
         return .Some(if list { "$what; this is text, and only a list with --type list" } else { what.clone() })
     }
-    if base_at(t, split_path(r.path)?) != .Free || r.attr.starts_with("form-") {
+    if base_at(t, path) != .Free || r.attr.starts_with("form-") {
         return .None
     }
     unworked(t, lib, r)?
+}
+
+/// In a kind an empty value is for those of it to fill in, unless there was something.
+fn wrong_when_empty(t: Tree, r: Ref, path: Vec<str>) -> Option<str> fails { Error } {
+    if r.attr != "value" {
+        return .None
+    }
+    let left = in_kind(t, r.path)? || is_new_kind(t, path)
+    if left && !takes_away(t, sources(t, path)) {
+        return .None
+    }
+    complaint(t, r, rule_at(t, r)?)?
 }

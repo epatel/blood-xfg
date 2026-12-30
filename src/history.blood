@@ -148,32 +148,37 @@ fn brief(json: str) -> str needs { sql.Db } fails { sql.Error } {
 
 fn describe_edit(known: Map<i64, NodeState>, e: Edit, at: str) -> str needs { sql.Db } fails { sql.Error } {
     let name = e.name.clone() ?? ""
-    if e.tab == "template" {
-        let how = if e.old.is_none() { "added" } else if e.new.is_none() { "removed" } else { "changed" }
-        return "template $name $how"
+    match e.tab {
+        "template" => "template $name ${if e.old.is_none() { "added" } else if e.new.is_none() { "removed" } else { "changed" }}"
+        "attr" => describe_value(e, if name == "value" { at.clone() } else { "$at#$name" })?
+        _ => describe_node(known, e, at)?
     }
-    if e.tab == "attr" {
-        let what = if name == "value" { at.clone() } else { "$at#$name" }
-        if e.new is .Some(new) {
-            return if e.old is .Some(old) { "$what: ${brief(old)?} -> ${brief(new)?}" } else { "$what = ${brief(new)?}" }
-        }
+}
+
+fn describe_value(e: Edit, what: str) -> str needs { sql.Db } fails { sql.Error } {
+    let .Some(new) = e.new else {
         return "$what unset, was ${brief(e.old ?? "")?}"
     }
-    if e.old is .Some(old) {
-        if e.new is .Some(new) {
-            let before = node_state(old)?
-            let after = node_state(new)?
-            if before.isa != after.isa {
-                return if after.isa.is_some() { "$at is a ${named(known, after.isa)}" } else { "$at is no longer a ${named(known, before.isa)}" }
-            }
-            if before.name != after.name {
-                return "${if above_of(at).is_empty() { "" } else { "${above_of(at)}." }}${before.name} is now called ${after.name}"
-            }
-            return "$at moved"
-        }
+    if e.old is .Some(old) { "$what: ${brief(old)?} -> ${brief(new)?}" } else { "$what = ${brief(new)?}" }
+}
+
+fn describe_node(known: Map<i64, NodeState>, e: Edit, at: str) -> str needs { sql.Db } fails { sql.Error } {
+    let .Some(old) = e.old else {
+        return "$at added"
+    }
+    let .Some(new) = e.new else {
         return "$at removed"
     }
-    "$at added"
+    let before = node_state(old)?
+    let after = node_state(new)?
+    if before.isa != after.isa {
+        return if after.isa.is_some() { "$at is a ${named(known, after.isa)}" } else { "$at is no longer a ${named(known, before.isa)}" }
+    }
+    if before.name != after.name {
+        let above = above_of(at)
+        return "${if above.is_empty() { "" } else { "$above." }}${before.name} is now called ${after.name}"
+    }
+    "$at moved"
 }
 
 /// What the database says now about the row of an edit, written the same way as `old` and `new`.
@@ -293,21 +298,7 @@ const LOG_LINES: u64 = 8
 pub fn show_log(path: str) -> str needs { sql.Db } fails { sql.Error, Error } {
     let _ = split_path(path)?
     let rows = [n.clone() for n in sql"SELECT change, tab, new IS NULL AS gone, place, note FROM edit ORDER BY id".query_as<Note>()? if path.is_empty() || within(n.place, path)]
-    let removed = Set.new<str>()
-    for n in rows {
-        if n.gone && n.tab == "node" {
-            let _ = removed.insert("${n.change} ${n.place}")
-        }
-    }
-    let notes = Map.new<i64, Vec<str>>()
-    for n in rows {
-        let above = if n.tab == "node" { above_of(n.place) } else { n.place.clone() }
-        if !n.gone || !removed.contains("${n.change} $above") {
-            let list = notes.remove(n.change) ?? []
-            list.push(n.note.clone())
-            notes.insert(n.change, list)
-        }
-    }
+    let notes = notes_by_change(rows)
     let out = ""
     for c in sql"SELECT id, at, what, state FROM change ORDER BY id DESC".query_as<Change>()? {
         if notes.get_view(c.id) is .Some(list) {
@@ -315,13 +306,39 @@ pub fn show_log(path: str) -> str needs { sql.Db } fails { sql.Error, Error } {
             let day = sql"SELECT strftime('%Y-%m-%d %H:%M', $at, 'unixepoch')".scalar<str>()?
             let mark = if c.state == "done" { "" } else { " (undone)" }
             out.push("${c.id}  $day UTC  ${brief_command(c.what)}$mark\n")
-            for i in 0..std.num.min(list.len(), LOG_LINES) {
-                out.push("    ${list[i]}\n")
-            }
-            if list.len() > LOG_LINES {
-                out.push("    and ${list.len() - LOG_LINES} more\n")
+            for line in first_lines(list) {
+                out.push("    $line\n")
             }
         }
+    }
+    out
+}
+
+/// What is told of each change.
+fn notes_by_change(rows: Vec<Note>) -> Map<i64, Vec<str>> {
+    let removed = Set.new<str>()
+    for n in rows {
+        if n.gone && n.tab == "node" {
+            let _ = removed.insert("${n.change} ${n.place}")
+        }
+    }
+    let out = Map.new<i64, Vec<str>>()
+    for n in rows {
+        let above = if n.tab == "node" { above_of(n.place) } else { n.place.clone() }
+        if !n.gone || !removed.contains("${n.change} $above") {
+            let list = out.remove(n.change) ?? []
+            list.push(n.note.clone())
+            out.insert(n.change, list)
+        }
+    }
+    out
+}
+
+/// As many as the log shows, and how many more there are.
+fn first_lines(list: Vec<str>) -> Vec<str> {
+    let out = [list[i].clone() for i in 0..std.num.min(list.len(), LOG_LINES)]
+    if list.len() > LOG_LINES {
+        out.push("and ${list.len() - LOG_LINES} more")
     }
     out
 }
@@ -339,22 +356,26 @@ fn node_name(state: Option<str>) -> str needs { sql.Db } {
 /// What an edit that was taken back left behind.
 fn describe_back(e: Told) -> str needs { sql.Db } fails { sql.Error } {
     let name = e.name.clone() ?? ""
-    if e.tab == "attr" {
-        let what = if name == "value" { e.place.clone() } else { "${e.place}#$name" }
-        return if e.old is .Some(old) { "$what is ${brief(old)?} again" } else { "$what is no longer set here" }
+    match e.tab {
+        "attr" => {
+            let what = if name == "value" { e.place.clone() } else { "${e.place}#$name" }
+            if e.old is .Some(old) { "$what is ${brief(old)?} again" } else { "$what is no longer set here" }
+        }
+        "template" => "template $name ${if e.old.is_none() { "is gone again" } else if e.new.is_none() { "is back" } else { "is as it was before" }}"
+        _ => describe_node_back(e)
     }
-    let what = if e.tab == "template" { "template $name" } else { e.place.clone() }
+}
+
+fn describe_node_back(e: Told) -> str needs { sql.Db } {
     if e.old.is_none() {
         // Not "gone": the place can still be there by inheritance.
-        return if e.tab == "template" { "$what is gone again" } else { "$what is no longer set here" }
+        return "${e.place} is no longer set here"
     }
     if e.new.is_none() {
-        return "$what is back"
+        return "${e.place} is back"
     }
-    if e.tab == "node" && node_name(e.old) != node_name(e.new) {
-        return "${e.place} is called ${node_name(e.old)} again"
-    }
-    if e.tab == "template" { "$what is as it was before" } else { "no longer: ${e.note}" }
+    let was = node_name(e.old)
+    if was != node_name(e.new) { "${e.place} is called $was again" } else { "no longer: ${e.note}" }
 }
 
 @derive(sql.Row)
@@ -373,12 +394,7 @@ pub fn outcome(c: Change) -> Vec<str> needs { sql.Db } fails { sql.Error } {
     let id = c.id
     let back = c.state == "undone"
     let edits = sql"SELECT tab, name, old, new, place, note FROM edit WHERE change = $id ORDER BY id".query_as<Told>()?
-    let whole = Set.new<str>()
-    for e in edits {
-        if e.tab == "node" && (e.new.is_none() || (back && e.old.is_none())) {
-            let _ = whole.insert(e.place.clone())
-        }
-    }
+    let whole = whole_nodes(edits, back)
     let lines: Vec<str> = []
     let told = Set.new<str>()
     for e in edits {
@@ -386,18 +402,30 @@ pub fn outcome(c: Change) -> Vec<str> needs { sql.Db } fails { sql.Error } {
         if back && e.tab == "attr" && !told.insert("${e.place}#${e.name ?? ""}") {
             continue
         }
-        // A node that came or went is told by that alone, not by what it was a kind of too.
-        let part = e.tab == "attr" || (e.old.is_some() && e.new.is_some())
-        let above = if part { e.place.clone() } else { above_of(e.place) }
-        if e.tab == "template" || !whole.contains(above) {
+        if e.tab == "template" || !whole.contains(told_by(e)) {
             lines.push(if back { describe_back(e)? } else { e.note.clone() })
         }
     }
-    let out = [lines[i].clone() for i in 0..std.num.min(lines.len(), LOG_LINES)]
-    if lines.len() > LOG_LINES {
-        out.push("and ${lines.len() - LOG_LINES} more")
+    first_lines(lines)
+}
+
+/// The nodes that went or came back with all that is in them.
+fn whole_nodes(edits: Vec<Told>, back: bool) -> Set<str> {
+    let out = Set.new<str>()
+    for e in edits {
+        let came_back = back && e.old.is_none()
+        if e.tab == "node" && (came_back || e.new.is_none()) {
+            let _ = out.insert(e.place.clone())
+        }
     }
     out
+}
+
+/// The node that tells of an edit too, if that went or came. One that came or went itself is told by that
+/// alone, not by what it was a kind of too.
+fn told_by(e: Told) -> str {
+    let part = e.tab == "attr" || (e.old.is_some() && e.new.is_some())
+    if part { e.place.clone() } else { above_of(e.place) }
 }
 
 fn above_of(place: str) -> str {

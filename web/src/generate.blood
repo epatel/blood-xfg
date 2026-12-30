@@ -219,26 +219,18 @@ fn take_part(mut b: html.Buffer, f: Frame, c: TextCopy) -> () {
         b.element("p", [("class", "wrong")], "It can't be taken into the database: ${c.trouble}")
         return
     }
-    let .Some(m) = c.merge else {
+    if !c.lost {
         return
     }
-    if !c.lost {
+    let .Some(m) = c.merge else {
         return
     }
     b.element("h2", [], "Someone else has changed the text")
     b.element("p", [], "This is what they changed since it was last written from here. Taking it is one change, which can be undone.")
     b.open("form", [("method", "post"), ("action", "/take"), ("class", "take")])
-    hidden(mut b, "id", if f.undo is .Some(u) { "${u.id}" } else { "" })
+    hidden(mut b, "id", latest(f))
     hidden(mut b, "text", text_mark(c.there))
-    let plain: Vec<xfg.Line> = []
-    for x in m.takings {
-        if !x.both && !x.fact.starts_with("template ") {
-            for line in taking_lines(x) { plain.push(line.clone()) }
-        }
-    }
-    for path in m.moved {
-        plain.push(xfg.Line { mark: "+", text: "another order in ${if path.is_empty() { "the model" } else { path }}" })
-    }
+    let plain = model_takings(m)
     if !plain.is_empty() {
         show_lines(mut b, plain)
     }
@@ -250,20 +242,36 @@ fn take_part(mut b: html.Buffer, f: Frame, c: TextCopy) -> () {
     }
     for x in m.takings {
         if x.both {
-            b.open("fieldset", [])
-            b.element("legend", [], "${taking_name(x)} was changed here too")
-            show_lines(mut b, taking_lines(x))
-            for way in [("mine", "Keep what is here"), ("theirs", "Take theirs")] {
-                b.open("label", [])
-                b.void_element("input", [("type", "radio"), ("name", "pick.${x.fact}"), ("value", way.0.clone()), ("required", "")])
-                b.text(way.1)
-                b.close("label")
-            }
-            b.close("fieldset")
+            pick_side(mut b, x)
         }
     }
     b.element("button", [], "Take their changes")
     b.close("form")
+}
+
+/// What only they changed in the model.
+fn model_takings(m: xfg.Merge) -> Vec<xfg.Line> {
+    let out: Vec<xfg.Line> = []
+    for x in m.takings {
+        if !x.both && !x.fact.starts_with("template ") {
+            out.append_move(taking_lines(x))
+        }
+    }
+    for path in m.moved {
+        out.push(xfg.Line { mark: "+", text: "another order in ${if path.is_empty() { "the model" } else { path }}" })
+    }
+    out
+}
+
+/// Asks which to have of something that was changed here too.
+fn pick_side(mut b: html.Buffer, x: xfg.Taking) -> () {
+    b.open("fieldset", [])
+    b.element("legend", [], "${taking_name(x)} was changed here too")
+    show_lines(mut b, taking_lines(x))
+    for way in [("mine", "Keep what is here"), ("theirs", "Take theirs")] {
+        labelled(mut b, [("type", "radio"), ("name", "pick.${x.fact}"), ("value", way.0.clone()), ("required", "")], way.1)
+    }
+    b.close("fieldset")
 }
 
 /// Takes what someone else changed in the text, as one change.
@@ -278,17 +286,7 @@ fn take_changes(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.
     let .Some(m) = c.merge else {
         fail xfg.error(.Refused, "there is nothing to take")
     }
-    let pick: Vec<str> = []
-    for x in m.takings {
-        if x.both {
-            let way = text_in(form, "pick.${x.fact}")
-            if way == "theirs" {
-                pick.push(x.fact.clone())
-            } else if way != "mine" {
-                fail xfg.error(.Refused, "${taking_name(x)} was changed here too; choose which to have")
-            }
-        }
-    }
+    let pick = picked_theirs(m, form)?
     sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } {
         xfg.open_change("web: take what others changed in the text")?
         xfg.take_text(m, pick)?
@@ -296,6 +294,20 @@ fn take_changes(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.
         // From now on theirs is what there was.
         xfg.keep_text(c.there)?
     } }?
+}
+
+/// Of what was changed here too, what is to be as they have it. Each has to be chosen.
+fn picked_theirs(m: xfg.Merge, form: Vec<(str, str)>) -> Vec<str> fails { xfg.Error } {
+    let out: Vec<str> = []
+    for x in [x.clone() for x in m.takings if x.both] {
+        let way = text_in(form, "pick.${x.fact}")
+        if way == "theirs" {
+            out.push(x.fact.clone())
+        } else if way != "mine" {
+            fail xfg.error(.Refused, "${taking_name(x)} was changed here too; choose which to have")
+        }
+    }
+    out
 }
 
 /// What would change in the text, and what others wrote there that would be lost.
@@ -318,18 +330,16 @@ fn generate_page(f: Frame, x: ToFix, c: TextCopy, done: bool) -> html.Html needs
     let b = html.Buffer.new()
     begin(mut b, f)
     b.element("h1", [], "Generate")
-    let out = Target.out()
-    let text = Target.text()
-    if out.is_empty() && text.is_empty() {
+    if Target.out().is_empty() && Target.text().is_empty() {
         b.element("p", [], "To write the files from here, start xfg-web with the folder they go to:")
         b.element("pre", [], "xfg-web --out DIR\nxfg-web --out DIR --script FILE\nxfg-web --out DIR --text DIR")
         b.element("p", [("class", "help")], "FILE is a shell script that is given DIR and writes it, when there is more to do than xfg gen does. With --text the model and templates are written too, for Git.")
         return end(move b)?
     }
-    let n = count_to_fix(x)
     if !done {
         take_part(mut b, f, c)
     }
+    let n = count_to_fix(x)
     if n > 0 {
         b.open("p", [])
         b.text("Nothing can be generated yet. There ${if n == 1 { "is 1 thing" } else { "are $n things" }} ")
@@ -338,10 +348,29 @@ fn generate_page(f: Frame, x: ToFix, c: TextCopy, done: bool) -> html.Html needs
         b.close("p")
         return end(move b)?
     }
-    if !out.is_empty() {
+    where_to(mut b, done)
+    if done {
+        b.open("p", [])
+        b.element("a", [("href", "/generate")], "Compare again")
+        b.close("p")
+        return end(move b)?
+    }
+    generate_form(mut b, f, c)
+    if !Target.text().is_empty() {
+        text_part(mut b, c)
+    }
+    if !Target.out().is_empty() {
+        files_part(mut b, x.made)?
+    }
+    end(move b)?
+}
+
+/// Where the files and the text go, or are when it is done.
+fn where_to(mut b: html.Buffer, done: bool) -> () needs { Target } {
+    if !Target.out().is_empty() {
         b.open("p", [("class", "lead")])
         b.text(if done { "The files are written to " } else { "The files go to " })
-        b.element("code", [], out)
+        b.element("code", [], Target.out())
         if !Target.script().is_empty() {
             b.text(", with ")
             b.element("code", [], Target.script())
@@ -349,49 +378,40 @@ fn generate_page(f: Frame, x: ToFix, c: TextCopy, done: bool) -> html.Html needs
         b.text(".")
         b.close("p")
     }
-    if !text.is_empty() {
+    if !Target.text().is_empty() {
         b.open("p", [("class", "lead")])
         b.text(if done { "The model is written as text to " } else { "The model goes as text to " })
-        b.element("code", [], text)
+        b.element("code", [], Target.text())
         b.text(".")
         b.close("p")
     }
-    if done {
-        b.open("p", [])
-        b.element("a", [("href", "/generate")], "Compare again")
-        b.close("p")
-        return end(move b)?
-    }
-    let before = xfg.Made { files: if out.is_empty() { [] } else { files_in(out)? }, wrong: "", at: "" }
-    let after = xfg.Made { files: if out.is_empty() { [] } else { would_be(x.made)? }, wrong: "", at: "" }
-    let same = xfg.differences(before.files, after.files).is_empty()
+}
+
+fn generate_form(mut b: html.Buffer, f: Frame, c: TextCopy) -> () needs { Target } {
     b.open("form", [("method", "post"), ("action", "/generate"), ("class", "add")])
-    hidden(mut b, "id", if f.undo is .Some(u) { "${u.id}" } else { "" })
+    hidden(mut b, "id", latest(f))
     hidden(mut b, "text", text_mark(c.there))
     if c.lost {
-        b.open("label", [])
-        b.void_element("input", [("type", "checkbox"), ("name", "replace"), ("value", "yes"), ("required", "")])
-        b.text("Replace the text that is there")
-        b.close("label")
+        labelled(mut b, [("type", "checkbox"), ("name", "replace"), ("value", "yes"), ("required", "")], "Replace the text that is there")
     }
     b.element("button", [], "Generate")
     if !Target.script().is_empty() {
         b.element("span", [], "The script may do more than is shown here, such as copying pictures.")
     }
     b.close("form")
-    if !text.is_empty() {
-        text_part(mut b, c)
+}
+
+/// What would change in the files.
+fn files_part(mut b: html.Buffer, made: Vec<xfg.OutFile>) -> () needs { std.sys.Fs, Target } fails { xfg.Error } {
+    let before = xfg.Made { files: files_in(Target.out())?, wrong: "", at: "" }
+    let after = xfg.Made { files: would_be(made)?, wrong: "", at: "" }
+    b.element("h2", [], "The files")
+    if xfg.differences(before.files, after.files).is_empty() {
+        b.element("p", [], "The files there are what the model gives.")
+    } else {
+        b.element("p", [], "This is how the files there would change. What was written in them by hand is lost.")
+        effect(mut b, Turn { before, after }, "", "")
     }
-    if !out.is_empty() {
-        b.element("h2", [], "The files")
-        if same {
-            b.element("p", [], "The files there are what the model gives.")
-        } else {
-            b.element("p", [], "This is how the files there would change. What was written in them by hand is lost.")
-            effect(mut b, Turn { before, after }, "", "")
-        }
-    }
-    end(move b)?
 }
 
 /// Writes the files and the text, unless there is something to fix.
