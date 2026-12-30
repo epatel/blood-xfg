@@ -1,0 +1,131 @@
+namespace xfg
+
+// Where a place ends up in the files, for `xfg uses`.
+
+/// More lines than this are only counted.
+const USES_MAX: u64 = 60
+
+/// A line of a file that something ends up in.
+pub struct EndLine {
+    /// Counts from 1.
+    pub line: u64
+    pub from: u64
+    pub to: u64
+    /// Made of it, and not only there because of it.
+    pub direct: bool
+    /// The line of the template that wrote it, as `NAME:LINE`.
+    pub by: str
+}
+
+/// Where the lines are that a place ends up in, for one file.
+pub struct Ending {
+    pub file: u64
+    pub lines: Vec<EndLine>
+    /// How many parts are made of it.
+    pub parts: u64
+    /// The file has its name from it too.
+    pub named: bool
+}
+
+/// The lines of traced files that are made of a place, there or by inheritance from it.
+pub fn endings(files: Vec<OutFile>, of: str) -> Vec<Ending> {
+    let out: Vec<Ending> = []
+    for i in 0..files.len() {
+        let f = files[i]
+        let lines = lines_of(f, of)
+        let name = Span { from: 0, to: 0, by: f.named.clone(), template: "", line: 0, scope: "", because: [] }
+        let named = made_of(name, of)
+        if !lines.is_empty() || named {
+            let parts: u64 = 0
+            for m in f.marks {
+                if made_of(m, of) { parts += 1 }
+            }
+            out.push(Ending { file: i, lines, parts, named })
+        }
+    }
+    out
+}
+
+fn lines_of(f: OutFile, of: str) -> Vec<EndLine> {
+    let out: Vec<EndLine> = []
+    let line: u64 = 1
+    let from: u64 = 0
+    for m in f.marks {
+        let direct = made_of(m, of)
+        // An empty line has nothing to show there.
+        if m.from == m.to || !(direct || made_for(m, of)) {
+            continue
+        }
+        // The marks are in order, so it is enough to go on from the last one.
+        let end = end_of_line(f.text, from)
+        while end < m.from {
+            from = end + 1
+            line += 1
+            end = end_of_line(f.text, from)
+        }
+        let last = out.len()
+        if last == 0 || out[last - 1].line != line {
+            out.push(EndLine { line, from, to: end, direct, by: "${m.template}:${m.line}" })
+        } else if direct {
+            out[last - 1].direct = true
+        }
+    }
+    out
+}
+
+fn end_of_line(text: str, from: u64) -> u64 {
+    text.find_from("\n", from) ?? text.len()
+}
+
+/// Where to ask instead, when what is of a kind has its own of something.
+fn hidden_by(t: Tree, r: Ref) -> str fails { Error } {
+    let own = [x.clone() for x in in_members(t, r.path)? if !(sources(t, split_path(x) ?? [])).is_empty()]
+    if own.is_empty() {
+        return ""
+    }
+    let some = [own[i].clone() for i in 0..std.num.min(own.len(), 3)]
+    "It is in a kind, and what is of the kind can have its own: xfg uses ${std.text.join(some, ", or ")}\n"
+}
+
+/// The lines of the files that a place ends up in, each with the line of the template that wrote it.
+pub fn show_uses(t: Tree, lib: Vec<Template>, text: str) -> str fails { Error } {
+    let r = parse_ref(text)
+    let _ = must_be(t, r.path)?
+    let files = generate_traced(t, lib)?
+    let all = endings(files, text)
+    if all.is_empty() {
+        return "$text ends up in none of the files, as the model is now.\nIt can still matter as a rule, or where a condition leaves something out.\n${hidden_by(t, r)?}"
+    }
+    let count: u64 = 0
+    let around: u64 = 0
+    for x in all {
+        let direct = [l.line for l in x.lines if l.direct].len()
+        count += direct
+        around += x.lines.len() - direct
+    }
+    let out = "$text ends up in ${number_of(count, "line", "lines")} of ${number_of(all.len(), "file", "files")}"
+    out.push(if around == 0 { ".\n" } else { ", and ${number_of(around, "line marked ~ is", "lines marked ~ are")} there because of it.\n" })
+    // Too much to read says less than where to look.
+    if count + around > USES_MAX {
+        out.push("That is too much to list. In each file, with the first line of it:\n\n")
+        table([(files[x.file].path.clone(), "${number_of(x.lines.len(), "line", "lines")}${if x.lines.is_empty() { "" } else { ", from ${x.lines[0].line}" }}") for x in all], mut out)
+        out.push("\nxfg uses with a path deeper inside of it lists the lines: xfg show $text\n")
+        return out
+    }
+    for x in all {
+        tell_ending(files[x.file], x, mut out)
+    }
+    out.push("\nWhat follows <- is the template and its line: xfg template show NAME\n")
+    out
+}
+
+fn tell_ending(f: OutFile, x: Ending, mut out: str) -> () {
+    out.push("\n${f.path}${if x.named { "  (its name too)" } else { "" }}\n")
+    for i in 0..std.num.min(x.lines.len(), SHOW_MAX) {
+        let l = x.lines[i]
+        out.push("${if l.direct { " " } else { "~" }} ${l.line}: ${on_a_line(f.text[l.from..l.to].clone())}  <- ${l.by}\n")
+    }
+    if x.lines.len() > SHOW_MAX {
+        out.push("  and ${number_of(x.lines.len() - SHOW_MAX, "more line", "more lines")}\n")
+    }
+}

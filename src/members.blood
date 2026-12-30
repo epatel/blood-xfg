@@ -1,0 +1,111 @@
+namespace xfg
+
+// What is of a kind, seen from the kind.
+
+/// The stored nodes that say they are a kind of the one at `path`.
+pub fn members(t: Tree, path: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 1..t.nodes.len() {
+        if t.nodes[i].isa is .Some(base) {
+            if path_of(t, base) == path {
+                out.push(path_of(t, i))
+            }
+        }
+    }
+    out
+}
+
+/// What a node is a kind of, or empty.
+fn kind_at(t: Tree, path: Vec<str>) -> str {
+    for id in sources(t, path) {
+        if t.nodes[id].isa is .Some(base) {
+            return path_of(t, base)
+        }
+    }
+    ""
+}
+
+/// Whether a node is a kind that nothing may be of yet: it is of a kind that it stands beside.
+fn is_new_kind(t: Tree, parts: Vec<str>) -> bool {
+    let up = parts.clone()
+    while !up.is_empty() {
+        let base = split_path(kind_at(t, up)) ?? []
+        let from = sources(t, up)
+        // What isn't there is no kind, but what it would be in can be one.
+        let own = !from.is_empty() && path_of(t, from[0]) == std.text.join(up, ".")
+        let _ = up.pop() ?? ""
+        if own && !base.is_empty() {
+            let _ = base.pop() ?? ""
+            if base == up {
+                return true
+            }
+        }
+    }
+    false
+}
+
+fn join_path(path: str, name: str) -> str {
+    if path.is_empty() { name.clone() } else { "$path.$name" }
+}
+
+/// What is made of a kind, also by way of the kinds that are of it, but not those kinds.
+fn made_of_kind(t: Tree, kind: str) -> Vec<str> fails { Error } {
+    let out: Vec<str> = []
+    let all = members(t, kind)
+    let k: u64 = 0
+    while k < all.len() {
+        let deeper = members(t, all[k])
+        if deeper.is_empty() && !is_new_kind(t, split_path(all[k])?) {
+            out.push(all[k].clone())
+        }
+        for x in deeper {
+            if !all.contains(x) { all.push(x.clone()) }
+        }
+        k += 1
+    }
+    out
+}
+
+/// The place where things of a kind are: where the first is that isn't a kind itself, also for a kind that
+/// this one is of.
+fn usual_place(t: Tree, kind: str) -> str fails { Error } {
+    let from = kind.clone()
+    let seen: Vec<str> = []
+    while !from.is_empty() && !seen.contains(from) {
+        seen.push(from.clone())
+        let made = made_of_kind(t, from)?
+        if !made.is_empty() {
+            return above_of(made[0])
+        }
+        from = kind_at(t, split_path(from)?)
+    }
+    ""
+}
+
+/// The same place in what is of a kind, for a place in the kind.
+fn in_members(t: Tree, path: str) -> Vec<str> fails { Error } {
+    let parts = path.split(".")
+    for k in 0..parts.len() {
+        let top = std.text.join([parts[i].clone() for i in 0..parts.len() - k], ".")
+        if !members(t, top).is_empty() {
+            return ["$x${path[top.len()..path.len()]}" for x in made_of_kind(t, top)?]
+        }
+    }
+    []
+}
+
+/// What one of a kind can be given, because the kind says something about it and has no value for it:
+/// what it has to have, or else the rest.
+fn asked_for(t: Tree, kind: str, required: bool) -> Vec<str> fails { Error } {
+    let out: Vec<str> = []
+    let parts = split_path(kind)?
+    for name in child_names(t, parts) {
+        let inner = parts.clone()
+        inner.push(name.clone())
+        let rule = rule_of(t, std.text.join(inner, "."))?
+        if rule.any && rule.required == required && lookup(t, inner, "value").is_none() {
+            out.push(name.clone())
+        }
+    }
+    out
+}

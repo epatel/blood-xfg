@@ -15,86 +15,115 @@ const RETURN: u8 = 13
 const SPACE: u8 = 32
 const QUOTE: u8 = 34
 const HASH: u8 = 35
+const DOLLAR: u8 = 36
 const APOSTROPHE: u8 = 39
 const BACKSLASH: u8 = 92
+const BACKTICK: u8 = 96
+
+/// How far a text is read.
+struct Reader {
+    text: str
+    at: u64 = 0
+    line: u64 = 1
+    word: std.bytes.Bytes
+    /// In a word, which can be empty, as '' is.
+    inside: bool = false
+    words: Vec<str> = []
+    /// The line that the command begins on.
+    began: u64 = 1
+    out: Vec<Said> = []
+}
 
 /// Reads commands as a shell does, one on each line, with `'…'`, `"…"`, `\` and `#` comments. Nothing is
 /// expanded, so `$(path)` is what it says, and a quoted text can go on over several lines. `xfg` in front
 /// of a command may be left out.
 pub fn read_script(text: str) -> Vec<Said> fails { Error } {
-    let out: Vec<Said> = []
-    let words: Vec<str> = []
-    let word = std.bytes.Bytes.new()
-    // A word can be empty, as '' is.
-    let inside = false
-    let line: u64 = 1
-    let began: u64 = 1
-    let i: u64 = 0
-    while i <= text.len() {
-        let c = if i < text.len() { text.byte(i) } else { NEWLINE }
+    let r = Reader { text: text.clone(), word: std.bytes.Bytes.new() }
+    while r.at <= text.len() {
+        let c = if r.at < text.len() { text.byte(r.at) } else { NEWLINE }
         if c == NEWLINE || c == SPACE || c == TAB || c == RETURN {
-            if inside {
-                words.push(script_word(word, line)?)
-                word.clear()
-                inside = false
-            }
-            if c == NEWLINE {
-                if !words.is_empty() {
-                    let from: u64 = if words[0] == "xfg" { 1 } else { 0 }
-                    out.push(Said { line: began, words: words.slice(from, words.len()) })
-                    words.clear()
-                }
-                line += 1
-            }
-            i += 1
+            end_word(mut r)?
+            if c == NEWLINE { end_command(mut r) }
+            r.at += 1
             continue
         }
-        if words.is_empty() && !inside {
-            began = line
+        if r.words.is_empty() && !r.inside {
+            r.began = r.line
         }
-        if c == HASH && !inside {
-            while i < text.len() && text.byte(i) != NEWLINE {
-                i += 1
-            }
-            continue
+        if c == HASH && !r.inside {
+            r.at = text.find_from("\n", r.at) ?? text.len()
+        } else if c == BACKSLASH {
+            read_escaped(mut r)
+        } else if c == APOSTROPHE || c == QUOTE {
+            read_between(mut r, c)?
+        } else {
+            r.inside = true
+            r.word.push_byte(c)
+            r.at += 1
         }
-        if c == BACKSLASH {
-            if i + 1 < text.len() && text.byte(i + 1) == NEWLINE {
-                line += 1
-            } else {
-                inside = true
-                word.push_byte(if i + 1 < text.len() { text.byte(i + 1) } else { BACKSLASH })
-            }
-            // At the very end there is nothing after it, but the command still has to end.
-            i = std.num.min(i + 2, text.len())
-            continue
-        }
-        inside = true
-        if c != APOSTROPHE && c != QUOTE {
-            word.push_byte(c)
-            i += 1
-            continue
-        }
-        let opened = line
-        i += 1
-        while i < text.len() && text.byte(i) != c {
-            let b = text.byte(i)
-            if b == BACKSLASH && c == QUOTE && i + 1 < text.len() && "\"\\$$`".contains(text[i + 1..text.floor_char_boundary(i + 2)]) && text.is_char_boundary(i + 2) {
-                i += 1
-                b = text.byte(i)
-            }
-            if b == NEWLINE {
-                line += 1
-            }
-            word.push_byte(b)
-            i += 1
-        }
-        if i >= text.len() {
-            fail Error { kind: .Syntax, what: "a quote that isn't closed", at: "line $opened" }
-        }
-        i += 1
     }
-    out
+    r.out.clone()
+}
+
+fn end_word(mut r: Reader) -> () fails { Error } {
+    if r.inside {
+        r.words.push(script_word(r.word, r.line)?)
+        r.word.clear()
+        r.inside = false
+    }
+}
+
+fn end_command(mut r: Reader) -> () {
+    if !r.words.is_empty() {
+        let from: u64 = if r.words[0] == "xfg" { 1 } else { 0 }
+        r.out.push(Said { line: r.began, words: r.words.slice(from, r.words.len()) })
+        r.words.clear()
+    }
+    r.line += 1
+}
+
+/// A backslash and what follows it. At the end of a line, the command goes on in the next.
+fn read_escaped(mut r: Reader) -> () {
+    let next = if r.at + 1 < r.text.len() { r.text.byte(r.at + 1) } else { BACKSLASH }
+    if next == NEWLINE {
+        r.line += 1
+    } else {
+        r.inside = true
+        r.word.push_byte(next)
+    }
+    // At the very end there is nothing after it, but the command still has to end.
+    r.at = std.num.min(r.at + 2, r.text.len())
+}
+
+/// What is between two quotes.
+fn read_between(mut r: Reader, quote: u8) -> () fails { Error } {
+    let opened = r.line
+    r.inside = true
+    r.at += 1
+    while r.at < r.text.len() && r.text.byte(r.at) != quote {
+        if quote == QUOTE && escapes(r.text, r.at) {
+            r.at += 1
+        }
+        let b = r.text.byte(r.at)
+        if b == NEWLINE {
+            r.line += 1
+        }
+        r.word.push_byte(b)
+        r.at += 1
+    }
+    if r.at >= r.text.len() {
+        fail Error { kind: .Syntax, what: "a quote that isn't closed", at: "line $opened" }
+    }
+    r.at += 1
+}
+
+/// Whether there is a backslash that is not to be in the text: between `"`, it only counts before some.
+fn escapes(text: str, at: u64) -> bool {
+    if text.byte(at) != BACKSLASH || at + 1 >= text.len() {
+        return false
+    }
+    let next = text.byte(at + 1)
+    next == QUOTE || next == BACKSLASH || next == DOLLAR || next == BACKTICK
 }
 
 fn script_word(word: std.bytes.Bytes, line: u64) -> str fails { Error } {

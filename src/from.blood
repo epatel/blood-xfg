@@ -19,23 +19,29 @@ pub fn parse_spot(text: str) -> Spot fails { Error } {
     Spot { file: std.text.join(parts, ":"), line: line ?? 1 }
 }
 
-/// Which of the files is meant: the path may go on before it, as in `lib/app.dart`, or be only its end.
-fn meant_file(files: Vec<OutFile>, name: str) -> u64 fails { Error } {
+/// The file with the longest path that `name` ends with.
+fn longest_end(files: Vec<OutFile>, name: str) -> Option<u64> {
     let best: Option<u64> = .None
+    let len: u64 = 0
     for i in 0..files.len() {
         let path = files[i].path
-        if name == path {
-            return i
-        }
-        if name.ends_with("/$path") {
-            let had = if best is .Some(b) { files[b].path.len() } else { 0 }
-            if path.len() > had {
-                best = .Some(i)
-            }
+        if path.len() > len && name.ends_with("/$path") {
+            best = .Some(i)
+            len = path.len()
         }
     }
-    if best is .Some(b) {
-        return b
+    best
+}
+
+/// Which of the files is meant: the path may go on before it, as in `lib/app.dart`, or be only its end.
+fn meant_file(files: Vec<OutFile>, name: str) -> u64 fails { Error } {
+    for i in 0..files.len() {
+        if files[i].path == name {
+            return i
+        }
+    }
+    if longest_end(files, name) is .Some(i) {
+        return i
     }
     let ends = [i for i in 0..files.len() if files[i].path.ends_with("/$name")]
     if ends.len() == 1 {
@@ -85,58 +91,81 @@ fn cover(made: Vec<str>, first: u64, p: u64, len: u64) -> Match {
     Match { from: from ?? k, to: k + 1, sure: true }
 }
 
+/// Lines that differ between a file and what xfg makes, from where they begin up to where they end, in both.
+@derive(Copy)
+struct Gap {
+    there: u64
+    there_end: u64
+    made: u64
+    made_end: u64
+    /// It is one line, and that says the same.
+    same: bool
+}
+
+/// The lines that differ which line `at` of `there` is among.
+fn gap_at(there: Vec<str>, made: Vec<str>, at: u64) -> Gap {
+    let old = std.text.join([squeezed(l) for l in there], "\n")
+    let new = std.text.join([squeezed(l) for l in made], "\n")
+    let g = Gap { there: 0, there_end: 0, made: 0, made_end: 0, same: false }
+    for l in compare("$old\n", "$new\n") {
+        if l.mark == "-" {
+            g.there_end += 1
+        } else if l.mark == "+" {
+            g.made_end += 1
+        } else if g.there_end > at {
+            break
+        } else {
+            g = Gap { there: g.there_end, there_end: g.there_end + 1, made: g.made_end, made_end: g.made_end + 1, same: true }
+            if g.there == at {
+                return g
+            }
+            g = Gap { there: g.there_end, made: g.made_end, same: false, ..g }
+        }
+    }
+    g
+}
+
+/// Where a text is, unless it is there more than once.
+fn only_find(all: str, want: str) -> Option<u64> {
+    let first: Option<u64> = try all.find(want)
+    if first is .Some(p) {
+        let again: Option<u64> = try all.find_from(want, p + 1)
+        if again.is_some() {
+            return .None
+        }
+    }
+    first
+}
+
 fn match_line(there: Vec<str>, made: Vec<str>, at: u64) -> Match {
     let want = bare(there, at, at + 1)
     // When it was only formatted, it says the same in the same order.
     if !want.is_empty() && bare(there, 0, there.len()) == bare(made, 0, made.len()) {
         return cover(made, 0, (bare(there, 0, at)).len(), want.len())
     }
-    let old = std.text.join([squeezed(l) for l in there], "\n")
-    let new = std.text.join([squeezed(l) for l in made], "\n")
-    let i: u64 = 0
-    let j: u64 = 0
-    // Where the lines that differ, and this one is among, begin.
-    let began: (u64, u64) = (0, 0)
-    let within = false
-    for l in compare("$old\n", "$new\n") {
-        if l.mark == " " {
-            if within {
-                break
-            }
-            if i == at {
-                return Match { from: j, to: j + 1, sure: true }
-            }
-            i += 1
-            j += 1
-            began = (i, j)
-        } else if l.mark == "-" {
-            within = within || i == at
-            i += 1
-        } else {
-            j += 1
-        }
+    let g = gap_at(there, made, at)
+    if g.same || want.is_empty() {
+        return Match { from: g.made, to: g.made_end, sure: g.same }
     }
-    let all = bare(made, began.1, j)
-    if !want.is_empty() && bare(there, began.0, i) == all {
-        return cover(made, began.1, (bare(there, began.0, at)).len(), want.len())
+    let all = bare(made, g.made, g.made_end)
+    if bare(there, g.there, g.there_end) == all {
+        return cover(made, g.made, (bare(there, g.there, at)).len(), want.len())
     }
     // Only if it can't be another line that says the same.
-    let hit: Option<u64> = if want.is_empty() { .None } else { try all.find(want) }
-    if hit is .Some(p) {
-        let again: Option<u64> = try all.find_from(want, p + 1)
-        if again.is_none() {
-            return cover(made, began.1, p, want.len())
-        }
+    if only_find(all, want) is .Some(p) {
+        return cover(made, g.made, p, want.len())
     }
-    Match { from: began.1, to: j, sure: false }
+    Match { from: g.made, to: g.made_end, sure: false }
 }
 
 /// A tag in words.
 pub fn tag_words(a: Around) -> str {
     let eq = a.says.find("=") ?? a.says.len()
-    let right = if eq < a.says.len() { a.says[eq + 1..a.says.len()].clone() } else { "" }
-    let equal = if right.is_empty() { "empty" } else { right }
-    let not = a.other != (a.word == "ifndef" || a.word == "ifnreal" || a.word == "ifneq" || a.word == "ifnlast" || a.word == "ifnin" || a.word == "ifnisa")
+    let left = a.says[0..eq].clone()
+    let right = if eq + 1 < a.says.len() { a.says[eq + 1..a.says.len()].clone() } else { "empty" }
+    // After an `%else%` it is the other way around.
+    let yes = a.other == a.word.starts_with("ifn")
+    let is = if yes { "is" } else { "is not" }
     match a.word {
         "block" => "Once for each node in ${a.says}"
         "each" => "Once for each item of ${a.says}"
@@ -144,13 +173,13 @@ pub fn tag_words(a: Around) -> str {
         "include" => "Included with ${a.says}"
         "file" => "In the file ${a.says}"
         "file+" => "Added to the file ${a.says}"
-        "ifdef" | "ifndef" => if not { "Only if there is no ${a.says}" } else { "Only if there is ${a.says}" }
-        "ifreal" | "ifnreal" => if not { "Only if ${a.says} is not set right there" } else { "Only if ${a.says} is set right there" }
-        "ifeq" | "ifneq" => if not { "Only if ${a.says[0..eq]} is not $equal" } else { "Only if ${a.says[0..eq]} is $equal" }
+        "ifdef" | "ifndef" => "Only if there is ${if yes { "" } else { "no " }}${a.says}"
+        "ifreal" | "ifnreal" => "Only if ${a.says} $is set right there"
+        "ifeq" | "ifneq" => "Only if $left $is $right"
         "if" => "Only if ${if a.other { "not " } else { "" }}${a.says}"
-        "ifin" | "ifnin" => if not { "Only if ${a.says[0..eq]} is not in $equal" } else { "Only if ${a.says[0..eq]} is in $equal" }
-        "ifisa" | "ifnisa" => if not { "Only if ${a.says[0..eq]} is not of $equal" } else { "Only if ${a.says[0..eq]} is of $equal" }
-        _ => if not { "Not for the last one" } else { "Only for the last one" }
+        "ifin" | "ifnin" => "Only if $left $is in $right"
+        "ifisa" | "ifnisa" => "Only if $left $is of $right"
+        _ => if yes { "Only for the last one" } else { "Not for the last one" }
     }
 }
 
@@ -181,99 +210,124 @@ fn add_once(mut list: Vec<(str, str)>, a: str, b: str) -> () {
     list.push((a.clone(), b.clone()))
 }
 
+/// What made some lines of a file, each as what it is and what there is to say of it.
+struct Makers {
+    values: Vec<(str, str)> = []
+    /// Where those values are.
+    places: Vec<str> = []
+    wrote: Vec<(str, str)> = []
+    why: Vec<(str, str)> = []
+}
+
+/// What made the text between two places in a file.
+fn makers_of(t: Tree, lib: Vec<Template>, f: OutFile, from: u64, to: u64) -> Makers fails { Error } {
+    let out = Makers {}
+    for x in f.marks {
+        if x.from < from || x.from >= to {
+            continue
+        }
+        if !x.by.is_empty() {
+            add_once(mut out.values, on_a_line(f.text[x.from..x.to].clone(), 40), told_origin(t, x.by)?)
+            if !out.places.contains(x.by[0].place) {
+                out.places.push(x.by[0].place.clone())
+            }
+        }
+        for y in lib {
+            if y.name == x.template {
+                add_once(mut out.wrote, "${x.template}:${x.line}", on_a_line((body_lines(y.body))[x.line - 1]))
+            }
+        }
+        for a in x.around {
+            if a.word != "file" && a.word != "file+" {
+                add_once(mut out.why, "${a.template}:${a.line}", tag_words(a))
+            }
+        }
+    }
+    out
+}
+
+/// What can be done about a line, by what made it.
+fn ways_on(m: Makers) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for i in 0..std.num.min(m.places.len(), 3) {
+        let place = m.places[i]
+        let r = parse_ref(place)
+        if r.attr == "name" {
+            out.push(("xfg try rename ${r.path} NAME", "what another name would do"))
+        } else if !is_builtin(r.attr) {
+            out.push(("xfg try set ${if place.contains("#") { "'$place'" } else { place }} VALUE", "what another value would do; without try it is saved"))
+        } else {
+            continue
+        }
+        out.push(("xfg show ${r.path}", "what is known of it"))
+    }
+    for i in 0..std.num.min(m.wrote.len(), 2) {
+        let name = m.wrote[i].0.split(":")[0].clone()
+        add_once(mut out, "xfg template show $name", "the template, to change what isn't from the model")
+    }
+    out
+}
+
+/// Says how what xfg makes differs from the line that was asked about. Gives whether there is more to tell.
+fn tell_match(m: Match, at: u64, made: Vec<str>, mut out: str) -> bool {
+    if m.sure {
+        if m.from != at || m.to != at + 1 {
+            out.push("  ${if m.to == m.from + 1 { "line ${m.to}" } else { "lines ${m.from + 1} to ${m.to}" }} of what xfg makes, before it was formatted\n")
+        }
+        return true
+    }
+    out.push("\nThis is not what xfg makes now, so the file was changed by hand or is older than the model.\n")
+    if m.from == m.to {
+        out.push("There is nothing in its place${if m.from > 0 { "; the line before it is line ${m.from} of what xfg makes" } else { "" }}.\n")
+        return false
+    }
+    out.push("In its place xfg makes:\n")
+    for k in m.from..std.num.min(m.to, m.from + SHOW_MAX) {
+        out.push("  ${k + 1}: ${on_a_line(made[k])}\n")
+    }
+    if m.to <= m.from + SHOW_MAX {
+        return true
+    }
+    out.push("  and ${number_of(m.to - m.from - SHOW_MAX, "more line", "more lines")}\n")
+    false
+}
+
+/// How long some lines are together, with their ends.
+fn length_of(lines: Vec<str>, from: u64, to: u64) -> u64 {
+    let out: u64 = 0
+    for k in from..to {
+        out += lines[k].len() + 1
+    }
+    out
+}
+
 /// What made a line of a generated file. `there` is the text of the file that was asked about, if there is one:
 /// it may have been formatted since.
 pub fn show_from(t: Tree, lib: Vec<Template>, spot: Spot, there: Option<str>) -> str fails { Error } {
     let files = generate_traced(t, lib)?
     let f = files[meant_file(files, spot.file)?]
     let made = body_lines(f.text)
-    let now = if there is .Some(text) { body_lines(text) } else { made.clone() }
+    let text = there ?? f.text
+    let now = body_lines(text)
     if spot.line > now.len() {
         fail error(.NotFound, "line ${spot.line}; '${spot.file}' has ${number_of(now.len(), "line", "lines")}")
     }
     let at = spot.line - 1
-    let m = if there is .Some(text) { if text == f.text { Match { from: at, to: at + 1, sure: true } } else { match_line(now, made, at) } } else { Match { from: at, to: at + 1, sure: true } }
+    let m = if text == f.text { Match { from: at, to: at + 1, sure: true } } else { match_line(now, made, at) }
     let out = "${f.path}:${spot.line}\n  ${on_a_line(now[at])}\n"
-    if !m.sure {
-        out.push("\nThis is not what xfg makes now, so the file was changed by hand or is older than the model.\n")
-        if m.from == m.to {
-            out.push("There is nothing in its place${if m.from > 0 { "; the line before it is line ${m.from} of what xfg makes" } else { "" }}.\n")
-            return out
-        }
-        out.push("In its place xfg makes:\n")
-        for k in m.from..std.num.min(m.to, m.from + SHOW_MAX) {
-            out.push("  ${k + 1}: ${on_a_line(made[k])}\n")
-        }
-        if m.to > m.from + SHOW_MAX {
-            out.push("  and ${number_of(m.to - m.from - SHOW_MAX, "more line", "more lines")}\n")
-            return out
-        }
-    } else if m.from != at || m.to != at + 1 {
-        out.push("  ${if m.to == m.from + 1 { "line ${m.to}" } else { "lines ${m.from + 1} to ${m.to}" }} of what xfg makes, before it was formatted\n")
+    if !tell_match(m, at, made, mut out) {
+        return out
     }
-    let from: u64 = 0
-    for k in 0..m.from {
-        from += made[k].len() + 1
-    }
-    let to = from
-    for k in m.from..m.to {
-        to += made[k].len() + 1
-    }
-    let values: Vec<(str, str)> = []
-    let places: Vec<str> = []
-    let wrote: Vec<(str, str)> = []
-    let why: Vec<(str, str)> = []
-    for x in f.marks {
-        if x.from < from || x.from >= to {
-            continue
-        }
-        if !x.by.is_empty() {
-            add_once(mut values, on_a_line(f.text[x.from..x.to].clone(), 40), told_origin(t, x.by)?)
-            if !places.contains(x.by[0].place) {
-                places.push(x.by[0].place.clone())
-            }
-        }
-        for y in lib {
-            if y.name == x.template {
-                add_once(mut wrote, "${x.template}:${x.line}", on_a_line((body_lines(y.body))[x.line - 1]))
-            }
-        }
-        for a in x.around {
-            if a.word != "file" && a.word != "file+" {
-                add_once(mut why, "${a.template}:${a.line}", tag_words(a))
-            }
-        }
-    }
-    if values.is_empty() {
+    let from = length_of(made, 0, m.from)
+    let by = makers_of(t, lib, f, from, from + length_of(made, m.from, m.to))?
+    if by.values.is_empty() {
         out.push("\nIt is the template's own text, and has no value from the model in it.\n")
-    } else {
-        out.push("\nMade of:\n")
-        table(values, mut out)
     }
+    section("Made of:", by.values, mut out)
     out.push("\nWritten by this line of a template:\n")
-    table(wrote, mut out)
-    if !why.is_empty() {
-        out.push("\nIt is there because of:\n")
-        table(why, mut out)
-    }
-    let next: Vec<(str, str)> = []
-    for i in 0..std.num.min(places.len(), 3) {
-        let r = parse_ref(places[i])
-        if r.attr == "name" {
-            next.push(("xfg try rename ${r.path} NAME", "what another name would do"))
-        } else if !is_builtin(r.attr) {
-            let quoted = if places[i].contains("#") { "'${places[i]}'" } else { places[i].clone() }
-            next.push(("xfg try set $quoted VALUE", "what another value would do; without try it is saved"))
-        }
-        if !is_builtin(r.attr) || r.attr == "name" {
-            next.push(("xfg show ${r.path}", "what is known of it"))
-        }
-    }
-    for i in 0..std.num.min(wrote.len(), 2) {
-        let name = wrote[i].0.split(":")[0].clone()
-        add_once(mut next, "xfg template show $name", "the template, to change what isn't from the model")
-    }
+    table(by.wrote, mut out)
+    section("It is there because of:", by.why, mut out)
     out.push("\nGo on with:\n")
-    table(next, mut out)
+    table(ways_on(by), mut out)
     out
 }

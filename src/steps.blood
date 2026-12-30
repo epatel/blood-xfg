@@ -1,0 +1,154 @@
+namespace xfg
+
+// The commands of `xfg do`, and what a command that was run left wrong.
+
+/// A command of those that `xfg do` runs, and where it is.
+struct Step {
+    at: str
+    command: Xfg
+}
+
+/// Fails unless it is one of those that can be a step.
+fn as_step(s: Said) -> Step fails { Error } {
+    let at = "line ${s.line}"
+    let said = std.text.join(s.words, " ")
+    let c = try { cli.parse<Xfg>(s.words)? } catch {
+        u => fail Error { kind: .Syntax, what: if u.code == 0 { "'$said' changes nothing" } else { (u.message.lines())[0].replace("error: ", "") }, at: at.clone() }
+    }
+    if !writes(c) || c is .Do { .. } {
+        fail Error { kind: .Refused, what: "'$said' can't be one of several; only commands that change something can, such as set, isa, rm or template put", at }
+    }
+    Step { at, command: move c }
+}
+
+/// Reads the commands for `xfg do`, from a file or from what is piped in.
+fn read_steps(file: Option<str>) -> Vec<Step> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, Error } {
+    let name = file ?? "-"
+    let text = if name == "-" { std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()? } else { std.sys.Fs.read_text(name)? }
+    let out: Vec<Step> = []
+    for s in read_script(text)? {
+        out.push(as_step(s)?)
+    }
+    if out.is_empty() {
+        fail error(.Refused, "there are no commands in ${if name == "-" { "what was given" } else { "'$name'" }}")
+    }
+    out
+}
+
+/// Runs a command, or those of `xfg do` in turn, and says which of them failed.
+fn run_steps(c: Xfg, steps: Vec<Step>) -> () needs { Home, sql.Db, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { sql.Error, std.sys.IoError, std.Malformed, Error } {
+    if steps.is_empty() {
+        run_command(c)?
+        return
+    }
+    for s in steps {
+        try {
+            run_command(s.command)?
+        } catch {
+            Error { kind, what, at } => fail Error { kind, what: what.clone(), at: if at.is_empty() { s.at.clone() } else { "${s.at}: $at" } }
+            e => fail e
+        }
+    }
+}
+
+/// The path that a command sets a value at.
+fn set_by(c: Xfg) -> Vec<str> {
+    if c is .Set { path, .. } { [path.clone()] } else { [] }
+}
+
+/// The path that a command makes of a kind.
+fn made_by(c: Xfg) -> Vec<str> {
+    if c is .Isa { path, .. } { [path.clone()] } else { [] }
+}
+
+/// The paths of what a command and its steps set or make.
+fn set_paths(c: Xfg, steps: Vec<Step>) -> Vec<str> {
+    let out = set_by(c)
+    out.append_cloned(made_by(c))
+    for s in steps {
+        out.append_cloned(set_by(s.command))
+        out.append_cloned(made_by(s.command))
+    }
+    out
+}
+
+/// What is wrong with the values that were set, as things are after all of it.
+fn wrong_sets(t: Tree, lib: Vec<Template>, c: Xfg, steps: Vec<Step>) -> Vec<str> fails { Error } {
+    let made = made_by(c)
+    let paths = set_by(c)
+    for s in steps {
+        made.append_cloned(made_by(s.command))
+        for path in set_by(s.command) {
+            if !paths.contains(path) { paths.push(path.clone()) }
+        }
+    }
+    let out: Vec<str> = []
+    for path in made {
+        out.append_cloned(told_wrong(path, wrong_name(t, path)?))
+        out.append_cloned(told_wrong(path, wrong_kind(t, path)?))
+    }
+    for path in paths {
+        let r = parse_ref(path)
+        // As `xfg check` says it.
+        out.append_cloned(told_wrong(if r.attr == EACH { r.path.clone() } else { ref_text(r) }, wrong_with(t, lib, r)?))
+    }
+    out
+}
+
+fn told_wrong(place: str, wrong: Option<str>) -> Vec<str> {
+    if wrong is .Some(what) { ["$place: $what"] } else { [] }
+}
+
+/// How many things that are wrong a change tells of before it only counts the rest.
+const WARN_MAX: u64 = 8
+
+/// Whether nodes get other names, or a whole model comes in, so that what was wrong before is told differently now.
+fn gives_names(c: Xfg, steps: Vec<Step>) -> bool {
+    let out = c is .Rename { .. } || c is .Import { .. }
+    for s in steps {
+        out = out || s.command is .Rename { .. }
+    }
+    out
+}
+
+/// Adds what is wrong now and wasn't before, unless that is said already.
+fn add_new(was: Vec<str>, now: Vec<str>, mut said: Vec<str>) -> () {
+    for line in now {
+        let known = was.contains(line)
+        for s in said {
+            known = known || s.starts_with(line)
+        }
+        if !known {
+            said.push(line.clone())
+        }
+    }
+}
+
+fn tell_saved(said: Vec<str>) -> () needs { std.sys.Stdio } {
+    for i in 0..std.num.min(said.len(), WARN_MAX) {
+        std.sys.Stdio.eprintln("xfg: saved, but ${said[i]}")
+    }
+    if said.len() > WARN_MAX {
+        std.sys.Stdio.eprintln("xfg: and ${said.len() - WARN_MAX} more; xfg check lists them all")
+    }
+}
+
+/// Says so when something is wrong after a change that wasn't before, there or elsewhere. It is saved all the same, since
+/// what it needs may come next.
+fn warn(c: Xfg, steps: Vec<Step>, before: Made, was: Vec<str>) -> () needs { Home, sql.Db, std.sys.Fs, std.sys.Stdio } fails { sql.Error, Error } {
+    let sets = c is .Set { .. } || c is .Isa { .. } || !steps.is_empty()
+    let said = if sets { wrong_sets(load_with_files()?, templates()?, c, steps)? } else { [] }
+    if !gives_names(c, steps) {
+        add_new(was, all_wrong(load_with_files()?, templates()?)?, mut said)
+    }
+    tell_saved(said)
+    if sets {
+        for d in doubts_about(load_with_files()?, templates()?, set_paths(c, steps))? {
+            std.sys.Stdio.eprintln("xfg: saved, but ${d.path}: ${d.what}")
+        }
+    }
+    let stopped = stops_files(before, make_files(load_with_files()?, templates()?))
+    if !stopped.is_empty() {
+        std.sys.Stdio.eprintln("xfg: saved, but now the files can't be made: $stopped")
+    }
+}
