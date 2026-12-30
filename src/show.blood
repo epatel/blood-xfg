@@ -184,8 +184,8 @@ fn told_value(t: Tree, path: str, attr: str, noted: bool = true) -> str fails { 
     let out = ""
     let found = lookup(t, split_path(path)?, attr)
     if found is .Some(f) {
-        let raw = shown(Value { text: f.value.clone(), kind: f.kind })
-        let now = try { shown(typed_value_of(t, r)?) } catch {
+        let raw = in_words(Value { text: f.value.clone(), kind: f.kind })
+        let now = try { in_words(typed_value_of(t, r)?) } catch {
             Error { kind, what, at } => {
                 // In a kind that is as it should be: it is worked out where the kind is used.
                 if !in_kind(t, path)? && !is_new_kind(t, split_path(path)?) {
@@ -357,7 +357,7 @@ pub fn show_node(t: Tree, path: str) -> str fails { Error } {
     for name in all_rule_names() {
         if lookup(t, parts, name) is .Some(f) {
             let from = path_of(t, f.node)
-            rules.push(("#$name", "= ${on_a_line(shown(Value { text: f.value.clone(), kind: f.kind }))}${if from == path { "" } else { "  (from $from)" }}"))
+            rules.push(("#$name", "= ${on_a_line(in_words(Value { text: f.value.clone(), kind: f.kind }))}${if from == path { "" } else { "  (from $from)" }}"))
         }
     }
     if !rules.is_empty() {

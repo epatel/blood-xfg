@@ -160,7 +160,7 @@ fn told_origin(t: Tree, by: Vec<Origin>) -> str fails { Error } {
     let r = parse_ref(first.place)
     let out = first.place.clone()
     if lookup(t, split_path(r.path)?, r.attr) is .Some(f) {
-        out.push(" = ${on_a_line(shown(Value { text: f.value.clone(), kind: f.kind }))}")
+        out.push(" = ${on_a_line(in_words(Value { text: f.value.clone(), kind: f.kind }))}")
     }
     let more: Vec<str> = []
     if !first.stored.is_empty() && first.stored != r.path {

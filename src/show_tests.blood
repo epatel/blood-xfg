@@ -77,3 +77,13 @@ test "the lines that something ends up in are told" {
         assert show_uses(load()?, templates()?, "sites")?.contains("too much to list") && show_uses(load()?, templates()?, "sites")?.contains("  long  80 lines, from 1\n")
     }
 }
+
+test "a list is told as xfg get gives it" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["a { l { value = [\"one two\", \"three\"] } m { value = \"$$(a.l)\" } e { value = [] } n { value = 1 form-choices = [1, 2] } }"])?
+        let all = show_node(load()?, "a")?
+        assert all.contains("  l  = one two,three\n") && all.contains("  m  = one two,three  (worked out from $$(a.l))\n") && all.contains("  e  = []\n")
+        assert show_node(load()?, "a.n")?.contains("  #form-choices  = 1,2\n") && value_of(load()?, parse_ref("a.l"))? == "one two,three"
+    }
+}

@@ -162,3 +162,13 @@ pub fn shown(v: Value) -> str {
     }
     std.text.join(lines, "\n")
 }
+
+/// A value as a command tells of it: what `xfg get` gives, but an empty list is `[]`, since nothing would look like no answer.
+fn in_words(v: Value) -> str {
+    let text: Option<str> = try plain(v)
+    // What was typed wrong is told as it was typed.
+    let .Some(out) = text else {
+        return v.text.clone()
+    }
+    if v.kind == .List && out.is_empty() { "[]" } else { out }
+}
