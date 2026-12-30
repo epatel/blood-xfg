@@ -19,10 +19,12 @@ struct Watch {
     marks: Map<str, Vec<Mark>>
     seen: Set<str>
     look: Vec<str>
+    /// The values looked at since the variables were last changed. Once is enough, also when they refer to each other.
+    followed: Set<str>
 }
 
 fn no_watch() -> Watch {
-    Watch { on: false, old: "", nodes: Set.new<u64>(), marks: Map.new<str, Vec<Mark>>(), seen: Set.new<str>(), look: [] }
+    Watch { on: false, old: "", nodes: Set.new<u64>(), marks: Map.new<str, Vec<Mark>>(), seen: Set.new<str>(), look: [], followed: Set.new<str>() }
 }
 
 /// Notes a use of the old name. Without a `verdict` it is only known to be there.
@@ -303,7 +305,7 @@ fn watch_value(env: Env, place: Vec<str>, attr: str, mut w: Watch) -> () {
     let .Some(f) = lookup(env.t, place, attr) else {
         return
     }
-    if !f.value.contains("$(") {
+    if !f.value.contains("$(") || !w.followed.insert(set_key(place, attr)) {
         return
     }
     let scope = place.clone()
@@ -401,6 +403,7 @@ fn line_key(name: str, i: u64) -> str {
 /// Looks at a line of a template as it is run.
 fn watch_line(at: Reading, line: str, mut w: Watch) -> () {
     let _ = w.seen.insert(at.key.to_owned())
+    w.followed = Set.new<str>()
     let read: Option<Option<Tag>> = try parse_as_written(line)
     if read is .Some(.Some(x)) {
         watch_tag(at, x.word, slice_at(x.arg, (line.find(":") ?? 0) + 1), mut w)

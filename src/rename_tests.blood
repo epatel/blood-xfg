@@ -168,3 +168,16 @@ test "a node can be moved before a path beside it, and be made empty" {
         assert moved.is_none()
     }
 }
+
+test "values that refer to themselves many times are followed once" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        set(parse_ref("s.port"), "80")?
+        set(parse_ref("s.a"), "$$(s.b) $$(s.b) $$(s.a) $$(s.port)")?
+        set(parse_ref("s.b"), "$$(s.a) $$(s.b) $$(s.a) $$(port)")?
+        let r = rename(load()?, "s.port", "listen")?
+        assert std.text.join(r.nodes, " ") == "s.port"
+        assert raw("s.a")? == "$$(s.b) $$(s.b) $$(s.a) $$(s.listen)"
+        assert raw("s.b")? == "$$(s.a) $$(s.b) $$(s.a) $$(listen)"
+    }
+}
