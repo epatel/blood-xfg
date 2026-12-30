@@ -2,6 +2,7 @@
 """Draws the pictures in xfg/assets/ again: python3 examples/recept/xfg/draw.py [NAME...]
 
 Each function below is one picture of 1200 by 800, as SVG. rsvg-convert makes PNG files of them.
+With "icons" it draws the icons of the app instead, in all sizes. That needs ImageMagick too.
 """
 
 import math
@@ -226,6 +227,48 @@ def vanda_3():
     return SUN, stove + pan(590) + cake + arrow('M250 440 C190 300 230 160 380 110', 388, 108, -18) + arrow('M880 130 C980 200 980 330 900 420', 894, 426, 130)
 
 
+# The icon of the app
+
+
+def icon(size, ground=BLUE):
+    """A bun in a square of 100 by 100, so wide. The ground is None for a bun that stands free."""
+    points = []
+    for k in range(120):
+        turn, far = k / 119 * math.tau * 2.15 - 1.2, 4 + 31 * k / 119
+        points.append(f'{far * math.cos(turn):.2f} {far * math.sin(turn):.2f}')
+    sugar = ''.join(turned(x, y, a, box(-2.4, -2.4, 4.8, 4.8, WHITE, 1.2)) for x, y, a in [(-21, -22, 15), (6, -31, 40), (27, -9, 5), (20, 22, 30), (-9, 28, 60), (-30, 6, 20), (8, 9, 25), (-9, -9, 50)])
+    bun = circle(0, 0, 44, CRUST) + circle(0, 0, 39, GOLD) + line('M' + ' L'.join(points), BROWN, 7) + sugar
+    behind = box(0, 0, 100, 100, ground) if ground else ''
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">{behind}<g transform="translate(50 50) scale({size / 88})">{bun}</g></svg>'
+
+
+def draw_icons():
+    """Draws over the icons that flutter create made, each in the size that it has."""
+    app = pathlib.Path(__file__).parent.parent
+    phone = [*app.glob('ios/Runner/Assets.xcassets/AppIcon.appiconset/*.png'), *app.glob('android/app/src/main/res/mipmap-*/ic_launcher.png')]
+    # Android cuts a shape out of these, and may show no more than the middle two thirds.
+    front = [path.with_name('ic_launcher_foreground.png') for path in phone if path.name == 'ic_launcher.png']
+    for path in phone:
+        write_icon(path, icon(74), wide(path), opaque=True)
+    for path in front:
+        write_icon(path, icon(56, None), wide(path.with_name('ic_launcher.png')) * 108 // 48)
+    for path in app.glob('web/icons/*.png'):
+        write_icon(path, icon(62 if 'maskable' in path.name else 74), wide(path), opaque=True)
+    write_icon(app / 'web/favicon.png', icon(98, None), 64)
+
+
+def wide(path):
+    """How many pixels a PNG file is wide, which is at a fixed place in it."""
+    return int.from_bytes(path.read_bytes()[16:20], 'big')
+
+
+def write_icon(path, svg, size, opaque=False):
+    png = subprocess.run(['rsvg-convert', '-w', str(size)], input=svg.encode(), capture_output=True, check=True).stdout
+    # Apple refuses an icon that could be seen through.
+    kind = ['-alpha', 'off', f'PNG24:{path}'] if opaque else [f'PNG32:{path}']
+    subprocess.run(['magick', 'png:-', '-strip', *kind], input=png, check=True)
+
+
 PICTURES = {
     f.__name__: f
     for f in (kanelbullar, kladdkaka, pannkakor, kottbullar, artsoppa, vasterbottenpaj, knada_1, knada_2, knada_3, lok_1, lok_2, lok_3, vanda_1, vanda_2, vanda_3)
@@ -233,6 +276,8 @@ PICTURES = {
 
 
 def main():
+    if sys.argv[1:] == ['icons']:
+        return draw_icons()
     folder = pathlib.Path(__file__).parent / 'assets'
     folder.mkdir(exist_ok=True)
     for name in sys.argv[1:] or PICTURES:

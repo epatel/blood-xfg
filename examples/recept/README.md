@@ -74,7 +74,9 @@ The first tab has the recipes and the guides, with forms in Swedish. "Generate" 
 The drawings are made by `python3 xfg/draw.py`, which needs `rsvg-convert`. To use a photo instead, put it in `xfg/assets/` and
 choose it at "Bild". All are shown in the shape 3 to 2. `generate.sh` copies those that are used into the app and lists them in `pubspec.yaml`.
 
+The icon of the app, on phones and in the browser, is made by `python3 xfg/draw.py icons`, which needs ImageMagick too.
+
 ## Not there
 
 The shopping list is gone when the app is closed. `flutter create` made what is outside of `lib/`, `assets/` and `xfg/`, except for
-the name of the app and `test/app_test.dart`.
+the name of the app, its icons and `test/app_test.dart`.
