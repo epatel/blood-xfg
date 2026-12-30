@@ -110,9 +110,9 @@ const CARD_END: str = """
 | `#form-names` | on a node: what those in it can be called, given like `#form-choices` |
 | `#form-each` | on a node: the path of a kind that all in it are, without `isa`. With `#form-names` they are all there from the start: 16 steps in two lines |
 | `#form-kind` | it names a node of this kind |
-| `#form-unique` | `yes`: no two items of the list are the same |
+| `#form-unique` `#form-max-items` | `yes`: no two items of the list are the same; how many items it can have, such as `1` |
 | `#form-unique-in` | the path of a node: no two of those in it have the same value here, as for the domains in `sites` |
-| `#form-required` | `yes`: it has to be set |
+| `#form-required` | `yes`: it has to be set. A list then has an item, so with `#form-max-items` `1` it has exactly one |
 | `#form-readonly` | `yes`: it stays as its kind has it, as for what is worked out |
 | `#form-look` | `slider` or `knob`, in the browser |
 
@@ -139,7 +139,7 @@ as "perhaps a mistake", and so is a rule that is written wrong, such as `form-mn
 
 `calc` has whole numbers only: `+ - *`, `/` which drops the rest, and `!` for that rest, so 7!4 is 3. Parentheses work as
 usual: `$$(calc:($$(n)+1)*2)`. Two sums with `<`, `>`, `<=` or `>=` between them give `true` or `false`: `$$(calc:$$(port)<1024)`. A value that is only a `$$(calc:..)` is a number or true or false, so `$$(json:..)` of it has no quotes. `$$(substr:FIRST,LAST,TEXT)` has the characters from FIRST to LAST, both included and counted from 0: `$$(substr:0,1,E#2)` is `E#`. `$$(format:04d,7)` is `0007`; also `x` for hexadecimal, and `s`. In `if`, `min` and `max` a value is always `$$(..)` and anything else is plain text; a sum needs `calc`. What `if` gives stays a number or a list, `[]` is an empty list, and only the side that is chosen is worked out. X can have a comma only in a `$$(..)` or in parentheses. `$$(join:$$(all:#name,runs))` names what runs here, and `$$(if:$$(runs)=,-,$$(join:runs))` is `-` for an empty list.
-`$$(item:N,PATH)` is what is at N in the list at PATH, and `$$(index:TEXT,PATH)` where TEXT is in it, both counted from 0. If PATH has nodes and no list, it is their names: `$$(index:$$(this#name),sites)` is the place of a site. What isn't there is an error.
+`$$(item:N,PATH)` is what is at N in the list at PATH, and `$$(index:TEXT,PATH)` where TEXT is in it, both counted from 0. If PATH has nodes and no list, it is their names: `$$(index:$$(this#name),sites)` is the place of a site. What isn't there is an error. To read a value of a node that a list names, and to keep a number between two limits: `$$(max:128,$$(min:4096,$$(calc:$$($$(item:0,on).memory)/4)))` is a quarter of the `memory` of the first host in `on`, from 128 to 4096.
 With `where`, `all` and `sum` a host can say what services say of it, and have a rule about it: `needed` is `$$(sum:memory,runs)`, with
 `#form-max` `$$(^.memory)`. A node without the value is left out, and `$$(runs#num)` counts the nodes in `runs`. In a template `%block:this.runs%` goes through the paths, so put `%local:$$(this)%` inside it to read what each node has.
 A name is tried from the current node first: a value of your own called `hosts` hides the `hosts` at the top, which often ends in "refers to itself". Call it something else, such as `runs_on`.

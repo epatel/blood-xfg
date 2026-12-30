@@ -118,7 +118,17 @@ fn unfit(t: Tree, rule: Rule, value: Value) -> Option<(str, str)> fails { Error 
     if value.kind != .List {
         return .None
     }
-    if rule.unique { said_again(items_of(value)?) } else { .None }
+    let items = items_of(value)?
+    let twice: Option<(str, str)> = if rule.unique { said_again(items) } else { .None }
+    if twice.is_some() { twice } else { too_many(rule, items) }
+}
+
+/// More items than the list can have. All of them count, so none is named as the wrong one.
+fn too_many(rule: Rule, items: Vec<Value>) -> Option<(str, str)> {
+    if !is_above("${items.len()}", rule.most) {
+        return .None
+    }
+    .Some(("", "it can have ${expects_items(rule)}, and has ${items.len()}: ${some_of([x.text.clone() for x in items])}"))
 }
 
 /// The first item that is there more than once.

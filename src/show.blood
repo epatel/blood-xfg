@@ -217,6 +217,10 @@ fn told_value(t: Tree, path: str, attr: str, noted: bool = true) -> str fails { 
     if !can.is_empty() {
         about.push("can be ${on_a_line(can, 200)}")
     }
+    let most = expects_items(rule)
+    if !most.is_empty() {
+        about.push(most)
+    }
     if !rule.help.is_empty() {
         about.push(on_a_line(rule.help, 200))
     }

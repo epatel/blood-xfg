@@ -254,3 +254,27 @@ test "a rule that is wrong stays so when another one is right" {
         assert listed()? == "a: its form-type is 'integer', not int, number, node, lines, color or file"
     }
 }
+
+test "a list can have a limit for its items" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["k { db { on { value = [] form-required = \"yes\" form-max-items = 1 } } } hosts { a { } b { } c { busy { value = 1 } } } s { x { isa = \"k.db\" on { value = [\"hosts.a\"] } } } all { value = \"$$(where:hosts,busy=1)\" form-max-items = 1 }"])?
+        assert problems(load()?)?.is_empty()
+        assert show_node(load()?, "s.x")?.contains("(at most 1 item)")
+        assign(parse_ref("s.x.on"), Value { text: "[\"hosts.a\", \"hosts.b\"]", kind: .List })?
+        assert [("${p.path}: ${p.what}") for p in problems(load()?)?] == ["s.x.on: it can have at most 1 item, and has 2: hosts.a and hosts.b"]
+        set(parse_ref("k.db.on#form-max-items"), "2")?
+        assert problems(load()?)?.is_empty()
+        // Exactly one, or more, takes form-required too.
+        assign(parse_ref("s.x.on"), Value { text: "[]", kind: .List })?
+        assert [("${p.path}: ${p.what}") for p in problems(load()?)?] == ["s.x.on: it has to be set"]
+        assign(parse_ref("s.x.on"), Value { text: "[\"hosts.a\"]", kind: .List })?
+        // A list that is worked out counts as what it comes to.
+        set(parse_ref("hosts.b.busy"), "1")?
+        assert [("${p.path}: ${p.what}") for p in problems(load()?)?] == ["all: it can have at most 1 item, and has 2: hosts.b and hosts.c"]
+        for bad in ["0", "-1", "1.5", "one"] {
+            set(parse_ref("all#form-max-items"), bad)?
+            assert [("${p.path}: ${p.what}") for p in problems(load()?)? if p.path == "all"] == ["all: its form-max-items is '$bad', not a whole number above 0"]
+        }
+    }
+}

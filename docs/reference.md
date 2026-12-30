@@ -265,6 +265,7 @@ rule on a kind covers every node of that kind:
 | `form-each` | on a node: the path of the kind that everything in it is, so that none of them needs an `isa`. What has another kind has to be a kind of that one. If the node has `form-names` too, there is something by each of those names from the start, and nothing of that is stored |
 | `form-kind` | the path of a kind: it has to name a node of that kind, and forms offer those there are |
 | `form-unique` | `yes` or `true`: no two items of the list are the same |
+| `form-max-items` | how many items the list can have, such as `1`; with `form-required` that is exactly one. What is written counts, so a role or another kind is one item, however many nodes are of it |
 | `form-unique-in` | the path of a node, such as `sites`: no two of the nodes in it have the same value at this place. Of a list each item counts. Kinds, and values that are not in that node, are left out |
 | `form-label` | what to call it, instead of its name |
 | `form-required` | `yes` or `true`: it has to be set |

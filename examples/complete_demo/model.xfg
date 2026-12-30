@@ -11,7 +11,7 @@ machine {
   kit { value = "kits.studio" form-type = "node" form-kind = "kinds.kit" form-help = "Which sounds are used, everywhere." }
   rate { value = 22050 form-type = "int" form-choices = "11025, 22050, 44100" form-label = "Sample rate" }
   # Those that every player takes. Another one works too, and the README then says so.
-  usual_rates { value = [44100, 48000] form-type = "int" form-unique = "yes" }
+  usual_rates { value = [44100, 48000] form-type = "int" form-unique = "yes" form-max-items = 4 }
   loop { value = true form-label = "Start again at the end" }
   paper { value = "#f4efe6" form-type = "color" form-label = "Background" }
   ink { value = "#2b2622" form-type = "color" form-label = "Text" }

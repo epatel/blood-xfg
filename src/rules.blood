@@ -15,6 +15,7 @@ namespace xfg
 //   form-each      on a node: the kind that all in it are of; see each.blood
 //   form-kind      it has to be the path of a node that is a kind of this one
 //   form-unique    yes or true: no two items of the list are the same
+//   form-max-items  how many items the list can have at most
 //   form-unique-in  the path of a node: no two of those in it have the same value there; see who.blood
 //   form-required  yes or true: it has to be set
 //   form-readonly  yes or true: only the kind can change it, and not in a form
@@ -46,6 +47,8 @@ pub struct Rule {
     pub readonly: bool
     /// No two items of the list are the same.
     pub unique: bool
+    /// How many items the list can have, or nothing when there is no limit.
+    pub most: Option<str> = .None
     /// The node in which no two have the same, or empty.
     pub apart: str = ""
     pub pattern: str
@@ -60,7 +63,7 @@ pub struct Rule {
 }
 
 pub fn rule_names() -> Vec<str> {
-    ["form-help", "form-label", "form-type", "form-min", "form-max", "form-step", "form-look", "form-choices", "form-pattern", "form-kind", "form-unique", "form-unique-in", "form-required", "form-readonly"]
+    ["form-help", "form-label", "form-type", "form-min", "form-max", "form-step", "form-look", "form-choices", "form-pattern", "form-kind", "form-unique", "form-max-items", "form-unique-in", "form-required", "form-readonly"]
 }
 
 /// Those above, and those that are about what is in a node.
@@ -144,6 +147,10 @@ fn take_rule(t: Tree, mut rule: Rule, name: str, said: Value) -> () fails { Erro
             rule.pattern = word
         }
         "form-unique" => rule.unique = is_yes(text)
+        "form-max-items" => {
+            breaks(mut rule, wrong_most(text))
+            rule.most = .Some(word)
+        }
         "form-unique-in" => {
             breaks(mut rule, wrong_home(t, text))
             rule.apart = word
@@ -172,6 +179,11 @@ fn types() -> Vec<str> {
 
 fn wrong_type(text: str) -> str {
     if types().contains(text.trim()) { "" } else { "its form-type is '$text', not int, number, node, lines, color or file" }
+}
+
+fn wrong_most(text: str) -> str {
+    let word = text.trim().clone()
+    if is_number_of("int", word) && below("0", word) { "" } else { "its form-max-items is '$text', not a whole number above 0" }
 }
 
 fn wrong_home(t: Tree, text: str) -> str {
@@ -268,10 +280,18 @@ pub fn attribute_rule(attr: str) -> Rule {
         rule.choices = ["yes", "no"]
     } else if attr == "form-min" || attr == "form-max" || attr == "form-step" {
         rule.kind = "number"
+    } else if attr == "form-max-items" {
+        rule.kind = "int"
+        rule.min = .Some("1")
     } else if attr == "form-unique-in" {
         rule.kind = "node"
     }
     rule
+}
+
+/// How many items there can be, in words; empty when there is no limit.
+pub fn expects_items(r: Rule) -> str {
+    if r.most is .Some(most) { "at most $most ${if most == "1" { "item" } else { "items" }}" } else { "" }
 }
 
 /// What is expected, in words; empty when anything goes.
