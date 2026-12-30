@@ -1,0 +1,40 @@
+namespace xfg.web
+
+/// How a text is formatted, when nothing is known of what made it.
+fn formatted(text: str) -> str {
+    let b = html.Buffer.new()
+    markdown(mut b, xfg.OutFile { path: "a.md", text: text.clone() }, Look { part: .None, of: "" })
+    let page = b.finish()
+    let out = page.as_str().to_owned()
+    out
+}
+
+test "Markdown is formatted" {
+    assert formatted("# One\n\ntwo\nthree\n## Four #\n") == "<h2>One</h2><p>two\nthree</p><h3>Four #</h3>"
+    assert formatted("a **b *c* d** `e*f*` __g__") == "<p>a <strong>b <em>c</em> d</strong> <code>e*f*</code> <strong>g</strong></p>"
+    assert formatted("***a*** b") == "<p><strong><em>a</em></strong> b</p>"
+    // Signs that mark nothing are only that.
+    assert formatted("memory_needed_now 2 * 3 * 4 **a `b \\*c\\* [d]") == "<p>memory_needed_now 2 * 3 * 4 **a `b *c* [d]</p>"
+    assert formatted("[a **b**](http://x/?y=1) ![p](q)") == "<p><u title=\"http://x/?y=1\">a <strong>b</strong></u> <u title=\"q\">p</u></p>"
+    assert formatted("- a\n  more\n  - b\n    - c\n- d\n\n1. e\n2. f\n") == "<ul><li>a\n  more<ul><li>b<ul><li>c</li></ul></li></ul></li><li>d</li></ul><ol><li>e</li><li>f</li></ol>"
+    assert formatted("|a|b|c|\n|---|:-:|--:|\n| 1 | `x|y` | \\| |\n|2|\nend") == "<div class=\"scroll\"><table><thead><tr><th>a</th><th class=\"center\">b</th><th class=\"right\">c</th></tr></thead><tbody><tr><td>1</td><td class=\"center\"><code>x|y</code></td><td class=\"right\">|</td></tr><tr><td>2</td></tr></tbody></table></div><p>end</p>"
+    assert formatted("```sh\n# a\n\n*b*\n```\n---\n> c\n") == "<pre>\n# a\n\n*b*</pre><hr><blockquote><p> c</p></blockquote>"
+    assert formatted("<script>å</script>\r\n") == "<p>&lt;script&gt;å&lt;/script&gt;</p>"
+    // What is never ended goes on to the end.
+    assert formatted("```\na") == "<pre>\na</pre>" && formatted("```") == "<pre></pre>" && formatted("") == ""
+}
+
+test "a formatted file still leads to what made it" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), NoTarget, Site(8391) } {
+        sample()?
+        xfg.put_template(xfg.Template { name: "t", entry: true, body: "%file:a.md%\n# At $$(site.host)\n%ifdef:gone%\nno\n%endif%\n| a | b |\n|---|---|\n| **$$(kinds.web.port)** | c |\n%endfile%\n%file:a.txt%\n# x\n%endfile%\n" })?
+        let page = get("/file?name=a.md")
+        assert page.contains("<div class=\"code markdown\"><h2><a ") && page.contains(">sthlm</a></h2>") && page.contains("<strong><a ") && page.contains(">80</a></strong>")
+        assert page.contains("href=\"/file?name=a.md&amp;as=text\">Show as text</a>") && !page.contains("<pre class=\"code\"")
+        // As text it stays so when a part is chosen. What is left out is only shown there.
+        let text = get("/file?name=a.md&as=text")
+        assert text.contains("<pre class=\"code\" data-file=\"a.md\">") && text.contains("&amp;part=0&amp;as=text\"") && text.contains(">Show formatted</a>")
+        assert get("/file?name=a.md&left=all").contains("<pre class=\"code\"")
+        assert !get("/file?name=a.txt").contains("markdown") && !get("/file?name=a.txt").contains("Show as text")
+    }
+}

@@ -9,12 +9,16 @@ fn part_link(file: str, n: u64) -> str {
 }
 
 /// The link to a file with the part that is chosen, if one is, and with what is left out: `left` is `all`,
-/// the number of the one that is chosen, or empty when they aren't shown.
-fn look_link(file: str, part: Option<u64>, left: str) -> str {
+/// the number of the one that is chosen, or empty when they aren't shown. `plain` shows Markdown as the text it is.
+fn look_link(file: str, part: Option<u64>, left: str, plain: bool = false) -> str {
     let out = if part is .Some(n) { part_link(file, n) } else { file_link(file) }
     if !left.is_empty() {
         out.push("&")
         std.url.push_query(mut out, "left", left)
+    }
+    if plain {
+        out.push("&")
+        std.url.push_query(mut out, "as", "text")
     }
     out
 }
@@ -39,6 +43,8 @@ struct Look {
     of: str
     /// As in [[xfg.web.look_link]].
     left: str = ""
+    /// Markdown is shown as the text it is.
+    plain: bool = false
 }
 
 /// How a part of the text looks: `here` is the one that was chosen, and `same` what is made of the same.
@@ -55,12 +61,22 @@ fn part_class(m: xfg.Span, n: u64, look: Look) -> str {
     if xfg.made_of(m, look.of) { "$kind same" } else if xfg.made_for(m, look.of) { "$kind for" } else { kind }
 }
 
+/// One part, or as much of it as `text` is, as a link to what made it.
+fn part(mut b: html.Buffer, file: xfg.OutFile, n: u64, text: str, look: Look) -> () {
+    let m = file.marks[n]
+    let all = if look.left.is_empty() { "" } else { "all" }
+    let attrs: Vec<(str, str)> = [("href", look_link(file.path, .Some(n), all, look.plain)), ("class", part_class(m, n, look)), ("data-part", "$n"), ("draggable", "false")]
+    if m.by.is_empty() {
+        attrs.push(("tabindex", "-1"))
+    }
+    b.element("a", attrs, text)
+}
+
 /// The text from `from` to `to`, with its parts as links. The text of the templates themselves is left out of
 /// the order that the Tab key goes in.
 fn linked_text(mut b: html.Buffer, file: xfg.OutFile, from: u64, to: u64, look: Look) -> () {
     let at = from
     let k: u64 = if look.left.is_empty() { file.left.len() } else { 0 }
-    let all = if look.left.is_empty() { "" } else { "all" }
     for n in 0..file.marks.len() {
         let m = file.marks[n]
         if m.from < from || m.from >= to {
@@ -74,11 +90,7 @@ fn linked_text(mut b: html.Buffer, file: xfg.OutFile, from: u64, to: u64, look: 
         if m.from > at {
             b.text(file.text[at..m.from])
         }
-        let attrs: Vec<(str, str)> = [("href", look_link(file.path, .Some(n), all)), ("class", part_class(m, n, look)), ("data-part", "$n"), ("draggable", "false")]
-        if m.by.is_empty() {
-            attrs.push(("tabindex", "-1"))
-        }
-        b.element("a", attrs, file.text[m.from..m.to])
+        part(mut b, file, n, file.text[m.from..m.to], look)
         at = m.to
     }
     while k < file.left.len() {
@@ -98,7 +110,7 @@ fn left_line(mut b: html.Buffer, file: xfg.OutFile, k: u64, at: u64, look: Look)
         b.text(file.text[at..x.at])
     }
     let kind = if x.text.is_empty() { "left blank" } else { "left" }
-    b.element("a", [("href", look_link(file.path, .None, "$k")), ("class", if look.left == "$k" { "$kind here" } else { kind }), ("data-left", "$k"), ("draggable", "false"), ("tabindex", "-1")], x.text)
+    b.element("a", [("href", look_link(file.path, .None, "$k", look.plain)), ("class", if look.left == "$k" { "$kind here" } else { kind }), ("data-left", "$k"), ("draggable", "false"), ("tabindex", "-1")], x.text)
     b.text("\n")
 }
 
@@ -583,6 +595,28 @@ fn origins(mut b: html.Buffer, title: str, list: Vec<xfg.Origin>) -> () {
     b.close("ul")
 }
 
+/// The other ways to look at a file.
+fn switches(mut b: html.Buffer, file: xfg.OutFile, look: Look, formatted: bool) -> () {
+    let markdown = is_markdown(file.path)
+    if !markdown && file.left.is_empty() {
+        return
+    }
+    b.open("p", [("class", "switch")])
+    if formatted {
+        b.element("a", [("href", look_link(file.path, look.part, "", true))], "Show as text")
+    } else if markdown {
+        b.element("a", [("href", look_link(file.path, look.part, ""))], "Show formatted")
+    }
+    if !file.left.is_empty() {
+        if look.left.is_empty() {
+            b.element("a", [("href", look_link(file.path, look.part, "all", markdown))], "Show ${count_of(file.left.len(), "line that is", "lines that are")} left out")
+        } else {
+            b.element("a", [("href", look_link(file.path, look.part, "", markdown))], "Hide what is left out")
+        }
+    }
+    b.close("p")
+}
+
 fn file_page(f: Frame, t: xfg.Tree, lib: Vec<xfg.Template>, files: Vec<xfg.OutFile>, at: u64, asked: Look) -> html.Html fails { xfg.Error } {
     let file = files[at]
     let look = asked.clone()
@@ -604,20 +638,20 @@ fn file_page(f: Frame, t: xfg.Tree, lib: Vec<xfg.Template>, files: Vec<xfg.OutFi
     b.open("p", [("class", "kind")])
     sources_of(mut b, file.from)
     b.close("p")
-    if !file.left.is_empty() {
-        b.open("p", [("class", "switch")])
-        if look.left.is_empty() {
-            b.element("a", [("href", look_link(file.path, look.part, "all"))], "Show ${count_of(file.left.len(), "line that is", "lines that are")} left out")
-        } else {
-            b.element("a", [("href", look_link(file.path, look.part, ""))], "Hide what is left out")
-        }
-        b.close("p")
-    }
+    // A line that is left out has no place in what is formatted.
+    let formatted = is_markdown(file.path) && !look.plain && look.left.is_empty()
+    switches(mut b, file, look, formatted)
     b.open("div", [("class", "lens")])
-    b.open("pre", [("class", "code"), ("data-file", file.path.clone())])
-    b.text("\n")
-    linked_text(mut b, file, 0, file.text.len(), look)
-    b.close("pre")
+    if formatted {
+        b.open("div", [("class", "code markdown")])
+        markdown(mut b, file, look)
+        b.close("div")
+    } else {
+        b.open("pre", [("class", "code"), ("data-file", file.path.clone())])
+        b.text("\n")
+        linked_text(mut b, file, 0, file.text.len(), look)
+        b.close("pre")
+    }
     panel(mut b, f.undo, t, files, file, look, lib, f.at)?
     b.close("div")
     end(move b)?
@@ -809,7 +843,7 @@ addEventListener('beforeunload', e => {
   if (form && form !== sending && !form.matches('.gone')) e.preventDefault();
 });
 addEventListener('pageshow', () => { if (lens) tryOut(); });
-document.querySelector('.lens pre')?.addEventListener('click', async e => {
+document.querySelector('.lens .code')?.addEventListener('click', async e => {
   const link = e.target.closest('a[data-part], a[data-left]');
   if (!link || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
@@ -828,7 +862,7 @@ document.querySelector('.lens pre')?.addEventListener('click', async e => {
     // Undo leads back to the part that is chosen now.
     for (const part of ['.steps', '.tabs']) document.querySelector(part).replaceWith(page.querySelector(part));
     document.querySelector('.switch')?.replaceWith(page.querySelector('.switch') ?? '');
-    const all = '.lens pre a', key = a => a.dataset.part ?? 'left ' + a.dataset.left;
+    const all = '.lens .code a', key = a => a.dataset.part ?? 'left ' + a.dataset.left;
     const looks = new Map([...page.querySelectorAll(all)].map(a => [key(a), a.className]));
     for (const a of document.querySelectorAll(all)) a.className = looks.get(key(a)) ?? a.className;
     history.replaceState(null, '', link.href);

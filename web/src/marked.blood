@@ -1,0 +1,138 @@
+namespace xfg.web
+
+// What is marked within a line of Markdown: bold, italic, code and links. See markdown.blood.
+
+fn is_word(c: u8) -> bool {
+    is_digit(c) || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c > '~'
+}
+
+/// Whether a backslash there says that the sign after it is only that.
+fn is_escape(text: str, at: u64, to: u64) -> bool {
+    text.byte(at) == '\\' && at + 1 < to && text.byte(at + 1) > ' ' && !is_word(text.byte(at + 1))
+}
+
+/// Something in a line that is marked: what is in it, and where the rest goes on.
+struct Marked {
+    name: str
+    inside: Range
+    next: u64
+    title: str = ""
+}
+
+/// The text from `from` to `to`, with what is marked in it.
+fn inline(mut b: html.Buffer, p: Paper, from: u64, to: u64) -> () {
+    let text = p.file.text
+    let done = from
+    let at = from
+    while at < to {
+        if is_escape(text, at, to) {
+            linked_piece(mut b, p, done, at)
+            done = at + 1
+            at += 2
+            continue
+        }
+        let .Some(m) = marked_at(text, Range { from, to }, at) else {
+            at += plain_run(text, at)
+            continue
+        }
+        linked_piece(mut b, p, done, at)
+        marked(mut b, p, m)
+        done = m.next
+        at = m.next
+    }
+    linked_piece(mut b, p, done, to)
+}
+
+/// How much to go on by where nothing is marked: signs that belong together stay so.
+fn plain_run(text: str, at: u64) -> u64 {
+    match text.byte(at) {
+        '*' => run_of(text, '*', at)
+        '_' => run_of(text, '_', at)
+        '`' => run_of(text, '`', at)
+        _ => 1
+    }
+}
+
+fn marked(mut b: html.Buffer, p: Paper, m: Marked) -> () {
+    b.open(m.name, with_some("title", m.title))
+    if m.name == "code" {
+        linked_piece(mut b, p, m.inside.from, m.inside.to)
+    } else {
+        inline(mut b, p, m.inside.from, m.inside.to)
+    }
+    b.close(m.name)
+}
+
+/// What is marked from `at` on, if anything is. `all` is the text that it is in.
+fn marked_at(text: str, all: Range, at: u64) -> Option<Marked> {
+    match text.byte(at) {
+        '`' => code_at(text, at, all.to)
+        '*' => strong_at(text, all, at)
+        '_' => if at > all.from && is_word(text.byte(at - 1)) { .None } else { strong_at(text, all, at) }
+        '[' => link_at(text, at + 1, all.to)
+        '!' => if at + 1 < all.to && text.byte(at + 1) == '[' { link_at(text, at + 2, all.to) } else { .None }
+        _ => .None
+    }
+}
+
+fn code_at(text: str, at: u64, to: u64) -> Option<Marked> {
+    let n = run_of(text, '`', at)
+    let end = text.find_from(text[at..at + n], at + n) ?? to
+    if end + n <= to { .Some(Marked { name: "code", inside: Range { from: at + n, to: end }, next: end + n }) } else { .None }
+}
+
+/// `text](address)`, from `open` on. The parts are links already, so where it leads is only told of.
+fn link_at(text: str, open: u64, to: u64) -> Option<Marked> {
+    let middle = text.find_from("](", open) ?? to
+    let end = text.find_from(")", middle) ?? to
+    if end < to { .Some(Marked { name: "u", inside: Range { from: open, to: middle }, next: end + 1, title: text[middle + 2..end].clone() }) } else { .None }
+}
+
+/// `**bold**` or `*italic*`, also with `_`, but not in the middle of a name such as `memory_needed`.
+fn strong_at(text: str, all: Range, at: u64) -> Option<Marked> {
+    let c = text.byte(at)
+    let n = std.num.min(run_of(text, c, at), 2)
+    let open = at + n
+    if open >= all.to || text.byte(open) <= ' ' {
+        return .None
+    }
+    let end = open + 1
+    while end + n <= all.to {
+        let run = std.num.min(run_of(text, c, end), all.to - end)
+        if std.num.min(run, 2) == n && can_close(text, all, end, n) {
+            // Of three, the first ends what is inside.
+            end += if n == 2 { run - n } else { 0 }
+            return .Some(Marked { name: if n == 2 { "strong" } else { "em" }, inside: Range { from: open, to: end }, next: end + n })
+        }
+        end += std.num.clamp(run, 1, 2)
+    }
+    .None
+}
+
+/// Whether the `n` signs at `end` can end what they mark: right after a word, and for `_` not before one.
+fn can_close(text: str, all: Range, end: u64, n: u64) -> bool {
+    let before = text.byte(end - 1)
+    let goes_on = text.byte(end) == '_' && end + n < all.to && is_word(text.byte(end + n))
+    before > ' ' && before != '\\' && !goes_on
+}
+
+/// As [[xfg.web.linked_text]], but what made it can begin before or end after it.
+fn linked_piece(mut b: html.Buffer, p: Paper, from: u64, to: u64) -> () {
+    let at = from
+    for n in 0..p.file.marks.len() {
+        let m = p.file.marks[n]
+        let a = std.num.max(m.from, at)
+        let z = std.num.min(m.to, to)
+        if a >= z {
+            continue
+        }
+        if a > at {
+            b.text(p.file.text[at..a])
+        }
+        part(mut b, p.file, n, p.file.text[a..z], p.look)
+        at = z
+    }
+    if at < to {
+        b.text(p.file.text[at..to])
+    }
+}

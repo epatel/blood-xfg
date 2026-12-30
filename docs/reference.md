@@ -338,6 +338,9 @@ and what the files become is shown while you type. "Preview" next to a value doe
 makes the change, generates everything, shows the lines that differ, and takes the change back. Nothing is
 saved until "Save", and the browser never writes the files themselves; that is for `xfg gen`.
 
+A file whose name ends with `.md` is shown formatted, with its headings, lists and tables, and "Show as text" has it as it is
+written. HTML in it is not used, only shown, and a link tells where it leads when you point at it.
+
 Click anything in a file to see what made it: the value it comes from and where that is set, the node it was
 made for, the conditions it depends on, and the line of the template. What is underlined comes from the model.
 Everything else in the file from the same place is marked too. The other way around, "Where it ends up" on the

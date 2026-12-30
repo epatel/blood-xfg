@@ -1,0 +1,305 @@
+namespace xfg.web
+
+// A file in Markdown, as it is meant to look. Everything is drawn from where it is in the text, so each part still leads
+// to what made it. It knows what is usual: headings, paragraphs, lists, tables, quotes, code, and in a line bold, italic,
+// code and links. HTML in it is shown as the text it is.
+
+/// From where to where in the text, without the end of the line.
+@derive(Copy)
+struct Range {
+    from: u64
+    to: u64
+}
+
+/// The file with what is chosen in it, and its lines.
+struct Paper {
+    file: xfg.OutFile
+    look: Look
+    lines: Vec<Range>
+}
+
+fn is_markdown(path: str) -> bool {
+    let name = std.text.ascii_lower_str(path)
+    name.ends_with(".md") || name.ends_with(".markdown")
+}
+
+fn markdown(mut b: html.Buffer, file: xfg.OutFile, look: Look) -> () {
+    let p = Paper { file: file.clone(), look: look.clone(), lines: lines_in(file.text) }
+    let i: u64 = 0
+    while i < p.lines.len() {
+        i = block(mut b, p, i)
+    }
+}
+
+fn lines_in(text: str) -> Vec<Range> {
+    let out: Vec<Range> = []
+    let at: u64 = 0
+    while at < text.len() {
+        let end = text.find_from("\n", at) ?? text.len()
+        out.push(Range { from: at, to: if end > at && text.byte(end - 1) == '\r' { end - 1 } else { end } })
+        at = end + 1
+    }
+    out
+}
+
+fn said(p: Paper, i: u64) -> str {
+    p.file.text[p.lines[i].from..p.lines[i].to].clone()
+}
+
+/// How many times a byte is there from `at` on.
+fn run_of(text: str, c: u8, at: u64) -> u64 {
+    let n = at
+    while n < text.len() && text.byte(n) == c {
+        n += 1
+    }
+    n - at
+}
+
+/// How many `#` a heading has, or 0 if the line is none.
+fn heading(line: str) -> u64 {
+    let n = run_of(line, '#', 0)
+    if n < 7 && line[n..line.len()].starts_with(" ") { n } else { 0 }
+}
+
+fn is_rule(line: str) -> bool {
+    let bare = line.replace(" ", "")
+    bare.len() > 2 && (bare.byte(0) == '-' || bare.byte(0) == '*' || bare.byte(0) == '_') && run_of(bare, bare.byte(0), 0) == bare.len()
+}
+
+/// The line below the head of a table, such as `|---|:-:|`.
+fn is_divider(line: str) -> bool {
+    line.contains("|") && line.contains("-") && line.replace("|", "").replace("-", "").replace(":", "").trim().is_empty()
+}
+
+/// What an item of a list begins with.
+@derive(Copy)
+struct Bullet {
+    indent: u64
+    /// Where its text begins in the line.
+    text: u64
+    numbered: bool
+}
+
+fn is_digit(c: u8) -> bool {
+    c >= '0' && c <= '9'
+}
+
+fn bullet(line: str) -> Option<Bullet> {
+    let indent = run_of(line, ' ', 0)
+    let at = indent
+    while at < line.len() && is_digit(line.byte(at)) {
+        at += 1
+    }
+    let numbered = at > indent
+    let signs = if numbered { ".)" } else { "-*+" }
+    if at + 2 <= line.len() && line.byte(at + 1) == ' ' && signs.contains(line[at..at + 1]) { .Some(Bullet { indent, text: at + 2, numbered }) } else { .None }
+}
+
+fn is_table(p: Paper, i: u64) -> bool {
+    i + 1 < p.lines.len() && said(p, i).contains("|") && is_divider(said(p, i + 1))
+}
+
+/// Whether a line begins something else than a paragraph, or is empty.
+fn starts_block(p: Paper, i: u64) -> bool {
+    let line = said(p, i)
+    line.trim().is_empty() || line.trim().starts_with("```") || line.starts_with(">") || heading(line) > 0 || is_rule(line) || bullet(line).is_some() || is_table(p, i)
+}
+
+/// Draws what begins at a line, and says where the next begins.
+fn block(mut b: html.Buffer, p: Paper, i: u64) -> u64 {
+    let line = said(p, i)
+    let from = p.lines[i].from
+    if line.trim().is_empty() {
+        return i + 1
+    }
+    if line.trim().starts_with("```") {
+        return fence(mut b, p, i)
+    }
+    let level = heading(line)
+    if level > 0 {
+        // The page has a heading of its own above these.
+        let name = "h${std.num.min(level + 1, 6)}"
+        b.open(name, [])
+        inline(mut b, p, from + level + 1, p.lines[i].to)
+        b.close(name)
+        return i + 1
+    }
+    if is_rule(line) {
+        b.void_element("hr", [])
+        return i + 1
+    }
+    if is_table(p, i) {
+        return table(mut b, p, i)
+    }
+    if bullet(line) is .Some(x) {
+        return items(mut b, p, i, x)
+    }
+    if line.starts_with(">") {
+        return quote(mut b, p, i)
+    }
+    let end = i + 1
+    while end < p.lines.len() && !starts_block(p, end) {
+        end += 1
+    }
+    b.open("p", [])
+    inline(mut b, p, from, p.lines[end - 1].to)
+    b.close("p")
+    end
+}
+
+fn fence(mut b: html.Buffer, p: Paper, i: u64) -> u64 {
+    let end = i + 1
+    while end < p.lines.len() && !said(p, end).trim().starts_with("```") {
+        end += 1
+    }
+    b.open("pre", [])
+    if end > i + 1 {
+        b.text("\n")
+        linked_piece(mut b, p, p.lines[i + 1].from, p.lines[end - 1].to)
+    }
+    b.close("pre")
+    end + 1
+}
+
+fn quote(mut b: html.Buffer, p: Paper, i: u64) -> u64 {
+    b.open("blockquote", [])
+    let at = i
+    while at < p.lines.len() && said(p, at).starts_with(">") {
+        b.open("p", [])
+        inline(mut b, p, p.lines[at].from + 1, p.lines[at].to)
+        b.close("p")
+        at += 1
+    }
+    b.close("blockquote")
+    at
+}
+
+/// A list, with those inside its items.
+fn items(mut b: html.Buffer, p: Paper, i: u64, first: Bullet) -> u64 {
+    let name = if first.numbered { "ol" } else { "ul" }
+    b.open(name, [])
+    let at = i
+    while at < p.lines.len() {
+        // An empty line can be between two of them.
+        let next = if said(p, at).trim().is_empty() && at + 1 < p.lines.len() { at + 1 } else { at }
+        let .Some(x) = bullet(said(p, next)) else {
+            break
+        }
+        let another = x.indent >= first.indent && x.numbered == first.numbered
+        if !another || is_rule(said(p, next)) {
+            break
+        }
+        at = item(mut b, p, next, x)
+    }
+    b.close(name)
+    at
+}
+
+fn item(mut b: html.Buffer, p: Paper, i: u64, x: Bullet) -> u64 {
+    let end = i + 1
+    while end < p.lines.len() && !starts_block(p, end) {
+        end += 1
+    }
+    b.open("li", [])
+    inline(mut b, p, p.lines[i].from + x.text, p.lines[end - 1].to)
+    if end < p.lines.len() {
+        if bullet(said(p, end)) is .Some(y) {
+            if y.indent > x.indent + 1 {
+                end = items(mut b, p, end, y)
+            }
+        }
+    }
+    b.close("li")
+    end
+}
+
+/// Where the bars between the cells of a line are. One in code or after a backslash is only a sign.
+fn bars(text: str, line: Range) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let code = false
+    let at = line.from
+    while at < line.to {
+        match text.byte(at) {
+            '`' => code = !code
+            '\\' => at += 1
+            '|' => if !code { out.push(at) }
+            _ => {}
+        }
+        at += 1
+    }
+    out
+}
+
+/// The cells of a line, without the space around them.
+fn cells(p: Paper, i: u64) -> Vec<Range> {
+    let text = p.file.text
+    let out: Vec<Range> = []
+    let from = p.lines[i].from
+    for bar in bars(text, p.lines[i]) {
+        out.push(trimmed(text, from, bar))
+        from = bar + 1
+    }
+    out.push(trimmed(text, from, p.lines[i].to))
+    // What is before the first and after the last bar is no cell when it is empty.
+    let last = out.len() - 1
+    [out[n] for n in 0..out.len() if n > 0 && n < last || out[n].from < out[n].to]
+}
+
+fn is_space(c: u8) -> bool {
+    c == ' ' || c == '\t'
+}
+
+fn trimmed(text: str, from: u64, to: u64) -> Range {
+    let a = from
+    let z = to
+    while a < z && is_space(text.byte(a)) {
+        a += 1
+    }
+    while z > a && is_space(text.byte(z - 1)) {
+        z -= 1
+    }
+    Range { from: a, to: z }
+}
+
+fn table(mut b: html.Buffer, p: Paper, i: u64) -> u64 {
+    let sides: Vec<str> = []
+    for c in cells(p, i + 1) {
+        let says = p.file.text[c.from..c.to].clone()
+        sides.push(if !says.ends_with(":") { "" } else if says.starts_with(":") { "center" } else { "right" })
+    }
+    b.open("div", [("class", "scroll")])
+    b.open("table", [])
+    b.open("thead", [])
+    table_row(mut b, p, i, "th", sides)
+    b.close("thead")
+    b.open("tbody", [])
+    let at = i + 2
+    while at < p.lines.len() && said(p, at).contains("|") {
+        table_row(mut b, p, at, "td", sides)
+        at += 1
+    }
+    b.close("tbody")
+    b.close("table")
+    b.close("div")
+    at
+}
+
+/// An attribute, unless it says nothing.
+fn with_some(name: str, value: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    if !value.is_empty() {
+        out.push((name.clone(), value.clone()))
+    }
+    out
+}
+
+fn table_row(mut b: html.Buffer, p: Paper, i: u64, name: str, sides: Vec<str>) -> () {
+    b.open("tr", [])
+    let list = cells(p, i)
+    for n in 0..list.len() {
+        b.open(name, with_some("class", if n < sides.len() { sides[n] } else { "" }))
+        inline(mut b, p, list[n].from, list[n].to)
+        b.close(name)
+    }
+    b.close("tr")
+}
