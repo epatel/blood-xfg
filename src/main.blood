@@ -236,51 +236,33 @@ struct Tried {
     good: bool
 }
 
-/// What is wrong only in what others are of, which stops nothing.
-fn role_lines(t: Tree) -> Vec<str> fails { Error } {
-    ["${p.path}: ${p.what}. What is of ${p.role} is fine, so this stops nothing" for p in only_in_roles(t)?]
-}
-
 /// Lists what is to be fixed, and fails if anything is.
 fn tell_wrong() -> () needs { Home, sql.Db, std.sys.Fs, std.sys.Stdio } fails { sql.Error, std.sys.IoError, Error } {
-    let t = load_with_files()?
-    let lib = templates()?
-    let out = all_wrong(t, lib)?
-    let made = make_files(t, lib)
-    if !made.wrong.is_empty() {
-        out.push("the files can't be made: ${made.wrong}")
-    }
-    for line in out {
+    let found = find_faults(load_with_files()?, templates()?)?
+    for line in fault_lines(found) {
         std.sys.Stdio.write_out("$line\n")?
     }
-    for line in role_lines(t)? {
-        std.sys.Stdio.write_out("$line\n")?
-    }
-    // They are only told of: what breaks no rule doesn't make it fail.
-    for d in doubts(t, lib)? {
-        std.sys.Stdio.write_out("${d.path}: ${d.what}\n")?
-    }
-    if !out.is_empty() {
-        fail error(.Wrong, "${out.len()} to fix")
+    let n = to_fix_count(found)
+    if n > 0 {
+        fail error(.Wrong, "$n to fix")
     }
 }
 
-/// Writes the files, unless a value breaks its rule.
+/// Writes the files, unless a value breaks its rule. Tells all that `xfg check` does, also what stops nothing.
 fn make_into(dir: str) -> () needs { Home, sql.Db, std.sys.Fs, std.sys.Stdio } fails { sql.Error, std.sys.IoError, Error } {
-    let t = load_with_files()?
-    let wrong = wrong_values(t)?
-    for line in wrong {
+    let found = find_faults(load_with_files()?, templates()?)?
+    for line in fault_lines(found) {
         std.sys.Stdio.eprintln(line)
     }
-    if !wrong.is_empty() {
-        fail error(.Wrong, "${wrong.len()} to fix, so nothing was written")
+    let n = to_fix_count(found)
+    if stops(found) {
+        fail error(.Wrong, "$n to fix, so nothing was written")
     }
-    for line in role_lines(t)? {
-        std.sys.Stdio.eprintln(line)
+    if n > 0 {
+        std.sys.Stdio.eprintln("$n to fix, but no file needs it")
     }
-    let files = generate(t, templates()?)?
-    write_out(files, dir)?
-    std.sys.Stdio.write_out("${files.len()} files in $dir\n")?
+    write_out(found.made.files, dir)?
+    std.sys.Stdio.write_out("${found.made.files.len()} files in $dir\n")?
 }
 
 /// Makes the change, sees what it did, and always fails.

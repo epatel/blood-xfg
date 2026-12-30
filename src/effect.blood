@@ -170,6 +170,49 @@ pub fn all_wrong(t: Tree, lib: Vec<Template>) -> Vec<str> fails { Error } {
     out
 }
 
+/// All there is to say of a model and its files.
+pub struct Faults {
+    /// What breaks a rule.
+    pub wrong: Vec<str>
+    /// What can't be worked out. It only stops the files when a template reads it.
+    pub unworked: Vec<str>
+    /// What stops nothing: what is wrong only in what others are of, and what is perhaps a mistake.
+    pub told: Vec<str>
+    pub made: Made
+}
+
+pub fn find_faults(t: Tree, lib: Vec<Template>) -> Faults fails { Error } {
+    let told = ["${p.path}: ${p.what}. What is of ${p.role} is fine, so this stops nothing" for p in only_in_roles(t)?]
+    for d in doubts(t, lib)? {
+        told.push("${d.path}: ${d.what}")
+    }
+    Faults { wrong: wrong_values(t)?, unworked: ["${p.path}: ${p.what}" for p in all_unworked(t, lib)?], told, made: make_files(t, lib) }
+}
+
+/// Each on a line, those that are to be fixed first.
+pub fn fault_lines(f: Faults) -> Vec<str> {
+    let out = f.wrong.clone()
+    for line in f.unworked {
+        out.push(line.clone())
+    }
+    if !f.made.wrong.is_empty() {
+        out.push("the files can't be made: ${f.made.wrong}")
+    }
+    for line in f.told {
+        out.push(line.clone())
+    }
+    out
+}
+
+pub fn to_fix_count(f: Faults) -> u64 {
+    f.wrong.len() + f.unworked.len() + if f.made.wrong.is_empty() { 0 } else { 1 }
+}
+
+/// Whether no files are to be written until something is fixed.
+pub fn stops(f: Faults) -> bool {
+    !f.wrong.is_empty() || !f.made.wrong.is_empty()
+}
+
 /// What a change broke so that the files can't be made any more, or empty.
 pub fn stops_files(before: Made, after: Made) -> str {
     if before.wrong.is_empty() { after.wrong.clone() } else { "" }

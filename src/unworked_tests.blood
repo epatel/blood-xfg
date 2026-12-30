@@ -64,3 +64,23 @@ test "a kind is judged alike when it is set and when all is checked" {
         assert found_wrong([])? == ["kinds.db.count: '0' is below 1"]
     }
 }
+
+test "all faults are found at once, and what stops the files is told apart" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["k { port { form-type = \"int\" form-mni = 1 } } s { isa = \"k\" port { value = 80 } } other { value = \"$$(gone)\" }"])?
+        put_template(Template { name: "t", body: "%file:f%\n$$(s.port)\n%endfile%\n", entry: true })?
+        // What no template reads is told, and the file is made all the same.
+        let fine = find_faults(load()?, templates()?)?
+        assert !stops(fine) && to_fix_count(fine) == 1 && fine.made.files.len() == 1
+        let lines = fault_lines(fine)
+        assert lines.len() == 2 && lines[0].starts_with("other: it can't be worked out") && lines[1].starts_with("k.port#form-mni: perhaps a mistake")
+        // A broken rule doesn't hide why the files can't be made.
+        set(parse_ref("s.port"), "x")?
+        put_template(Template { name: "t", body: "%file:f%\n$$(other)\n%endfile%\n", entry: true })?
+        let bad = find_faults(load()?, templates()?)?
+        let all = fault_lines(bad)
+        assert stops(bad) && to_fix_count(bad) == 3 && all.len() == 4
+        assert all[0] == "s.port: 'x' is not a whole number" && all[2].starts_with("the files can't be made: ")
+    }
+}

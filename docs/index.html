@@ -100,7 +100,7 @@ blog,http://blog.example.org:8080/</code></pre></div></div><pre class="term"><co
 <i>xfg: saved, but site.blog.port: '99999' is above 65535</i>
 <b>xfg check</b>
 <i>site.blog.port: '99999' is above 65535</i>
-<i>xfg: 1 to fix</i></code></pre><p><code>xfg check</code> ends with an error when something is wrong, also when the files can't be made. <code>xfg gen</code> writes nothing while a value breaks its rule. It also tells of names that are perhaps written wrong, such as <code>prot</code> where the kind has <code>port</code> and nothing reads the other, or the rule <code>form-mni</code>, which would do nothing. That alone is no error. <code>xfg set</code> saves the value all the same. <code>xfg check</code> lists what can't be worked out too, unless a template sets what the value needs.</p></section>
+<i>xfg: 1 to fix</i></code></pre><p><code>xfg check</code> ends with an error when something is wrong, also when the files can't be made. <code>xfg gen</code> tells the same, and writes nothing while a value breaks its rule. Both also tell of names that are perhaps written wrong, such as <code>prot</code> where the kind has <code>port</code> and nothing reads the other, or the rule <code>form-mni</code>, which would do nothing. That alone is no error. <code>xfg set</code> saves the value all the same. <code>xfg check</code> lists what can't be worked out too, unless a template sets what the value needs.</p></section>
 <section id="history"><h2>Every change can be taken back</h2><p>Each command, and each save in the browser, is one change in the database. Undo and redo say what they did and how things are afterwards.</p><pre class="term"><code><b>xfg undo</b>
 <i>undone: set site.blog.port 99999</i>
 <i>    site.blog.port is "8080" again</i>

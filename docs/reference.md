@@ -286,7 +286,8 @@ A reference in a rule is seen from the value that has the rule, so `^` is the no
 The browser makes a fitting field of it, refuses a value that breaks its rule, and lists what is left under
 "To fix". `xfg set` says so when the value breaks its rule or can't be worked out, but saves it all the same, and so does any
 command that makes something wrong elsewhere, such as a service that no longer fits on its host. `xfg gen`
-writes nothing until it is put right. `xfg check` also tells when the files can't be made for another reason, such as a `%fail`. What a
+writes nothing until it is put right. `xfg check` also tells when the files can't be made for another reason, such as a `%fail`, and
+`xfg gen` tells all that `xfg check` does, on stderr. What a
 kind itself lacks is not listed, since that is for the nodes of the kind to fill in. The same goes for a rule that can't be worked
 out in a kind or a role because of that, and for what is worked out there and is empty.
 
@@ -294,11 +295,11 @@ A role is there for others to be of. When a value that is worked out in it break
 `check` and `gen` tell of it, and it stops nothing. When it breaks the rule there too, it is only listed there.
 What is wrong only because another value has to be set isn't listed: it is right, or listed, once that is set.
 
-`xfg check` also lists each value that can't be worked out, and ends with 1 then, but `xfg gen` still makes the files if no template reads
-it. When a template sets something that the value refers to, with `%set` or `%include:..|NAME=..%`, it isn't listed.
+`xfg check` also lists each value that can't be worked out, and ends with 1 then. `xfg gen` lists it too, but still makes the files and
+ends with 0 if no template reads it. When a template sets something that the value refers to, with `%set` or `%include:..|NAME=..%`, it isn't listed.
 
 A node can have more in it than its kind says, for a template to ask for with `%ifdef:`. But when the kind doesn't
-have a name, and nothing reads it either, it is often written wrong. `xfg check` and "To fix" tell of those too:
+have a name, and nothing reads it either, it is often written wrong. `xfg check`, `xfg gen` and "To fix" tell of those too:
 
 ```
 site.shop.prot: perhaps a mistake: kinds.web has no 'prot', and nothing reads it. Did you mean 'port'?
