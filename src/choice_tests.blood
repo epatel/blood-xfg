@@ -18,7 +18,7 @@ fn choices() -> () needs { sql.Db } fails { sql.Error, Error } {
 }
 
 fn kind_of(text: str) -> str needs { sql.Db } fails { sql.Error, Error } {
-    let v = expand_value(load()?, Map.new<str, Value>(), [], text)?
+    let v = value_from(load()?, "", text)?
     "${v.text} ${if v.kind == .Number { "number" } else if v.kind == .Bool { "bool" } else if v.kind == .List { "list" } else { "text" }}"
 }
 

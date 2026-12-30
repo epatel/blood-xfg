@@ -19,13 +19,16 @@ pub struct Doubt {
     pub line: u64 = 0
 }
 
+/// What can't be in a name, besides blanks.
+const NAME_ENDS: str = ".#=$$(){}\"%^,:\\|[]"
+
 /// Splits a text at what can't be in a name, and keeps the names.
 fn add_words(text: str, mut out: Set<str>) -> () {
+    let ends = std.bytes.of_str(NAME_ENDS)
     let from: u64 = 0
     for i in 0..text.len() + 1 {
         let b = if i == text.len() { ' ' } else { text.byte(i) }
-        let ends = b <= ' ' || b == '.' || b == '#' || b == '=' || b == '$' || b == '(' || b == ')' || b == '{' || b == '}' || b == '"' || b == '%' || b == '^' || b == ',' || b == ':' || b == '\\' || b == '|' || b == '[' || b == ']'
-        if ends {
+        if b <= ' ' || ends.contains(b) {
             if i > from {
                 let _ = out.insert(text[from..i].clone())
             }
@@ -40,27 +43,28 @@ fn words_read(t: Tree, lib: Vec<Template>) -> Set<str> {
     let out = Set.new<str>()
     for x in lib {
         for line in x.body.lines() {
-            let start = line.trim()
-            if start.starts_with("%note%") {
-                continue
-            }
-            if start.starts_with("%") {
-                add_words(line, mut out)
-            } else {
-                add_words(line[(line.find("$(") ?? line.len())..line.len()].clone(), mut out)
-            }
+            add_words_of(line, mut out)
         }
     }
-    for n in t.nodes {
-        for name in n.attrs.keys_view() {
-            if name != NOTE && name != "form-help" && name != "form-label" {
-                if n.attrs.get_view(name) is .Some(v) {
-                    add_words(v.text, mut out)
-                }
+    let told: Vec<str> = [NOTE.clone(), "form-help", "form-label"]
+    for i in 0..t.nodes.len() {
+        for name in t.nodes[i].attrs.keys_view() {
+            if !told.contains(name) {
+                add_words(text_at(t, i, name) ?? "", mut out)
             }
         }
     }
     out
+}
+
+/// The names in a line of a template: all in a tag, and those in the references of other lines.
+fn add_words_of(line: str, mut out: Set<str>) -> () {
+    let start = line.trim()
+    if start.starts_with("%note%") {
+        return
+    }
+    let from = if start.starts_with("%") { 0 } else { line.find("$(") ?? line.len() }
+    add_words(line[from..line.len()].clone(), mut out)
 }
 
 fn without_digits(text: str) -> str {
@@ -121,20 +125,20 @@ fn looks_most_like(name: str, known: Vec<str>) -> str {
 fn is_in_pattern(t: Tree, node: u64) -> bool {
     let at = node
     while at != 0 {
-        if !is_something(t, at) {
-            // It stands beside what it is of, or something is of it.
-            if t.nodes[at].isa.is_some() {
-                return true
-            }
-            for n in t.nodes {
-                if n.isa is .Some(base) {
-                    if base == at {
-                        return true
-                    }
-                }
-            }
+        // It stands beside what it is of, or something is of it.
+        if !is_something(t, at) && (t.nodes[at].isa.is_some() || has_members(t, at)) {
+            return true
         }
         at = t.nodes[at].parent
+    }
+    false
+}
+
+fn has_members(t: Tree, node: u64) -> bool {
+    for n in t.nodes {
+        if n.isa == .Some(node) {
+            return true
+        }
     }
     false
 }
@@ -186,11 +190,11 @@ fn rule_doubts(t: Tree, words: Set<str>) -> Vec<Doubt> {
 }
 
 /// What a choice in a text refers to that is perhaps written wrong.
-fn unknown_in(t: Tree, set: Set<str>, text: str) -> Vec<str> {
+fn unknown_in(names: Names, text: str) -> Vec<str> {
     let out: Vec<str> = []
     if text.contains("$(if:") {
         // One that can't be read is told of where it is worked out.
-        let read: Option<()> = try unknown_choices(t, set, text, false, mut out)
+        let read: Option<()> = try unknown_choices(names, text, false, mut out)
         if read.is_none() {
             return []
         }
@@ -204,94 +208,112 @@ fn choice_doubts(t: Tree, lib: Vec<Template>) -> Vec<Doubt> {
     let .Some(set) = names_set(lib) else {
         return out
     }
+    let names = Names { t, set }
     let known = [n.name.clone() for n in t.nodes]
     for i in 0..t.nodes.len() {
         for attr in t.nodes[i].attrs.keys_view() {
-            for path in unknown_in(t, set, text_at(t, i, attr) ?? "") {
-                out.push(choice_doubt(place_name(path_of(t, i), attr), path, known, "", 0))
+            for path in unknown_in(names, text_at(t, i, attr) ?? "") {
+                out.push(choice_doubt(place_name(path_of(t, i), attr), path, known))
             }
         }
     }
     for x in lib {
-        let lines = body_lines(x.body)
-        for i in 0..lines.len() {
-            let read: Option<Option<Tag>> = try parse_as_written(lines[i])
-            let note = if read is .Some(.Some(tag)) { tag.word == "note" } else { false }
-            for path in if note { [] } else { unknown_in(t, set, lines[i]) } {
-                out.push(choice_doubt("template ${x.name}:${i + 1}", path, known, x.name, i + 1))
-            }
+        out.append_move(line_doubts(names, x, known))
+    }
+    out
+}
+
+/// The names in the choices of a template that nothing has.
+fn line_doubts(names: Names, x: Template, known: Vec<str>) -> Vec<Doubt> {
+    let out: Vec<Doubt> = []
+    let lines = body_lines(x.body)
+    for i in 0..lines.len() {
+        if is_note(lines[i]) {
+            continue
+        }
+        for path in unknown_in(names, lines[i]) {
+            out.push(Doubt { template: x.name.clone(), line: i + 1, ..choice_doubt("template ${x.name}:${i + 1}", path, known) })
         }
     }
     out
 }
 
-fn choice_doubt(place: str, path: str, known: Vec<str>, template: str, line: u64) -> Doubt {
+fn is_note(line: str) -> bool {
+    let read: Option<Option<Tag>> = try parse_as_written(line)
+    if read is .Some(.Some(tag)) { tag.word == "note" } else { false }
+}
+
+fn choice_doubt(place: str, path: str, known: Vec<str>) -> Doubt {
     let near = looks_most_like(last_part(path), known)
     let ask = if near.is_empty() { "" } else { ". Did you mean '$near'?" }
-    Doubt { path: place.clone(), what: "perhaps a mistake: nothing is called '$path', which a choice in it refers to$ask", near, choice: true, template: template.clone(), line }
+    Doubt { path: place.clone(), what: "perhaps a mistake: nothing is called '$path', which a choice in it refers to$ask", near, choice: true }
 }
 
 /// The names of attributes that are perhaps meant as a rule, and the names in the nodes of a kind that the kind doesn't have, and that nothing reads: no template and no
 /// value mentions them, and they end up in no file. What is in a kind is left out, since that is where new
 /// names are made.
 pub fn doubts(t: Tree, lib: Vec<Template>) -> Vec<Doubt> fails { Error } {
-    let out: Vec<Doubt> = []
     let words = words_read(t, lib)
-    let rules = rule_doubts(t, words)
-    for d in choice_doubts(t, lib) {
-        rules.push(d.clone())
-    }
+    let out = rule_doubts(t, words)
+    out.append_move(choice_doubts(t, lib))
+    let extra: Vec<Doubt> = []
     for i in 1..t.nodes.len() {
-        if t.nodes[i].children.is_empty() {
-            continue
-        }
-        let place = path_of(t, i)
-        let from = sources(t, split_path(place)?)
-        // Those of the browser's own pages are read by the browser.
-        if from.len() < 2 || place == "ui" || place.starts_with("ui.") {
-            continue
-        }
-        let known: Vec<str> = []
-        for k in 1..from.len() {
-            for c in t.nodes[from[k]].children {
-                known.push(t.nodes[c].name.clone())
-            }
-        }
-        // It is for the nodes to say what is in it, or for a rule that is looked at elsewhere.
-        if known.is_empty() || lookup(t, split_path(place)?, NAMES).is_some() {
-            continue
-        }
-        for c in t.nodes[i].children {
-            let n = t.nodes[c]
-            let ruled = false
-            for name in all_rule_names() {
-                ruled = ruled || n.attrs.contains(name)
-            }
-            let empty = n.children.is_empty() && !n.attrs.contains("value")
-            if n.given || n.isa.is_some() || ruled || empty || known.contains(n.name) || words.contains(n.name) {
-                continue
-            }
-            if is_in_pattern(t, i) {
-                break
-            }
-            out.push(Doubt { path: path_of(t, c), what: "perhaps a mistake: ${path_of(t, from[1])} has no '${n.name}', and nothing reads it", near: looks_most_like(n.name, known) })
+        extra.append_move(name_doubts(t, i, words)?)
+    }
+    if !extra.is_empty() {
+        out.append_move(never_shown(t, lib, extra))
+    }
+    out
+}
+
+/// The names in one node that its kind doesn't have, and that nothing mentions.
+fn name_doubts(t: Tree, node: u64, words: Set<str>) -> Vec<Doubt> fails { Error } {
+    let place = path_of(t, node)
+    // Those of the browser's own pages are read by the browser.
+    if t.nodes[node].children.is_empty() || place == "ui" || place.starts_with("ui.") {
+        return []
+    }
+    let from = sources(t, split_path(place)?)
+    let known: Vec<str> = []
+    for k in 1..from.len() {
+        known.append_move([t.nodes[c].name.clone() for c in t.nodes[from[k]].children])
+    }
+    // It is for the nodes to say what is in it, or for a rule that is looked at elsewhere.
+    if known.is_empty() || lookup(t, split_path(place)?, NAMES).is_some() {
+        return []
+    }
+    let odd = [c for c in t.nodes[node].children if !explains_itself(t.nodes[c]) && !known.contains(t.nodes[c].name) && !words.contains(t.nodes[c].name)]
+    if odd.is_empty() || is_in_pattern(t, node) {
+        return []
+    }
+    [Doubt { path: path_of(t, c), what: "perhaps a mistake: ${path_of(t, from[1])} has no '${t.nodes[c].name}', and nothing reads it", near: looks_most_like(t.nodes[c].name, known) } for c in odd]
+}
+
+/// Whether a node says what it is for by being of a kind or having a rule, or has nothing in it to miss.
+fn explains_itself(n: Node) -> bool {
+    for name in all_rule_names() {
+        if n.attrs.contains(name) {
+            return true
         }
     }
-    if out.is_empty() {
-        return rules
-    }
-    // A loop can write what is in a node without mentioning any of it.
+    let is_empty = n.children.is_empty() && !n.attrs.contains("value")
+    is_empty || n.given || n.isa.is_some()
+}
+
+/// Those that end up in no file: a loop can write what is in a node without mentioning any of it.
+fn never_shown(t: Tree, lib: Vec<Template>, found: Vec<Doubt>) -> Vec<Doubt> {
     let made: Option<Vec<OutFile>> = try generate_traced(t, lib)
-    let kept = move rules
-    for d in out {
-        let read = if made is .Some(files) { !endings(files, d.path).is_empty() } else { false }
+    let files = made ?? []
+    let out: Vec<Doubt> = []
+    for d in found {
         // Without files there is nothing to say yet about one that looks like no other.
-        let some = if made is .Some(files) { !files.is_empty() } else { false }
-        if !read && (some || !d.near.is_empty()) {
-            kept.push(Doubt { path: d.path.clone(), what: if d.near.is_empty() { d.what.clone() } else { "${d.what}. Did you mean '${d.near}'?" }, near: d.near.clone() })
+        if !endings(files, d.path).is_empty() || (files.is_empty() && d.near.is_empty()) {
+            continue
         }
+        let ask = if d.near.is_empty() { "" } else { ". Did you mean '${d.near}'?" }
+        out.push(Doubt { path: d.path.clone(), what: "${d.what}$ask", near: d.near.clone() })
     }
-    kept
+    out
 }
 
 /// The doubts about what was just set at some paths: only names that look like another or like a rule, since what
@@ -299,11 +321,9 @@ pub fn doubts(t: Tree, lib: Vec<Template>) -> Vec<Doubt> fails { Error } {
 pub fn doubts_about(t: Tree, lib: Vec<Template>, paths: Vec<str>) -> Vec<Doubt> fails { Error } {
     let out: Vec<Doubt> = []
     for d in doubts(t, lib)? {
-        let asked = false
-        for p in paths {
-            asked = asked || is_at(p, d.path)
-        }
-        if asked && (d.choice || !d.near.is_empty() || d.path.contains("#")) {
+        let clear = d.choice || !d.near.is_empty() || d.path.contains("#")
+        let asked = [true for p in paths if is_at(p, d.path)]
+        if clear && !asked.is_empty() {
             out.push(d.clone())
         }
     }

@@ -6,7 +6,7 @@ fn model(text: str) -> () needs { sql.Db } fails { sql.Error, Error } {
 }
 
 fn shows(t: Tree, text: str) -> str fails { Error } {
-    expand(t, Map.new<str, Value>(), [], text)?
+    expand_at_top(t, text)?
 }
 
 fn makes(t: Tree, body: str) -> str {

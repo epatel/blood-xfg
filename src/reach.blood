@@ -50,20 +50,21 @@ fn read_as(t: Tree, path: Vec<str>, attr: str) -> str {
 }
 
 /// The text of the file that the value at `path` points at.
-fn content_at(t: Tree, vars: Map<str, Value>, path: Vec<str>) -> Option<str> fails { Error } {
-    if t.reached.len() == 0 || path.is_empty() || read_as(t, path, "content") != "value" {
+fn content_at(env: Env, path: Vec<str>) -> Option<str> fails { Error } {
+    let top: Vec<str> = []
+    if env.t.reached.len() == 0 || path.is_empty() || read_as(env.t, path, "content") != "value" {
         return .None
     }
     // An item of a list is only a variable, with a name that no path can have.
-    let item = vars.get_cloned(set_key(path, "value"))
-    let held: Option<Value> = if item.is_some() { item } else { try refer(t, vars, [], "${std.text.join(path, ".")}#value", 0) }
+    let item = env.vars.get_cloned(set_key(path, "value"))
+    let held: Option<Value> = if item.is_some() { item } else { try refer(env.seen_from(top).anew(), "${std.text.join(path, ".")}#value") }
     let .Some(v) = held else {
         return .None
     }
     if v.kind == .List {
         return .None
     }
-    let .Some(f) = t.reached.get_view(v.text) else {
+    let .Some(f) = env.t.reached.get_view(v.text) else {
         return .None
     }
     if !f.wrong.is_empty() {

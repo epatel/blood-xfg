@@ -62,19 +62,19 @@ fn in_order(a: str, sign: str, b: str) -> bool {
 }
 
 /// Whether one side of `%if:A<B%` is a number as it is, or with its references worked out. Otherwise it is a path.
-fn is_plain_number(t: Tree, vars: Map<str, Value>, scope: Vec<str>, side: str) -> bool {
-    let made: Option<str> = try expand(t, vars, scope, side)
+fn is_plain_number(env: Env, side: str) -> bool {
+    let made: Option<str> = try expand(env, side)
     if made is .Some(n) { is_number(n.trim()) } else { false }
 }
 
 /// The number that one side of `%if:A<B%` stands for. A text such as a date isn't one, and comparing
 /// it as if it were would be wrong without a word.
-fn compared(t: Tree, r: Render, p: Place, side: str) -> str fails { Error } {
-    let made = expand(t, r.vars, p.scope, side)?.trim().clone()
+fn compared(r: Render, p: Place, side: str) -> str fails { Error } {
+    let made = expand(seen(r, p), side)?.trim().clone()
     if is_number(made) {
         return made
     }
-    let n = expand(t, r.vars, p.scope, "$($side)")?.trim().clone()
+    let n = expand(seen(r, p), "$($side)")?.trim().clone()
     if !is_number(n) {
         fail error(.Refused, if n.is_empty() { "'$side' is empty, and not a number" } else { "'$side' is '$n', which is not a number" })
     }

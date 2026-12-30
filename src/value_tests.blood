@@ -1,5 +1,16 @@
 namespace xfg
 
+/// What a text gives, as seen from a place and with no variables.
+fn value_from(t: Tree, place: str, text: str) -> Value fails { Error } {
+    let none = Map.new<str, Value>()
+    let scope = split_path(place)?
+    expand_value(Env { t, vars: none, scope }, text)?
+}
+
+fn expand_at_top(t: Tree, text: str) -> str fails { Error } {
+    plain(value_from(t, "", text)?)?
+}
+
 fn read_error(text: str) -> str needs { sql.Db } {
     try {
         read_texts([text.clone()])?
@@ -47,16 +58,16 @@ test "a quoted number stays text for the language that is generated" {
         let t = load()?
         let as_text = [("old", "\"80\""), ("url", "\"80/\"")]
         for x in as_text {
-            assert expand(t, Map.new<str, Value>(), [], "$$(json:${x.0})")? == x.1
+            assert expand_at_top(t, "$$(json:${x.0})")? == x.1
         }
         for language in ["blood", "c", "dart", "json", "sh", "sql", "xml"] {
             for name in ["port", "same", "deep", "from"] {
-                assert expand(t, Map.new<str, Value>(), [], "$$($language:$name)")? == "80"
+                assert expand_at_top(t, "$$($language:$name)")? == "80"
             }
-            assert expand(t, Map.new<str, Value>(), [], "$$($language:on)")? == "true"
+            assert expand_at_top(t, "$$($language:on)")? == "true"
         }
-        assert expand(t, Map.new<str, Value>(), [], "$$(port) $$(old)")? == "80 80"
-        assert expand(t, Map.new<str, Value>(), [], "$$(calc:$$(port)+1)")? == "81"
+        assert expand_at_top(t, "$$(port) $$(old)")? == "80 80"
+        assert expand_at_top(t, "$$(calc:$$(port)+1)")? == "81"
         let body = "%file:f%\n%set:a=$$(port)%\n%set:b=$$(port)1%\n%set:old#value=$$(on)%\n$$(json:a) $$(json:b) $$(json:old)\n%ifeq:on=true%\nyes\n%endif%\n%endfile%\n"
         assert generate(t, [Template { name: "t", body, entry: true }])?[0].text == "80 \"801\" true\nyes\n"
     }
@@ -142,7 +153,7 @@ test "what is worked out is a number, or true or false" {
         read_texts(["port { value = 80 } next { value = \"$$(calc:$$(port)+1)\" } low { value = \"$$(calc:$$(port)<1024)\" } also { value = \"$$(next)\" } text { value = \"$$(calc:1+1)!\" } wide { value = \"$$(format:04d,7)\" } all { value = [\"$$(calc:2*3)\", \"x\"] } many { value = \"$$(all#num)\" } at { value = \"$$(index:x,all)\" } site { a { } b { } nodes { value = \"$$(site#num)\" } named { value = \"$$(site.a#name)\" } }"])?
         let t = load()?
         for (name, want) in [("next", "81"), ("low", "true"), ("also", "81"), ("text", "\"2!\""), ("wide", "\"0007\""), ("all", "[6, \"x\"]"), ("many", "2"), ("at", "1"), ("site.nodes", "4"), ("site.named", "\"a\""), ("site#num", "4"), ("all#num", "2")] {
-            assert expand(t, Map.new<str, Value>(), [], "$$(json:$name)")? == want
+            assert expand_at_top(t, "$$(json:$name)")? == want
         }
         let body = "%file:f%\n%set:n=$$(calc:$$(port)*2)%\n%set:far=$$(calc:$$(n)>=1024)%\n$$(json:n) $$(json:far) $$(n)\n%endfile%\n"
         assert generate(t, [Template { name: "t", body, entry: true }])?[0].text == "160 false 160\n"

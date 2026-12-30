@@ -6,7 +6,7 @@ test "a number that is stored as text is one if its rule says so" {
         read_texts(["kinds { db { port { value = \"5432\" form-type = \"int\" } } } dbs { a { isa = \"kinds.db\" } b { isa = \"kinds.db\" port { value = \"$$(plain)\" } } } plain { value = \"80\" } top { value = \"9\" form-max = 10 } pick { value = \"1\" form-min = 0 form-choices = \"1, 2\" } many { value = [\"1\", \"$$(plain)\", \"x\"] form-type = \"int\" }"])?
         let t = load()?
         for x in [("dbs.a.port", "5432"), ("dbs.b.port", "80"), ("plain", "\"80\""), ("top", "9"), ("pick", "\"1\""), ("many", "[1, 80, \"x\"]"), ("many#num", "3")] {
-            assert expand(t, Map.new<str, Value>(), [], "$$(json:${x.0})")? == x.1
+            assert expand_at_top(t, "$$(json:${x.0})")? == x.1
         }
         let body = "%file:f%\n%set:dbs.a.port=81%\n%set:plain#value=82%\n$$(json:dbs.b.port)\n%endfile%\n"
         assert generate(t, [Template { name: "t", body, entry: true }])?[0].text == "82\n"

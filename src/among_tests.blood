@@ -38,7 +38,7 @@ fn worked_out(text: str) -> str needs { sql.Db } fails { sql.Error } {
 /// What a text gives, as seen from a place, or what is wrong with it.
 fn gives(place: str, text: str) -> str needs { sql.Db } fails { sql.Error } {
     try {
-        expand(load()?, Map.new<str, Value>(), split_path(place)?, text)?
+        plain(value_from(load()?, place, text)?)?
     } catch {
         Error { kind, what, at } => what.clone()
         e => fail e

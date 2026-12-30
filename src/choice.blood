@@ -86,6 +86,18 @@ struct Choice {
     no: Slice
 }
 
+/// Where the sign that is at `at` ends, or nothing if there is none.
+fn sign_here(text: str, at: u64) -> Option<u64> {
+    let b = text.byte(at)
+    if b == '<' || b == '>' {
+        return .Some(sign_end(text, at))
+    }
+    if b == '=' {
+        return .Some(at + 1)
+    }
+    if text[at..text.len()].starts_with("!=") { .Some(at + 2) } else { .None }
+}
+
 /// Where the sign of a condition is and where it ends, or twice the end if it has none.
 fn condition_sign(text: str) -> (u64, u64) {
     let depth: u64 = 0
@@ -95,15 +107,9 @@ fn condition_sign(text: str) -> (u64, u64) {
             depth += 1
         } else if b == ')' {
             depth = std.num.max(depth, 1) - 1
-        } else if depth == 0 {
-            if b == '<' || b == '>' {
-                return (at, sign_end(text, at))
-            }
-            if b == '=' {
-                return (at, at + 1)
-            }
-            if b == '!' && at + 1 < text.len() && text.byte(at + 1) == '=' {
-                return (at, at + 2)
+        } else if depth == 0 && text.is_char_boundary(at) {
+            if sign_here(text, at) is .Some(end) {
+                return (at, end)
             }
         }
     }
@@ -139,8 +145,8 @@ fn is_sum_of(text: str) -> bool {
     n.is_some()
 }
 
-fn number_from(t: Tree, vars: Map<str, Value>, scope: Vec<str>, written: str, depth: u64) -> str fails { Error } {
-    let made = plain(expand_at(t, vars, scope, written, depth)?)?.trim().clone()
+fn number_from(env: Env, written: str) -> str fails { Error } {
+    let made = plain(expand_at(env, written)?)?.trim().clone()
     if !is_number(made) {
         fail no_number(written, made)
     }
@@ -153,43 +159,48 @@ fn is_sum_beside(written: str, made: str, other: str) -> bool {
 }
 
 /// Whether the condition of a choice holds.
-fn is_so(t: Tree, vars: Map<str, Value>, scope: Vec<str>, c: Choice, depth: u64) -> bool fails { Error } {
+fn is_so(env: Env, c: Choice) -> bool fails { Error } {
+    if c.sign.is_empty() {
+        return is_true(c.left.text, plain(expand_at(env, c.left.text)?)?)?
+    }
     if c.sign.starts_with("<") || c.sign.starts_with(">") {
-        return in_order(number_from(t, vars, scope, c.left.text, depth)?, c.sign, number_from(t, vars, scope, c.right.text, depth)?)
+        return in_order(number_from(env, c.left.text)?, c.sign, number_from(env, c.right.text)?)
     }
-    let left = plain(expand_at(t, vars, scope, c.left.text, depth)?)?
-    if !c.sign.is_empty() {
-        let right = plain(expand_at(t, vars, scope, c.right.text, depth)?)?
-        // As texts these two always differ, which is not what was meant.
-        if is_sum_beside(c.left.text, left, right) {
-            fail no_number(c.left.text, left)
-        }
-        if is_sum_beside(c.right.text, right, left) {
-            fail no_number(c.right.text, right)
-        }
-        return (left == right) == (c.sign == "=")
+    let left = plain(expand_at(env, c.left.text)?)?
+    let right = plain(expand_at(env, c.right.text)?)?
+    // As texts these two always differ, which is not what was meant.
+    if is_sum_beside(c.left.text, left, right) {
+        fail no_number(c.left.text, left)
     }
-    if left != "true" && left != "false" {
-        let what = if left.is_empty() { "empty" } else { "'$left'" }
-        fail error(.Refused, "'${c.left.text}' is $what, and not true or false. Compare it with something, as in ${c.left.text}=yes")
+    if is_sum_beside(c.right.text, right, left) {
+        fail no_number(c.right.text, right)
     }
-    left == "true"
+    (left == right) == (c.sign == "=")
+}
+
+/// A condition without a sign says it itself: `made` is what `written` gives.
+fn is_true(written: str, made: str) -> bool fails { Error } {
+    if made != "true" && made != "false" {
+        let what = if made.is_empty() { "empty" } else { "'$made'" }
+        fail error(.Refused, "'$written' is $what, and not true or false. Compare it with something, as in $written=yes")
+    }
+    made == "true"
 }
 
 /// One of the two texts of a choice. A number, true or false, and `[]` for an empty list, are what they look like.
-fn choice_value(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str, depth: u64) -> Value fails { Error } {
+fn choice_value(env: Env, text: str) -> Value fails { Error } {
     if text == "[]" {
         return list_value([])
     }
     if bare_value(text) is .Some(v) {
         return Value { text: v.text.clone(), kind: v.kind }
     }
-    expand_at(t, vars, scope, text, depth)?
+    expand_at(env, text)?
 }
 
 /// The numbers that one part of `$(min:..)` or `$(max:..)` stands for: one, or those in a list.
-fn numbers_of(t: Tree, vars: Map<str, Value>, scope: Vec<str>, written: str, depth: u64) -> Vec<str> fails { Error } {
-    let v = expand_at(t, vars, scope, written, depth)?
+fn numbers_of(env: Env, written: str) -> Vec<str> fails { Error } {
+    let v = expand_at(env, written)?
     let out: Vec<str> = []
     for x in one_or_more(v)? {
         let n = x.text.trim().clone()
@@ -224,10 +235,10 @@ fn goes_first(name: str, a: str, b: str) -> bool {
     if name == "min" { below(a, b) } else { below(b, a) }
 }
 
-fn extreme(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, arg: str, depth: u64) -> Value fails { Error } {
+fn extreme(env: Env, name: str, arg: str) -> Value fails { Error } {
     let best: Option<str> = .None
     for part in number_parts(name, arg)? {
-        for n in numbers_of(t, vars, scope, part, depth)? {
+        for n in numbers_of(env, part)? {
             let better = if best is .Some(b) { goes_first(name, n, b) } else { true }
             if better {
                 best = .Some(n.clone())
@@ -251,8 +262,8 @@ fn join_in(arg: str) -> (Slice, str) fails { Error } {
 }
 
 /// The path of the list that `$(join:..)` is about, or nothing when what is written gives the list itself.
-fn joined_path(t: Tree, vars: Map<str, Value>, scope: Vec<str>, written: str, depth: u64) -> Option<str> fails { Error } {
-    let v = expand_at(t, vars, scope, written, depth)?
+fn joined_path(env: Env, written: str) -> Option<str> fails { Error } {
+    let v = expand_at(env, written)?
     if v.kind == .List { .None } else { .Some(list_path(written, v)?) }
 }
 
@@ -263,86 +274,103 @@ fn list_path(written: str, made: Value) -> str fails { Error } {
     made.text.trim().clone()
 }
 
-fn joined(t: Tree, vars: Map<str, Value>, scope: Vec<str>, arg: str, depth: u64) -> Value fails { Error } {
+fn joined(env: Env, arg: str) -> Value fails { Error } {
     let given = join_in(arg)?
-    let v = expand_at(t, vars, scope, given.0.text, depth)?
-    let items = if v.kind == .List { items_of(v)? } else { things_in(t, vars, scope, list_path(given.0.text, v)?, depth)? }
-    text_value(std.text.join([x.text.clone() for x in items], plain(expand_at(t, vars, scope, given.1, depth)?)?))
+    let v = expand_at(env, given.0.text)?
+    let items = if v.kind == .List { items_of(v)? } else { things_in(env, list_path(given.0.text, v)?)? }
+    text_value(std.text.join([x.text.clone() for x in items], plain(expand_at(env, given.1)?)?))
 }
 
 /// What one of these functions gives. `inner` is all that is in the parentheses, as it is written.
-fn own_value(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, inner: str, depth: u64) -> Value fails { Error } {
+fn own_value(env: Env, name: str, inner: str) -> Value fails { Error } {
     let arg = inner[name.len() + 1..inner.len()].clone()
     if name == "join" {
-        return joined(t, vars, scope, arg, depth)?
+        return joined(env, arg)?
     }
     if name != "if" {
-        return extreme(t, vars, scope, name, arg, depth)?
+        return extreme(env, name, arg)?
     }
     let c = choice_in(arg)?
-    choice_value(t, vars, scope, if is_so(t, vars, scope, c, depth)? { c.yes.text.clone() } else { c.no.text.clone() }, depth)?
+    choice_value(env, chosen(env, c)?)?
+}
+
+/// The text that a choice comes down to.
+fn chosen(env: Env, c: Choice) -> str fails { Error } {
+    if is_so(env, c)? { c.yes.text.clone() } else { c.no.text.clone() }
 }
 
 /// The pieces of what one of these functions gives, for origin.blood. What decided a choice comes after what was chosen.
-fn own_pieces(t: Tree, vars: Map<str, Value>, traces: Traces, scope: Vec<str>, name: str, inner: str, outer: Vec<Origin>, depth: u64) -> Vec<Piece> fails { Error } {
+fn own_pieces(env: Env, traces: Traces, inner: str, outer: Vec<Origin>) -> Vec<Piece> fails { Error } {
+    let name = own_function(inner)
     let arg = inner[name.len() + 1..inner.len()].clone()
-    let by = outer.clone()
     if name == "if" {
-        let c = choice_in(arg)?
-        join_origins(mut by, all_origins(split_text(t, vars, traces, scope, arg[0..comma_at(arg, 0)].clone(), [], depth)?))
-        let text = if is_so(t, vars, scope, c, depth)? { c.yes.text.clone() } else { c.no.text.clone() }
-        let made: Vec<Piece> = if text == "[]" { [] } else { split_text(t, vars, traces, scope, text, by, depth)? }
-        return if made.is_empty() { [Piece { text: "", by }] } else { made }
+        return choice_pieces(env, traces, arg, outer)?
     }
-    let from: Vec<Origin> = []
-    if name == "join" {
-        let list = join_in(arg)?.0.text.clone()
-        if joined_path(t, vars, scope, list, depth)? is .Some(path) {
-            // A place with nodes in it has no value of its own.
-            let whole: Option<Vec<Piece>> = try pieces_at(t, vars, traces, scope, path, [], depth)
-            join_origins(mut from, all_origins(whole ?? []))
-        }
+    let from: Vec<Origin> = if name == "join" { list_origins(env, traces, join_in(arg)?.0.text)? } else { [] }
+    join_origins(mut from, all_origins(split_text(env, traces, arg, [])?))
+    join_origins(mut from, outer)
+    [Piece { text: plain(own_value(env, name, inner)?)?, by: from }]
+}
+
+fn choice_pieces(env: Env, traces: Traces, arg: str, outer: Vec<Origin>) -> Vec<Piece> fails { Error } {
+    let c = choice_in(arg)?
+    let by = outer.clone()
+    join_origins(mut by, all_origins(split_text(env, traces, arg[0..comma_at(arg, 0)].clone(), [])?))
+    let text = chosen(env, c)?
+    let made: Vec<Piece> = if text == "[]" { [] } else { split_text(env, traces, text, by)? }
+    if made.is_empty() { [Piece { text: "", by }] } else { made }
+}
+
+/// The values that a list is from which `$(join:..)` names by its path.
+fn list_origins(env: Env, traces: Traces, written: str) -> Vec<Origin> fails { Error } {
+    let .Some(path) = joined_path(env, written)? else {
+        return []
     }
-    join_origins(mut from, all_origins(split_text(t, vars, traces, scope, arg, [], depth)?))
-    join_origins(mut from, by)
-    [Piece { text: plain(own_value(t, vars, scope, name, inner, depth)?)?, by: from }]
+    // A place with nodes in it has no value of its own.
+    let whole: Option<Vec<Piece>> = try pieces_at(env, traces, path, [])
+    all_origins(whole ?? [])
 }
 
 /// Adds the values that the result of one of these functions is because of, for who.blood.
-fn own_parts(t: Tree, scope: Vec<str>, name: str, inner: str, depth: u64, mut out: Vec<Part>) -> () fails { Error } {
-    let none = Map.new<str, Value>()
+fn own_parts(env: Env, name: str, inner: str, mut out: Vec<Part>) -> () fails { Error } {
     let arg = inner[name.len() + 1..inner.len()].clone()
-    if name == "if" {
-        let c = choice_in(arg)?
-        let before = out.len()
-        parts_of(t, scope, if is_so(t, none, scope, c, depth)? { c.yes.text.clone() } else { c.no.text.clone() }, depth, mut out)?
-        if out.len() == before {
-            // It says it itself, so it is because of what was asked.
-            parts_of(t, scope, arg[0..comma_at(arg, 0)].clone(), depth, mut out)?
-        }
+    match name {
+        "if" => choice_parts(env, arg, mut out)?
+        "join" => list_parts(env, join_in(arg)?.0.text, mut out)?
+        _ => extreme_parts(env, name, arg, mut out)?
+    }
+}
+
+fn choice_parts(env: Env, arg: str, mut out: Vec<Part>) -> () fails { Error } {
+    let before = out.len()
+    parts_of(env, chosen(env, choice_in(arg)?)?, mut out)?
+    if out.len() == before {
+        // It says it itself, so it is because of what was asked.
+        parts_of(env, arg[0..comma_at(arg, 0)].clone(), mut out)?
+    }
+}
+
+fn list_parts(env: Env, written: str, mut out: Vec<Part>) -> () fails { Error } {
+    let .Some(path) = joined_path(env, written)? else {
+        parts_of(env, written, mut out)?
         return
     }
-    if name == "join" {
-        let list = join_in(arg)?.0.text.clone()
-        if joined_path(t, none, scope, list, depth)? is .Some(path) {
-            if may_be_list(t, scope, path) {
-                parts_at(t, scope, path, depth, mut out)?
-            }
-        } else {
-            parts_of(t, scope, list, depth, mut out)?
-        }
-        return
+    if may_be_list(env.t, env.scope, path) {
+        parts_at(env, path, mut out)?
     }
-    // Only what is the smallest or the largest matters.
-    let best = extreme(t, none, scope, name, arg, depth)?.text.clone()
+}
+
+/// Only what is the smallest or the largest matters.
+fn extreme_parts(env: Env, name: str, arg: str, mut out: Vec<Part>) -> () fails { Error } {
+    let best = extreme(env, name, arg)?.text.clone()
     let some: Vec<Part> = []
     for part in number_parts(name, arg)? {
-        if numbers_of(t, none, scope, part, depth)?.contains(best) {
-            parts_of(t, scope, part, depth, mut some)?
+        if numbers_of(env, part)?.contains(best) {
+            parts_of(env, part, mut some)?
         }
     }
     if some.is_empty() {
-        parts_of(t, scope, arg, depth, mut some)?
+        parts_of(env, arg, mut some)?
     }
     let same = [Part { place: p.place.clone(), text: p.text.clone() } for p in some if p.text == best]
     for p in if same.is_empty() { some } else { same } {
@@ -350,47 +378,59 @@ fn own_parts(t: Tree, scope: Vec<str>, name: str, inner: str, depth: u64, mut ou
     }
 }
 
-/// Looks for the old name in what one of these functions is given, `inner` at `base`. The references in it have been
-/// looked at, also those that weren't chosen.
-fn watch_own(t: Tree, vars: Map<str, Value>, at: Reading, name: str, inner: str, base: u64, mut w: Watch) -> () {
+/// `text`, which starts at `at` of what is known by the key.
+fn slice_at(text: view str, at: u64) -> Slice {
+    Slice { text: text.to_owned(), at }
+}
+
+/// Looks for the old name in what one of these functions is given. The references in it have been looked at, also
+/// those that weren't chosen.
+fn watch_own(at: Reading, name: str, inner: Slice, mut w: Watch) -> () {
     let from = name.len() + 1
-    let arg = inner[from..inner.len()].clone()
+    let arg = slice_at(inner.text[from..inner.text.len()], inner.at + from)
     if name == "if" {
-        let read: Option<Choice> = try choice_in(arg)
+        let read: Option<Choice> = try choice_in(arg.text)
         if read is .Some(c) {
             for part in [c.left, c.right, c.yes, c.no] {
-                watch_choice_text(t, vars, at, part.text, base + from + part.at, mut w)
+                watch_choice_text(at, slice_at(part.text, arg.at + part.at), mut w)
             }
         }
     } else if name == "join" {
-        let read: Option<(Slice, str)> = try join_in(arg)
-        let .Some(given) = read else {
-            return
-        }
-        let path: Option<Option<str>> = try joined_path(t, vars, at.scope, given.0.text, at.depth)
-        if path is .Some(.None) {
-            return
-        }
-        let node = if path is .Some(.Some(p)) { !vars.contains(p) && !may_be_list(t, at.scope, p) } else { false }
-        watch_ref(t, vars, at, given.0.text, base + from + given.0.at, if node { .Place } else { .Value }, mut w)
+        watch_joined(at, arg, mut w)
     }
 }
 
-/// A text of a choice can be the path of the node. Its bare name can mean anything, so that is only told of.
-fn watch_choice_text(t: Tree, vars: Map<str, Value>, at: Reading, text: str, base: u64, mut w: Watch) -> () {
-    if !outside(text).split(".").contains(w.old) {
+fn watch_joined(at: Reading, arg: Slice, mut w: Watch) -> () {
+    let read: Option<(Slice, str)> = try join_in(arg.text)
+    let .Some(given) = read else {
         return
     }
-    let path: Option<Vec<str>> = try split_path(text)
-    if path is .Some(p) {
-        if p.len() > 1 && !sources(t, p).is_empty() {
-            if trace(t, vars, at.scope, text, base) is .Some(r) {
-                watch_path(t, .Some([]), r, 0, text.len(), at.key, mut w)
-                return
-            }
+    let path: Option<Option<str>> = try joined_path(at.env, given.0.text)
+    if path is .Some(.None) {
+        return
+    }
+    let node = if path is .Some(.Some(p)) { !at.env.vars.contains(p) && !may_be_list(at.env.t, at.env.scope, p) } else { false }
+    watch_ref(at, slice_at(given.0.text, arg.at + given.0.at), if node { .Place } else { .Value }, mut w)
+}
+
+/// A text of a choice can be the path of the node. Its bare name can mean anything, so that is only told of.
+fn watch_choice_text(at: Reading, s: Slice, mut w: Watch) -> () {
+    if !outside(s.text).split(".").contains(w.old) {
+        return
+    }
+    if is_node_path(at.env.t, s.text) {
+        if trace(at.env, s) is .Some(r) {
+            watch_path(at, .Some([]), whole(r), mut w)
+            return
         }
     }
-    note_use(mut w, at.key, NOWHERE, .None)
+    note_use(at, NOWHERE, .None, mut w)
+}
+
+/// Whether a text is the path of a node that is inside of another.
+fn is_node_path(t: Tree, text: str) -> bool {
+    let path: Option<Vec<str>> = try split_path(text)
+    if path is .Some(p) { p.len() > 1 && !sources(t, p).is_empty() } else { false }
 }
 
 /// The paths that a reference without others in it reads.
@@ -404,7 +444,7 @@ fn paths_in(inner: str) -> Vec<str> fails { Error } {
     if name == "join" {
         return [join_in(arg)?.0.text.clone()]
     }
-    if name == "calc" || name == "format" || name == "substr" || !own_function(inner).is_empty() {
+    if is_about_text(name) || !own_function(inner).is_empty() {
         return []
     }
     if among_in(name, arg)? is .Some(a) {
@@ -413,36 +453,59 @@ fn paths_in(inner: str) -> Vec<str> fails { Error } {
     [arg[path_after(name, arg)? ?? 0..arg.len()].trim().clone()]
 }
 
+/// Whether a function is given a text, and no path.
+fn is_about_text(name: str) -> bool {
+    name == "calc" || name == "format" || name == "substr"
+}
+
 /// Adds the paths in the texts of choices that end with a name that nothing has: not the model, nor `set`, which
 /// has what templates set. What isn't chosen isn't worked out, so nothing else would tell of them.
-fn unknown_choices(t: Tree, set: Set<str>, text: str, inside: bool, mut out: Vec<str>) -> () fails { Error } {
+fn unknown_choices(names: Names, text: str, inside: bool, mut out: Vec<str>) -> () fails { Error } {
     let from: u64 = 0
-    loop {
-        let open = text.find_from("$(", from) ?? text.len()
-        if open == text.len() {
-            return
-        }
-        from = open + 2
-        if open > 0 && text.byte(open - 1) == '\\' {
-            continue
-        }
-        let close = closing(text, open)?
-        let inner = text[open + 2..close].clone()
-        from = close + 1
+    while next_reference(text, from)? is .Some(at) {
+        from = at.1 + 1
+        let inner = text[at.0 + 2..at.1].clone()
         if own_function(inner) == "if" {
             let arg = inner["if:".len()..inner.len()].clone()
             let comma = comma_at(arg, 0)
-            unknown_choices(t, set, arg[0..comma].clone(), inside, mut out)?
-            unknown_choices(t, set, arg[comma..arg.len()].clone(), true, mut out)?
+            unknown_choices(names, arg[0..comma].clone(), inside, mut out)?
+            unknown_choices(names, arg[comma..arg.len()].clone(), true, mut out)?
             continue
         }
-        unknown_choices(t, set, inner, inside, mut out)?
+        unknown_choices(names, inner, inside, mut out)?
         if inside && !inner.contains("$(") {
-            for path in paths_in(inner)? {
-                if !path.is_empty() && !is_known(t, path) && !set.contains(last_part(path)) && !out.contains(path) {
-                    out.push(path.clone())
-                }
-            }
+            add_unknown(names, paths_in(inner)?, mut out)
         }
+    }
+}
+
+/// The names that something has: those in the model, and those that templates set.
+@derive(Copy)
+struct Names {
+    t: view Tree
+    set: view Set<str>
+}
+
+fn add_unknown(names: Names, paths: Vec<str>, mut out: Vec<str>) -> () {
+    for path in paths {
+        let known = path.is_empty() || is_known(names.t, path) || names.set.contains(last_part(path))
+        if !known && !out.contains(path) {
+            out.push(path.clone())
+        }
+    }
+}
+
+/// Where the next reference starts and ends, but for those with a `\` before them.
+fn next_reference(text: str, start: u64) -> Option<(u64, u64)> fails { Error } {
+    let from = start
+    loop {
+        let open = text.find_from("$(", from) ?? text.len()
+        if open == text.len() {
+            return .None
+        }
+        if open == 0 || text.byte(open - 1) != '\\' {
+            return .Some((open, closing(text, open)?))
+        }
+        from = open + 2
     }
 }

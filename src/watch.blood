@@ -26,21 +26,22 @@ fn no_watch() -> Watch {
 }
 
 /// Notes a use of the old name. Without a `verdict` it is only known to be there.
-fn note_use(mut w: Watch, key: str, at: u64, verdict: Option<bool>) -> () {
-    let list = w.marks.remove(key) ?? []
-    let found = list.len()
+fn note_use(read: Reading, at: u64, verdict: Option<bool>, mut w: Watch) -> () {
+    let yes: u64 = if verdict == .Some(true) { 1 } else { 0 }
+    let no: u64 = if verdict == .Some(false) { 1 } else { 0 }
+    let list = w.marks.remove(read.key) ?? []
+    let known = false
     for i in 0..list.len() {
         if list[i].at == at {
-            found = i
+            list[i].yes += yes
+            list[i].no += no
+            known = true
         }
     }
-    if found == list.len() {
-        list.push(Mark { at, yes: 0, no: 0 })
+    if !known {
+        list.push(Mark { at, yes, no })
     }
-    if verdict is .Some(yes) {
-        if yes { list[found].yes += 1 } else { list[found].no += 1 }
-    }
-    w.marks.insert(key.clone(), list)
+    w.marks.insert(read.key.to_owned(), list)
 }
 
 /// A reference with its inner ones worked out. `from` has for each byte where it was written, or
@@ -59,13 +60,14 @@ fn trace_piece(mut out: Traced, text: str, base: u64, written: bool) -> () {
     out.text.push(text)
 }
 
-/// Works out the inner references of `text`, or nothing when one fails.
-fn trace(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str, base: u64) -> Option<Traced> {
+/// Works out the inner references of a text, or nothing when one fails.
+fn trace(env: Env, s: Slice) -> Option<Traced> {
+    let text = s.text.clone()
     let out = Traced { text: "", from: [] }
     let from: u64 = 0
     loop {
         let open = text.find_from("$(", from) ?? text.len()
-        trace_piece(mut out, text[from..open].clone(), base + from, true)
+        trace_piece(mut out, text[from..open].clone(), s.at + from, true)
         if open == text.len() {
             return .Some(out)
         }
@@ -73,7 +75,7 @@ fn trace(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str, base: u64) 
         let .Some(close) = end else {
             return .None
         }
-        let made: Option<str> = try expand(t, vars, scope, text[open..close + 1].clone())
+        let made: Option<str> = try expand(env, text[open..close + 1].clone())
         let .Some(piece) = made else {
             return .None
         }
@@ -82,32 +84,53 @@ fn trace(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str, base: u64) 
     }
 }
 
-/// Where a text is read: from which place, how it is known in the marks, and how many values deep.
+/// Where a text is read, and how it is known in the marks.
+@derive(Copy)
 struct Reading {
-    scope: Vec<str>
-    key: str
-    depth: u64
+    env: Env
+    key: view str
 }
 
-fn deeper(at: Reading) -> Reading {
-    Reading { scope: at.scope.clone(), key: at.key.clone(), depth: at.depth + 1 }
+fn Reading.deeper(at: Reading) -> Reading {
+    Reading { env: at.env.deeper(), key: at.key }
 }
 
-/// Notes the old name in the path `r.text[from..to]`, seen from `scope`; without one, only that it is there.
-fn watch_path(t: Tree, scope: Option<Vec<str>>, r: Traced, from: u64, to: u64, key: str, mut w: Watch) -> () {
-    let path: Vec<str> = if scope is .Some(s) { s.clone() } else { [] }
-    let at = from
-    for part in r.text[from..to].clone().split(".") {
+/// A part of a reference, such as the path in it.
+@derive(Copy)
+struct Stretch {
+    r: view Traced
+    from: u64
+    to: u64
+}
+
+fn whole(r: Traced) -> Stretch {
+    Stretch { r, from: 0, to: r.text.len() }
+}
+
+fn Stretch.text(s: Stretch) -> str {
+    s.r.text[s.from..s.to].clone()
+}
+
+/// `len` bytes of it, from `at` on.
+fn Stretch.part(s: Stretch, at: u64, len: u64) -> Stretch {
+    Stretch { r: s.r, from: s.from + at, to: s.from + at + len }
+}
+
+/// Notes the old name in a path, seen from `start`; without one, only that it is there.
+fn watch_path(at: Reading, start: Option<Vec<str>>, s: Stretch, mut w: Watch) -> () {
+    let path = start.clone() ?? []
+    let from = s.from
+    for part in s.text().split(".") {
         if part == "^" {
             let _ = path.pop() ?? ""
         } else if part != "this" {
             path.push(part.clone())
-            if part == w.old && is_written(r, at, at + part.len()) {
-                let verdict: Option<bool> = if scope.is_some() { .Some(any_of(sources(t, path), w.nodes)) } else { .None }
-                note_use(mut w, key, r.from[at], verdict)
-            }
         }
-        at += part.len() + 1
+        if part == w.old && is_written(s.r, from, from + part.len()) {
+            let verdict: Option<bool> = if start.is_some() { .Some(any_of(sources(at.env.t, path), w.nodes)) } else { .None }
+            note_use(at, s.r.from[from], verdict, mut w)
+        }
+        from += part.len() + 1
     }
 }
 
@@ -134,12 +157,9 @@ enum Use {
 
 /// A variable with dots in its name can be called like a node, which is then read where the variable
 /// isn't set. The two keep the same name.
-fn watch_variable(t: Tree, r: Traced, from: u64, to: u64, key: str, mut w: Watch) -> () {
-    let path: Option<Vec<str>> = try split_path(r.text[from..to].clone())
-    if path is .Some(p) {
-        if p.len() > 1 && !sources(t, p).is_empty() {
-            watch_path(t, .Some([]), r, from, to, key, mut w)
-        }
+fn watch_variable(at: Reading, s: Stretch, mut w: Watch) -> () {
+    if is_node_path(at.env.t, s.text()) {
+        watch_path(at, .Some([]), s, mut w)
     }
 }
 
@@ -159,69 +179,66 @@ fn outside(text: str) -> str {
     }
 }
 
-/// Looks at one reference, written as `text` at `base`, and at the values it leads to.
-fn watch_ref(t: Tree, vars: Map<str, Value>, at: Reading, text: str, base: u64, use: Use, mut w: Watch) -> () {
-    if at.depth > MAX_DEPTH {
+/// Looks at one reference, and at the values it leads to.
+fn watch_ref(at: Reading, s: Slice, use: Use, mut w: Watch) -> () {
+    if at.env.depth > MAX_DEPTH {
         return
     }
-    watch_text(t, vars, deeper(at), text, base, mut w)
-    let own = own_function(text)
+    watch_text(at.deeper(), s, mut w)
+    let own = own_function(s.text)
     if !own.is_empty() {
-        watch_own(t, vars, deeper(at), own, text, base, mut w)
+        watch_own(at.deeper(), own, s, mut w)
         return
     }
-    let whole = trace(t, vars, at.scope, text, base)
-    let .Some(r) = whole else {
+    let traced = trace(at.env, s)
+    let .Some(r) = traced else {
         // The inner part depends on something that isn't there; say so if the name is written after it.
-        if text.contains("$(") && outside(text).replace("(", ".").replace(")", ".").replace("#", ".").replace(":", ".").split(".").contains(w.old) {
-            note_use(mut w, at.key, NOWHERE, .None)
+        if s.text.contains("$(") && outside(s.text).replace("(", ".").replace(")", ".").replace("#", ".").replace(":", ".").split(".").contains(w.old) {
+            note_use(at, NOWHERE, .None, mut w)
         }
         return
     }
-    let colon = r.text.find(":") ?? r.text.len()
-    if use == .Value && colon < r.text.len() {
-        watch_call(t, vars, at, r, colon, mut w)
+    if use == .Value && r.text.contains(":") {
+        watch_call(at, r, mut w)
     } else {
-        watch_named(t, vars, at, r, (0, r.text.len()), use, mut w)
+        watch_named(at, whole(r), use, mut w)
     }
 }
 
-/// Looks at what is given to a function, such as `json:path` or `item:2,path`, with its colon at `colon`.
-fn watch_call(t: Tree, vars: Map<str, Value>, at: Reading, r: Traced, colon: u64, mut w: Watch) -> () {
+/// Looks at what is given to a function, such as `json:path` or `item:2,path`.
+fn watch_call(at: Reading, r: Traced, mut w: Watch) -> () {
+    let colon = r.text.find(":") ?? r.text.len()
     let word = r.text[0..colon].clone()
-    if word == "calc" || word == "format" || word == "substr" {
+    if is_about_text(word) {
         return
     }
-    let from = colon + 1
-    let arg = r.text[from..r.text.len()].clone()
-    let several: Option<Option<Among>> = try among_in(word, arg)
+    let given = Stretch { r, from: colon + 1, to: r.text.len() }
+    let several: Option<Option<Among>> = try among_in(word, given.text())
     if several is .Some(.Some(a)) {
-        watch_among(t, vars, at, r, from, word, a, mut w)
+        watch_among(at, given, a, mut w)
         return
     }
-    let after: Option<Option<u64>> = try path_after(word, arg)
+    let after: Option<Option<u64>> = try path_after(word, given.text())
     let skip: u64 = if after is .Some(.Some(n)) { n } else { 0 }
-    watch_named(t, vars, at, r, (from + skip, r.text.len()), .Value, mut w)
+    watch_named(at, Stretch { r, from: given.from + skip, to: given.to }, .Value, mut w)
 }
 
-/// Looks for the old name in what `$(where:..)` and the like are given, `r` from `from` on.
-fn watch_among(t: Tree, vars: Map<str, Value>, at: Reading, r: Traced, from: u64, name: str, a: Among, mut w: Watch) -> () {
-    let place = from + a.place_at
-    watch_named(t, vars, at, r, (place, place + a.place.len()), if may_be_list(t, at.scope, a.place) { .Value } else { .Place }, mut w)
-    if name == "where" && meant_by(t, at.scope, a.value).len() > 1 {
-        let value = from + a.value_at
-        watch_named(t, vars, at, r, (value, value + a.value.len()), .Place, mut w)
+/// Looks for the old name in what `$(where:..)` and the like are given.
+fn watch_among(at: Reading, given: Stretch, a: Among, mut w: Watch) -> () {
+    let env = at.env
+    watch_named(at, given.part(a.place_at, a.place.len()), if may_be_list(env.t, env.scope, a.place) { .Value } else { .Place }, mut w)
+    if meant_by(env.t, env.scope, a.value).len() > 1 {
+        watch_named(at, given.part(a.value_at, a.value.len()), .Place, mut w)
     }
     let path = parse_ref(a.path).path
-    let start = from + a.path_at
-    let nodes: Option<Vec<Vec<str>>> = try nodes_among(t, vars, at.scope, a.place, at.depth)
-    let having = [item.clone() for item in nodes ?? [] if has_place(t, read_at(item, path))]
+    let nodes: Option<Vec<Vec<str>>> = try nodes_among(env, a.place)
+    let having = [item.clone() for item in nodes ?? [] if has_place(env.t, read_at(item, path))]
     for item in having {
-        watch_path(t, .Some(item.clone()), r, start, start + path.len(), at.key, mut w)
+        watch_path(at, .Some(item.clone()), given.part(a.path_at, path.len()), mut w)
     }
     // Here nothing has it, so whether it is meant is decided where something does.
     if having.is_empty() {
-        watch_path(t, .None, r, start, start + path.len(), at.key, mut w)
+        watch_path(at, .None, given.part(a.path_at, path.len()), mut w)
     }
 }
 
@@ -237,15 +254,15 @@ struct Led {
 }
 
 /// Tries a path from `scope` and then from the top, as [[xfg.fetch]] does.
-fn led_to(t: Tree, vars: Map<str, Value>, scope: Vec<str>, ref: Ref, use: Use) -> Option<Led> {
-    let starts: Vec<Vec<str>> = [scope.clone()]
+fn led_to(env: Env, ref: Ref, use: Use) -> Option<Led> {
+    let starts: Vec<Vec<str>> = [env.scope.to_owned()]
     if !ref.path.starts_with("this") && !ref.path.starts_with("^") {
         starts.push([])
     }
     for start in starts {
         let path: Option<Vec<str>> = try relative_path(start, ref.path)
         if path is .Some(p) {
-            if !sources(t, p).is_empty() && (use == .Place || can_be_read(t, vars, p, ref.attr)) {
+            if !sources(env.t, p).is_empty() && (use == .Place || can_be_read(env, p, ref.attr)) {
                 return .Some(Led { start: start.clone(), place: p.clone() })
             }
         }
@@ -253,40 +270,39 @@ fn led_to(t: Tree, vars: Map<str, Value>, scope: Vec<str>, ref: Ref, use: Use) -
     .None
 }
 
-fn can_be_read(t: Tree, vars: Map<str, Value>, place: Vec<str>, attr: str) -> bool {
-    vars.contains(set_key(place, attr)) || is_builtin(attr) || lookup(t, place, read_as(t, place, attr)).is_some()
+fn can_be_read(env: Env, place: Vec<str>, attr: str) -> bool {
+    env.vars.contains(set_key(place, attr)) || is_builtin(attr) || lookup(env.t, place, read_as(env.t, place, attr)).is_some()
 }
 
-/// Looks at the path that is in `r.text` from `part.0` to `part.1`, and at the values it leads to.
-fn watch_named(t: Tree, vars: Map<str, Value>, at: Reading, r: Traced, part: (u64, u64), use: Use, mut w: Watch) -> () {
-    let from = part.0
-    let name = r.text[from..part.1].clone()
-    let to = from + (name.find("#") ?? name.len())
-    if !name.contains("#") && vars.contains(name) {
-        if name == w.old && r.from.len() > from && r.from[from] != NOWHERE {
-            note_use(mut w, at.key, r.from[from], .Some(false))
+/// Looks at a path, and at the values it leads to.
+fn watch_named(at: Reading, s: Stretch, use: Use, mut w: Watch) -> () {
+    let env = at.env
+    let name = s.text()
+    let path = s.part(0, name.find("#") ?? name.len())
+    if !name.contains("#") && env.vars.contains(name) {
+        if name == w.old && s.r.from[s.from] != NOWHERE {
+            note_use(at, s.r.from[s.from], .Some(false), mut w)
         }
-        watch_variable(t, r, from, to, at.key, mut w)
+        watch_variable(at, path, mut w)
         return
     }
     let ref = parse_ref(name)
-    let led = led_to(t, vars, at.scope, ref, use)
+    let led = led_to(env, ref, use)
     let .Some(l) = led else {
-        watch_path(t, .None, r, from, to, at.key, mut w)
+        watch_path(at, .None, path, mut w)
         return
     }
-    watch_path(t, .Some(l.start.clone()), r, from, to, at.key, mut w)
-    if use == .Place || is_builtin(ref.attr) || vars.contains(set_key(l.place, ref.attr)) {
-        return
-    }
-    let attr = read_as(t, l.place, ref.attr)
-    if lookup(t, l.place, attr) is .Some(f) {
-        watch_value(t, vars, l.place, attr, f, at.depth + 1, mut w)
+    watch_path(at, .Some(l.start.clone()), path, mut w)
+    if use == .Value && !is_builtin(ref.attr) && !env.vars.contains(set_key(l.place, ref.attr)) {
+        watch_value(env.deeper(), l.place, read_as(env.t, l.place, ref.attr), mut w)
     }
 }
 
-/// Looks at a stored value as it is read at `place`.
-fn watch_value(t: Tree, vars: Map<str, Value>, place: Vec<str>, attr: str, f: Found, depth: u64, mut w: Watch) -> () {
+/// Looks at the stored value that is read at `place`, if there is one.
+fn watch_value(env: Env, place: Vec<str>, attr: str, mut w: Watch) -> () {
+    let .Some(f) = lookup(env.t, place, attr) else {
+        return
+    }
     if !f.value.contains("$(") {
         return
     }
@@ -294,132 +310,132 @@ fn watch_value(t: Tree, vars: Map<str, Value>, place: Vec<str>, attr: str, f: Fo
     if attr == "value" {
         let _ = scope.pop() ?? ""
     }
-    watch_text(t, vars, Reading { scope, key: "v ${f.node} $attr", depth }, f.value, 0, mut w)
+    let key = "v ${f.node} $attr"
+    watch_text(Reading { env: env.seen_from(scope), key }, slice_at(f.value, 0), mut w)
 }
 
-/// Looks at each reference in a text, which starts at `base` of what is known by the key.
-fn watch_text(t: Tree, vars: Map<str, Value>, at: Reading, text: str, base: u64, mut w: Watch) -> () {
+/// Looks at each reference in a text.
+fn watch_text(at: Reading, s: Slice, mut w: Watch) -> () {
     let from: u64 = 0
     loop {
-        let open = text.find_from("$(", from) ?? text.len()
-        if open == text.len() {
+        let next: Option<Option<(u64, u64)>> = try next_reference(s.text, from)
+        let .Some(.Some(x)) = next else {
             return
         }
-        if open > 0 && text.byte(open - 1) == '\\' {
-            from = open + 2
-            continue
-        }
-        let end: Option<u64> = try closing(text, open)
-        let .Some(close) = end else {
-            return
-        }
-        watch_ref(t, vars, at, text[open + 2..close].clone(), base + open + 2, .Value, mut w)
-        from = close + 1
+        watch_ref(at, slice_at(s.text[x.0 + 2..x.1], s.at + x.0 + 2), .Value, mut w)
+        from = x.1 + 1
     }
 }
 
 /// Both sides of `%if:A<B%`, each a number or a path.
-fn watch_order(t: Tree, vars: Map<str, Value>, at: Reading, arg: str, base: u64, mut w: Watch) -> () {
-    let read: Option<Order> = try order_in(arg)
+fn watch_order(at: Reading, arg: Slice, mut w: Watch) -> () {
+    let read: Option<Order> = try order_in(arg.text)
     let .Some(o) = read else {
         return
     }
-    for (side, from) in [(o.left.clone(), o.left_at), (o.right.clone(), o.right_at)] {
-        if is_plain_number(t, vars, at.scope, side) {
-            watch_text(t, vars, at, side, base + from, mut w)
+    for side in [slice_at(o.left, arg.at + o.left_at), slice_at(o.right, arg.at + o.right_at)] {
+        if is_plain_number(at.env, side.text) {
+            watch_text(at, side, mut w)
         } else {
-            watch_ref(t, vars, at, side, base + from, .Value, mut w)
+            watch_ref(at, side, .Value, mut w)
         }
     }
 }
 
 /// The variables that `%include:NAME|A=VALUE%` gives.
-fn watch_given(t: Tree, vars: Map<str, Value>, at: Reading, arg: str, base: u64, mut w: Watch) -> () {
+fn watch_given(at: Reading, arg: Slice, mut w: Watch) -> () {
     let done: u64 = 0
-    for part in split_outside(arg, '|') {
+    for part in split_outside(arg.text, '|') {
         let from = if done == 0 { 0 } else { (part.find("=") ?? 0) + 1 }
-        watch_text(t, vars, at, part[from..part.len()].clone(), base + done + from, mut w)
+        watch_text(at, slice_at(part[from..part.len()], arg.at + done + from), mut w)
         done += part.len() + 1
     }
 }
 
 /// What `%set:` sets: an attribute of a place, or a variable.
-fn watch_set(t: Tree, vars: Map<str, Value>, at: Reading, name: str, base: u64, mut w: Watch) -> () {
-    if name.contains("#") {
-        watch_ref(t, vars, at, name, base, .Place, mut w)
+fn watch_set(at: Reading, name: Slice, mut w: Watch) -> () {
+    if name.text.contains("#") {
+        watch_ref(at, name, .Place, mut w)
         return
     }
-    watch_text(t, vars, at, name, base, mut w)
-    if trace(t, vars, at.scope, name, base) is .Some(r) {
-        watch_variable(t, r, 0, r.text.len(), at.key, mut w)
+    watch_text(at, name, mut w)
+    if trace(at.env, name) is .Some(r) {
+        watch_variable(at, whole(r), mut w)
     }
 }
 
-/// Looks at what a tag is given, which starts at `base` in its line.
-fn watch_tag(t: Tree, vars: Map<str, Value>, at: Reading, x: Tag, base: u64, mut w: Watch) -> () {
-    let eq = outside_at(x.arg, '=', 0)
-    let left = x.arg[0..eq].clone()
-    let right = x.arg[std.num.min(eq + 1, x.arg.len())..x.arg.len()].clone()
-    let after = base + eq + 1
-    match x.word {
-        "block" | "local" | "ifdef" | "ifndef" | "ifreal" | "ifnreal" => watch_ref(t, vars, at, x.arg, base, .Place, mut w)
-        "include" => watch_given(t, vars, at, x.arg, base, mut w)
-        "if" => watch_order(t, vars, at, x.arg, base, mut w)
-        "ifin" | "ifnin" | "ifisa" | "ifnisa" if eq < x.arg.len() => {
-            watch_ref(t, vars, at, left, base, if x.word.ends_with("in") { .Value } else { .Place }, mut w)
-            watch_ref(t, vars, at, right, after, .Place, mut w)
+/// Looks at what a tag is given.
+fn watch_tag(at: Reading, word: str, arg: Slice, mut w: Watch) -> () {
+    let len = arg.text.len()
+    let eq = outside_at(arg.text, '=', 0)
+    let left = slice_at(arg.text[0..eq], arg.at)
+    let right = slice_at(arg.text[std.num.min(eq + 1, len)..len], arg.at + eq + 1)
+    match word {
+        "block" | "local" | "ifdef" | "ifndef" | "ifreal" | "ifnreal" => watch_ref(at, arg, .Place, mut w)
+        "include" => watch_given(at, arg, mut w)
+        "if" => watch_order(at, arg, mut w)
+        "ifin" | "ifnin" | "ifisa" | "ifnisa" if eq < len => {
+            watch_ref(at, left, if word.ends_with("in") { .Value } else { .Place }, mut w)
+            watch_ref(at, right, .Place, mut w)
         }
         "ifeq" | "ifneq" => {
-            watch_ref(t, vars, at, left, base, .Value, mut w)
-            watch_text(t, vars, at, right, after, mut w)
-            if eq < x.arg.len() && right == w.old {
-                note_use(mut w, at.key, NOWHERE, .None)
+            watch_ref(at, left, .Value, mut w)
+            watch_text(at, right, mut w)
+            if eq < len && right.text == w.old {
+                note_use(at, NOWHERE, .None, mut w)
             }
         }
-        "set" if eq < x.arg.len() => {
-            watch_text(t, vars, at, right, after, mut w)
-            watch_set(t, vars, at, left, base, mut w)
+        "set" if eq < len => {
+            watch_text(at, right, mut w)
+            watch_set(at, left, mut w)
         }
-        _ => watch_text(t, vars, at, x.arg, base, mut w)
+        _ => watch_text(at, arg, mut w)
     }
+}
+
+/// How line `i`, counted from 0, of a template is known.
+fn line_key(name: str, i: u64) -> str {
+    "t $name $i"
 }
 
 /// Looks at a line of a template as it is run.
-fn watch_line(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, line: str, i: u64, mut w: Watch) -> () {
-    if !w.on {
-        return
-    }
-    let at = Reading { scope: scope.clone(), key: "t $name $i", depth: 0 }
-    let _ = w.seen.insert(at.key.clone())
+fn watch_line(at: Reading, line: str, mut w: Watch) -> () {
+    let _ = w.seen.insert(at.key.to_owned())
     let read: Option<Option<Tag>> = try parse_as_written(line)
     if read is .Some(.Some(x)) {
-        watch_tag(t, vars, at, x, (line.find(":") ?? 0) + 1, mut w)
+        watch_tag(at, x.word, slice_at(x.arg, (line.find(":") ?? 0) + 1), mut w)
     } else {
-        watch_text(t, vars, at, line, 0, mut w)
+        watch_text(at, slice_at(line, 0), mut w)
     }
 }
 
+/// A walk through all places, to find those where a value with the old name in it is read.
+struct Walk {
+    /// The nodes that have such a value.
+    named: Set<u64>
+    /// The nodes it is inside of, so that a kind with one of its own kind in it has an end.
+    above: Vec<u64>
+}
+
 /// Looks at the values with the old name in them at every place they are read, inherited ones too.
-fn watch_places(t: Tree, path: Vec<str>, from: Vec<u64>, named: Set<u64>, mut above: Vec<u64>, mut w: Watch) -> () {
-    if above.contains(from[0]) {
+fn watch_places(env: Env, path: Vec<str>, mut walk: Walk, mut w: Watch) -> () {
+    let from = sources(env.t, path)
+    if walk.above.contains(from[0]) {
         return
     }
     let done = Set.new<str>()
     for id in from {
-        for attr in t.nodes[id].attrs.keys_view() {
-            if done.insert(attr.clone()) && named.contains(id) {
-                let found = Found { node: id, value: text_at(t, id, attr) ?? "", kind: .Text }
-                watch_value(t, Map.new<str, Value>(), path, attr, found, 0, mut w)
+        for attr in env.t.nodes[id].attrs.keys_view() {
+            if done.insert(attr.clone()) && walk.named.contains(id) {
+                watch_value(env, path, attr, mut w)
             }
         }
     }
-    above.push(from[0])
-    for name in child_names(t, path) {
-        let next = path.clone()
-        next.push(name.clone())
-        watch_places(t, next, sources(t, next), named, mut above, mut w)
+    walk.above.push(from[0])
+    for name in child_names(env.t, path) {
+        watch_places(env, below_it(path, name), mut walk, mut w)
     }
-    let _ = above.pop() ?? 0
+    let _ = walk.above.pop() ?? 0
 }
 
 /// The nodes with a value that has the old name, and a reference, in it.
@@ -442,18 +458,21 @@ fn watch_all(t: Tree, lib: Vec<Template>, old: str, nodes: Set<u64>) -> Watch {
     w.on = true
     w.old = old.clone()
     w.nodes = nodes.clone()
-    let named = with_the_name(t, old)
-    let above: Vec<u64> = []
-    if !named.is_empty() {
-        watch_places(t, [], [0], named, mut above, mut w)
+    let none = Map.new<str, Value>()
+    let top: Vec<str> = []
+    let env = Env { t, vars: none, scope: top }
+    let walk = Walk { named: with_the_name(t, old), above: [] }
+    if !walk.named.is_empty() {
+        watch_places(env, top, mut walk, mut w)
     }
     w = watch_generate(t, lib, move w)
     // Lines that weren't run are looked at from the top.
     for x in lib {
         let lines = body_lines(x.body)
         for i in 0..lines.len() {
-            if !w.seen.contains("t ${x.name} $i") {
-                watch_line(t, Map.new<str, Value>(), [], x.name, lines[i], i, mut w)
+            let key = line_key(x.name, i)
+            if !w.seen.contains(key) {
+                watch_line(Reading { env, key }, lines[i], mut w)
             }
         }
     }

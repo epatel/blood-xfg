@@ -3,6 +3,31 @@ namespace xfg
 /// How deep values may refer to values before it is taken for a cycle.
 const MAX_DEPTH: u64 = 100
 
+/// What a text is worked out with. It only borrows all of this, so it costs nothing to pass on.
+@derive(Copy)
+pub struct Env {
+    t: view Tree
+    /// What templates have set, which is looked at before the model.
+    vars: view Map<str, Value>
+    /// The place that the text is seen from.
+    scope: view Vec<str>
+    /// How many values deep it is.
+    depth: u64 = 0
+}
+
+fn Env.seen_from(env: Env, scope: Vec<str>) -> Env {
+    Env { scope, ..env }
+}
+
+fn Env.deeper(env: Env) -> Env {
+    Env { depth: env.depth + 1, ..env }
+}
+
+/// For a text by itself, and not one that a value led to.
+fn Env.anew(env: Env) -> Env {
+    Env { depth: 0, ..env }
+}
+
 /// A value, and the place its own `$(..)` are seen from. `done` means that none are left in it.
 pub struct Scoped {
     pub text: str
@@ -60,14 +85,14 @@ fn builtin(t: Tree, path: Vec<str>, attr: str) -> Option<str> {
 /// A parameter's value is seen from the thing that has the parameter, so `$(port)` in
 /// `shop.url` is `shop.port`, wherever the text itself was inherited from. What a template has set
 /// for a place comes before what the model says there.
-pub fn fetch(t: Tree, vars: Map<str, Value>, scope: Vec<str>, r: Ref) -> Option<Scoped> fails { Error } {
-    let near = relative_path(scope, r.path)?
+pub fn fetch(env: Env, r: Ref) -> Option<Scoped> fails { Error } {
+    let near = relative_path(env.scope, r.path)?
     let tries: Vec<Vec<str>> = [near.clone()]
     if !(r.path.starts_with("this") || r.path.starts_with("^")) {
         tries.push(relative_path([], r.path)?)
     }
     for path in tries {
-        let there = fetch_at(t, vars, path, r.attr)?
+        let there = fetch_at(env, path, r.attr)?
         if there.is_some() {
             return there
         }
@@ -81,23 +106,23 @@ fn as_is(text: str, kind: Kind, path: Vec<str>) -> Option<Scoped> {
 }
 
 /// The attribute of one place, if it is there.
-fn fetch_at(t: Tree, vars: Map<str, Value>, path: Vec<str>, attr: str) -> Option<Scoped> fails { Error } {
+fn fetch_at(env: Env, path: Vec<str>, attr: str) -> Option<Scoped> fails { Error } {
     // Before looking whether the place is there, since an item of a list is only a variable.
-    if vars.get_view(set_key(path, attr)) is .Some(v) {
+    if env.vars.get_view(set_key(path, attr)) is .Some(v) {
         return as_is(v.text, v.kind, path)
     }
     if attr == "content" {
-        if content_at(t, vars, path)? is .Some(text) {
+        if content_at(env, path)? is .Some(text) {
             return as_is(text, .Text, path)
         }
     }
-    if sources(t, path).is_empty() {
+    if sources(env.t, path).is_empty() {
         return .None
     }
-    if builtin(t, path, attr) is .Some(text) {
+    if builtin(env.t, path, attr) is .Some(text) {
         return as_is(text, if attr == "num" { .Number } else { .Text }, path)
     }
-    let hit = lookup(t, path, attr)
+    let hit = lookup(env.t, path, attr)
     let .Some(found) = hit else {
         return .None
     }
@@ -105,7 +130,7 @@ fn fetch_at(t: Tree, vars: Map<str, Value>, path: Vec<str>, attr: str) -> Option
     if attr == "value" && !owner.is_empty() {
         let _ = owner.pop() ?? ""
     }
-    .Some(Scoped { text: found.value.clone(), kind: found.kind, scope: owner, done: false, from: "${path_of(t, found.node)}#$attr", place: path.clone() })
+    .Some(Scoped { text: found.value.clone(), kind: found.kind, scope: owner, done: false, from: "${path_of(env.t, found.node)}#$attr", place: path.clone() })
 }
 
 /// Whether other parentheses in the reference that starts at `at` come in pairs.
@@ -138,43 +163,44 @@ fn closing(text: str, open: u64) -> u64 fails { Error } {
 }
 
 /// The expanded value of one variable or `path#attr`.
-fn refer(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, depth: u64) -> Value fails { Error } {
+fn refer(env: Env, name: str) -> Value fails { Error } {
     if !name.contains("#") {
-        if vars.get_view(name) is .Some(v) {
+        if env.vars.get_view(name) is .Some(v) {
             return Value { text: v.text.clone(), kind: v.kind }
         }
     }
     let r = parse_ref(name)
-    let hit = fetch(t, vars, scope, r)?
+    let hit = fetch(env, r)?
     let .Some(s) = hit else {
         fail missing(r)
     }
     if r.attr == "num" && s.done && !s.scope.is_empty() {
-        let counted = count_items(t, vars, s.scope, depth)?
+        let counted = count_items(env, s.scope)?
         if counted is .Some(n) {
             return n.clone()
         }
     }
-    let v = seen_through(t, vars, s, depth)?
-    if r.attr == "value" { as_ruled(t, s.place, v)? } else { v }
+    let v = seen_through(env, s)?
+    if r.attr == "value" { as_ruled(env.t, s.place, v)? } else { v }
 }
 
 /// What was found, with the references in it worked out.
-fn seen_through(t: Tree, vars: Map<str, Value>, s: Scoped, depth: u64) -> Value fails { Error } {
+fn seen_through(env: Env, s: Scoped) -> Value fails { Error } {
     if s.done || (s.kind != .Text && s.kind != .List) {
         return Value { text: s.text.clone(), kind: s.kind }
     }
     try {
-        if s.kind == .List { expand_list(t, vars, s.scope, Value { text: s.text.clone(), kind: .List }, depth + 1)? } else { expand_at(t, vars, s.scope, s.text, depth + 1)? }
+        if s.kind == .List { expand_list(env.seen_from(s.scope).deeper(), Value { text: s.text.clone(), kind: .List })? } else { expand_at(env.seen_from(s.scope).deeper(), s.text)? }
     } catch {
         e => fail in_value(e, s.from)
     }
 }
 
 /// How many items the list in a place has. It has those instead of children.
-fn count_items(t: Tree, vars: Map<str, Value>, place: Vec<str>, depth: u64) -> Option<Value> fails { Error } {
+fn count_items(env: Env, place: Vec<str>) -> Option<Value> fails { Error } {
+    let top: Vec<str> = []
     let held: Option<Value> = try {
-        .Some(refer(t, vars, [], "${std.text.join(place, ".")}#value", depth + 1)?)
+        .Some(refer(env.seen_from(top).deeper(), "${std.text.join(place, ".")}#value")?)
     } catch {
         e => {
             if e.kind == .Cycle {
@@ -220,10 +246,10 @@ fn path_after(name: str, arg: str) -> Option<u64> fails { Error } {
 }
 
 /// What there is to look among: the items of a list, or the names of the nodes in a place.
-fn things_in(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, depth: u64) -> Vec<Value> fails { Error } {
+fn things_in(env: Env, name: str) -> Vec<Value> fails { Error } {
     let wrong = error(.Refused, "'$name' is not a list, and has no nodes in it")
     let held: Option<Value> = try {
-        .Some(refer(t, vars, scope, name, depth)?)
+        .Some(refer(env, name)?)
     } catch {
         e => {
             wrong = e
@@ -235,14 +261,14 @@ fn things_in(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, depth: 
             return items_of(v)?
         }
     }
-    let place = resolve(t, scope, parse_ref(name).path)?
+    let place = resolve(env.t, env.scope, parse_ref(name).path)?
     if place is .Some(path) {
         if held.is_none() || !name.contains("#") {
-            let names = child_names(t, path)
+            let names = child_names(env.t, path)
             if !names.is_empty() {
                 return [text_value(n) for n in names]
             }
-            if held.is_none() && lookup(t, path, parse_ref(name).attr).is_none() {
+            if held.is_none() && lookup(env.t, path, parse_ref(name).attr).is_none() {
                 return []
             }
         }
@@ -252,13 +278,13 @@ fn things_in(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, depth: 
 }
 
 /// `$(item:2,colours)` and `$(index:red,colours)`, both counted from 0.
-fn look_up(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, arg: str, depth: u64) -> Option<Value> fails { Error } {
+fn look_up(env: Env, name: str, arg: str) -> Option<Value> fails { Error } {
     let .Some(at) = path_after(name, arg)? else {
         return .None
     }
     let what = arg[0..at - 1].clone()
     let path = arg[at..arg.len()].trim().clone()
-    let list = things_in(t, vars, scope, path, depth)?
+    let list = things_in(env, path)?
     if name == "item" {
         let n = calc(what)?
         if n < 0 || n >= list.len().to_i64() {
@@ -275,10 +301,10 @@ fn look_up(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, arg: str,
 }
 
 /// The items of a list worked out. One that is a reference to another list stands for all in that.
-fn expand_list(t: Tree, vars: Map<str, Value>, scope: Vec<str>, list: Value, depth: u64) -> Value fails { Error } {
+fn expand_list(env: Env, list: Value) -> Value fails { Error } {
     let out: Vec<Value> = []
     for item in items_of(list)? {
-        let v = if item.kind == .Text { expand_at(t, vars, scope, item.text, depth)? } else { item.clone() }
+        let v = if item.kind == .Text { expand_at(env, item.text)? } else { item.clone() }
         if v.kind == .List {
             for x in items_of(v)? {
                 out.push(x.clone())
@@ -291,12 +317,12 @@ fn expand_list(t: Tree, vars: Map<str, Value>, scope: Vec<str>, list: Value, dep
 }
 
 /// What `$(NAME:ARG)` gives, such as `$(calc:1+2)` or `$(json:port)`.
-fn call(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, arg: str, depth: u64) -> Value fails { Error } {
-    let several = look_among(t, vars, scope, name, arg, depth)?
+fn call(env: Env, name: str, arg: str) -> Value fails { Error } {
+    let several = look_among(env, name, arg)?
     if several is .Some(v) {
         return v.clone()
     }
-    let looked = look_up(t, vars, scope, name, arg, depth)?
+    let looked = look_up(env, name, arg)?
     if looked is .Some(v) {
         return v.clone()
     }
@@ -309,24 +335,24 @@ fn call(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, arg: str, de
     }
     // A name that is no function is told of before what it is given.
     let _ = quote_for(name, "")?
-    text_value(quote_value(name, refer(t, vars, scope, arg, depth)?)?)
+    text_value(quote_value(name, refer(env, arg)?)?)
 }
 
 /// What `$(INNER)` gives, for `inner` as it is written.
-fn referred(t: Tree, vars: Map<str, Value>, scope: Vec<str>, inner: str, depth: u64) -> Value fails { Error } {
+fn referred(env: Env, inner: str) -> Value fails { Error } {
     let own = own_function(inner)
     if !own.is_empty() {
-        return own_value(t, vars, scope, own, inner, depth + 1)?
+        return own_value(env.deeper(), own, inner)?
     }
-    let made = plain(expand_at(t, vars, scope, inner, depth + 1)?)?
+    let made = plain(expand_at(env.deeper(), inner)?)?
     let colon = made.find(":") ?? made.len()
-    if colon == made.len() { refer(t, vars, scope, made, depth)? } else { call(t, vars, scope, made[0..colon].clone(), made[colon + 1..made.len()].clone(), depth)? }
+    if colon == made.len() { refer(env, made)? } else { call(env, made[0..colon].clone(), made[colon + 1..made.len()].clone())? }
 }
 
 /// A text that is one reference and nothing else is what it refers to, so `$(port)` is a number if
 /// `port` is, and `$(calc:..)` is a number, or true or false. Anything around it makes it text.
-fn expand_at(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str, depth: u64) -> Value fails { Error } {
-    if depth > MAX_DEPTH {
+fn expand_at(env: Env, text: str) -> Value fails { Error } {
+    if env.depth > MAX_DEPTH {
         fail error(.Cycle, text)
     }
     let out = ""
@@ -345,7 +371,7 @@ fn expand_at(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str, depth: 
         }
         out.push(text[from..open])
         let close = closing(text, open)?
-        let v = referred(t, vars, scope, text[open + 2..close].clone(), depth)?
+        let v = referred(env, text[open + 2..close].clone())?
         if open == 0 && close + 1 == text.len() {
             return v
         }
@@ -358,13 +384,13 @@ fn expand_at(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str, depth: 
 /// `$(c:path#attr)` writes the value for a language; see [[xfg.quote_value]].
 /// `$(calc:1+2)` and the like work on text; see [[xfg.call_text]]. `vars` are looked at
 /// first.
-pub fn expand(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str) -> str fails { Error } {
-    plain(expand_at(t, vars, scope, text, 0)?)?
+pub fn expand(env: Env, text: str) -> str fails { Error } {
+    plain(expand_at(env.anew(), text)?)?
 }
 
 /// As [[xfg.expand]], but keeps what kind of value it is.
-fn expand_value(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str) -> Value fails { Error } {
-    expand_at(t, vars, scope, text, 0)?
+fn expand_value(env: Env, text: str) -> Value fails { Error } {
+    expand_at(env.anew(), text)?
 }
 
 /// The expanded value of an absolute `path#attr`.
@@ -375,8 +401,10 @@ pub fn value_of(t: Tree, r: Ref) -> str fails { Error } {
 /// As [[xfg.value_of]], but keeps what kind of value it is.
 pub fn typed_value_of(t: Tree, r: Ref) -> Value fails { Error } {
     let name = "${r.path}#${r.attr}"
+    let none = Map.new<str, Value>()
+    let top: Vec<str> = []
     try {
-        refer(t, Map.new<str, Value>(), [], name, 0)?
+        refer(Env { t, vars: none, scope: top }, name)?
     } catch {
         e => {
             // Who asks for a value knows which one it is.

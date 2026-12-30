@@ -229,7 +229,7 @@ test "templates can mark places without touching the model" {
 }
 
 fn text_of(text: str) -> str {
-    let made = try expand(Tree { nodes: [Node { name: "", parent: 0, isa: .None, children: [], attrs: Map.new<str, Value>() }] }, Map.new<str, Value>(), [], text)
+    let made = try expand_at_top(Tree { nodes: [Node { name: "", parent: 0, isa: .None, children: [], attrs: Map.new<str, Value>() }] }, text)
     match made {
         .Ok(s) => s.clone()
         .Err(e) => describe(e)

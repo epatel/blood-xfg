@@ -55,19 +55,19 @@ fn among_in(name: str, arg: str) -> Option<Among> fails { Error } {
 }
 
 /// The paths of the nodes in a place, or of those that a list names.
-fn nodes_among(t: Tree, vars: Map<str, Value>, scope: Vec<str>, place: str, depth: u64) -> Vec<Vec<str>> fails { Error } {
-    if vars.contains(place) || may_be_list(t, scope, place) {
-        let v = refer(t, vars, scope, place, depth)?
+fn nodes_among(env: Env, place: str) -> Vec<Vec<str>> fails { Error } {
+    if env.vars.contains(place) || may_be_list(env.t, env.scope, place) {
+        let v = refer(env, place)?
         if v.kind == .List {
-            return listed_nodes(t, place, items_of(v)?)?
+            return listed_nodes(env.t, place, items_of(v)?)?
         }
     }
-    let there = resolve(t, scope, parse_ref(place).path)?
+    let there = resolve(env.t, env.scope, parse_ref(place).path)?
     let .Some(path) = there else {
         fail error(.NotFound, place)
     }
-    let names = child_names(t, path)
-    if names.is_empty() && lookup(t, path, "value").is_some() {
+    let names = child_names(env.t, path)
+    if names.is_empty() && lookup(env.t, path, "value").is_some() {
         fail error(.Refused, "'$place' is not a list of nodes, and has none in it")
     }
     [below_it(path, name) for name in names]
@@ -107,12 +107,13 @@ fn read_at(item: Vec<str>, path: str) -> str {
 }
 
 /// What a node has at `path`, or nothing if it has none or that is empty.
-fn had_at(t: Tree, vars: Map<str, Value>, item: Vec<str>, path: str, depth: u64) -> Option<Value> fails { Error } {
+fn had_at(env: Env, item: Vec<str>, path: str) -> Option<Value> fails { Error } {
+    let top: Vec<str> = []
     let name = read_at(item, path)
-    if fetch(t, vars, [], parse_ref(name))?.is_none() {
+    if fetch(env.seen_from(top), parse_ref(name))?.is_none() {
         return .None
     }
-    let v = refer(t, vars, [], name, depth)?
+    let v = refer(env.seen_from(top), name)?
     if v.text.is_empty() || v.text == "[]" { .None } else { .Some(v) }
 }
 
@@ -134,15 +135,15 @@ fn is_known(t: Tree, path: str) -> bool {
 }
 
 /// The nodes that have something at the path, and what.
-fn found_among(t: Tree, vars: Map<str, Value>, scope: Vec<str>, a: Among, depth: u64) -> Vec<(Vec<str>, Value)> fails { Error } {
+fn found_among(env: Env, a: Among) -> Vec<(Vec<str>, Value)> fails { Error } {
     let out: Vec<(Vec<str>, Value)> = []
-    let nodes = nodes_among(t, vars, scope, a.place, depth)?
+    let nodes = nodes_among(env, a.place)?
     for item in nodes {
-        if had_at(t, vars, item, a.path, depth)? is .Some(v) {
+        if had_at(env, item, a.path)? is .Some(v) {
             out.push((item.clone(), Value { text: v.text.clone(), kind: v.kind }))
         }
     }
-    if out.is_empty() && !nodes.is_empty() && !is_known(t, a.path) {
+    if out.is_empty() && !nodes.is_empty() && !is_known(env.t, a.path) {
         fail error(.Refused, "nothing in the model is called '${a.path}', so none of '${a.place}' has it")
     }
     out
@@ -170,12 +171,12 @@ fn one_or_more(v: Value) -> Vec<Value> fails { Error } {
 }
 
 /// The nodes that a function is about, and what each has: for `where` only those that have the value.
-fn picked_among(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, a: Among, depth: u64) -> Vec<(Vec<str>, Value)> fails { Error } {
-    let found = found_among(t, vars, scope, a, depth)?
+fn picked_among(env: Env, name: str, a: Among) -> Vec<(Vec<str>, Value)> fails { Error } {
+    let found = found_among(env, a)?
     if name != "where" {
         return found
     }
-    let names = meant_by(t, scope, a.value)
+    let names = meant_by(env.t, env.scope, a.value)
     let out: Vec<(Vec<str>, Value)> = []
     for one in found {
         let hit = false
@@ -190,11 +191,11 @@ fn picked_among(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, a: A
 }
 
 /// What `$(where:..)`, `$(all:..)` or `$(sum:..)` gives, or nothing when `name` is another function.
-fn look_among(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, arg: str, depth: u64) -> Option<Value> fails { Error } {
+fn look_among(env: Env, name: str, arg: str) -> Option<Value> fails { Error } {
     let .Some(a) = among_in(name, arg)? else {
         return .None
     }
-    let picked = picked_among(t, vars, scope, name, a, depth)?
+    let picked = picked_among(env, name, a)?
     if name == "where" {
         return .Some(list_value([text_value(std.text.join(p.0, ".")) for p in picked]))
     }
@@ -263,16 +264,17 @@ fn added(numbers: Vec<str>) -> str fails { Error } {
 }
 
 /// The values that the result of one of these functions was made of, or nothing when `name` isn't one.
-fn origins_among(t: Tree, vars: Map<str, Value>, traces: Traces, scope: Vec<str>, name: str, arg: str, depth: u64) -> Option<Vec<Origin>> fails { Error } {
+fn origins_among(env: Env, traces: Traces, name: str, arg: str) -> Option<Vec<Origin>> fails { Error } {
+    let top: Vec<str> = []
     let .Some(a) = among_in(name, arg)? else {
         return .None
     }
     let out: Vec<Origin> = []
-    for p in picked_among(t, vars, scope, name, a, depth)? {
-        join_origins(mut out, all_origins(pieces_at(t, vars, traces, [], read_at(p.0, a.path), [], depth)?))
+    for p in picked_among(env, name, a)? {
+        join_origins(mut out, all_origins(pieces_at(env.seen_from(top), traces, read_at(p.0, a.path), [])?))
     }
     // A place with nodes in it has no value of its own.
-    let list: Option<Vec<Piece>> = try pieces_at(t, vars, traces, scope, a.place, [], depth)
+    let list: Option<Vec<Piece>> = try pieces_at(env, traces, a.place, [])
     join_origins(mut out, all_origins(list ?? []))
     .Some(out)
 }

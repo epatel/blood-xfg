@@ -15,11 +15,10 @@ struct Part {
 const PARTS_MAX: u64 = 5
 
 /// Adds the values that a text is worked out from, in its order. It goes on through values that only refer to others.
-fn parts_of(t: Tree, scope: Vec<str>, text: str, depth: u64, mut out: Vec<Part>) -> () fails { Error } {
-    if depth > MAX_DEPTH {
+fn parts_of(env: Env, text: str, mut out: Vec<Part>) -> () fails { Error } {
+    if env.depth > MAX_DEPTH {
         fail error(.Cycle, text)
     }
-    let none = Map.new<str, Value>()
     let from: u64 = 0
     loop {
         let open = text.find_from("$(", from) ?? text.len()
@@ -35,19 +34,19 @@ fn parts_of(t: Tree, scope: Vec<str>, text: str, depth: u64, mut out: Vec<Part>)
         from = close + 1
         let own = own_function(raw)
         if !own.is_empty() {
-            own_parts(t, scope, own, raw, depth + 1, mut out)?
+            own_parts(env.deeper(), own, raw, mut out)?
             continue
         }
-        let inner = plain(expand_at(t, none, scope, raw, depth + 1)?)?
+        let inner = plain(expand_at(env.deeper(), raw)?)?
         let colon = inner.find(":") ?? inner.len()
         if colon == inner.len() {
-            parts_at(t, scope, inner, depth + 1, mut out)?
+            parts_at(env.deeper(), inner, mut out)?
             continue
         }
         let name = inner[0..colon].clone()
         let several = among_in(name, inner[colon + 1..inner.len()].clone())?
         if several is .Some(a) {
-            for p in picked_among(t, none, scope, name, a, depth + 1)? {
+            for p in picked_among(env.deeper(), name, a)? {
                 let place = read_at(p.0, a.path)
                 if name == "where" {
                     out.push(Part { place, text: std.text.join(p.0, ".") })
@@ -59,23 +58,22 @@ fn parts_of(t: Tree, scope: Vec<str>, text: str, depth: u64, mut out: Vec<Part>)
             }
         } else {
             // What a sum or the like was given.
-            parts_of(t, scope, raw, depth + 1, mut out)?
+            parts_of(env.deeper(), raw, mut out)?
         }
     }
 }
 
 /// Adds what the value of one reference is worked out from, or that value itself.
-fn parts_at(t: Tree, scope: Vec<str>, name: str, depth: u64, mut out: Vec<Part>) -> () fails { Error } {
-    let none = Map.new<str, Value>()
+fn parts_at(env: Env, name: str, mut out: Vec<Part>) -> () fails { Error } {
     let r = parse_ref(name)
-    let hit = fetch(t, none, scope, r)?
+    let hit = fetch(env, r)?
     let .Some(s) = hit else {
         return
     }
-    let v = refer(t, none, scope, name, depth)?
+    let v = refer(env, name)?
     if r.attr == "num" {
         // What counts is what there is.
-        let list: Option<Vec<Value>> = try things_in(t, none, scope, r.path, depth)
+        let list: Option<Vec<Value>> = try things_in(env, r.path)
         for x in list ?? [] {
             out.push(Part { place: x.text.clone(), text: "" })
         }
@@ -83,29 +81,29 @@ fn parts_at(t: Tree, scope: Vec<str>, name: str, depth: u64, mut out: Vec<Part>)
     }
     let before = out.len()
     if !s.done {
-        parts_in(t, s.scope, Value { text: s.text.clone(), kind: s.kind }, depth, mut out)?
+        parts_in(env.seen_from(s.scope), Value { text: s.text.clone(), kind: s.kind }, mut out)?
     }
     if out.len() > before {
         return
     }
-    let by = origins_at(t, none, no_traces(), scope, r)?
+    let by = origins_at(env, no_traces(), r)?
     for x in one_or_more(v)? {
         out.push(Part { place: if by.is_empty() { name.clone() } else { by[0].place.clone() }, text: x.text.clone() })
     }
 }
 
 /// Adds what a value as it is written is worked out from. What a list says itself counts too, if it also refers to others.
-fn parts_in(t: Tree, scope: Vec<str>, v: Value, depth: u64, mut out: Vec<Part>) -> () fails { Error } {
+fn parts_in(env: Env, v: Value, mut out: Vec<Part>) -> () fails { Error } {
     if !v.text.contains("$(") {
         return
     }
     if v.kind != .List {
-        parts_of(t, scope, v.text, depth, mut out)?
+        parts_of(env, v.text, mut out)?
         return
     }
     for item in items_of(v)? {
         if item.kind == .Text && item.text.contains("$(") {
-            parts_of(t, scope, item.text, depth, mut out)?
+            parts_of(env, item.text, mut out)?
         } else {
             out.push(Part { place: "", text: item.text.clone() })
         }
@@ -116,10 +114,12 @@ fn parts_in(t: Tree, scope: Vec<str>, v: Value, depth: u64, mut out: Vec<Part>) 
 fn parts_here(t: Tree, r: Ref) -> Vec<Part> fails { Error } {
     let out: Vec<Part> = []
     let there = split_path(r.path)?
-    let hit = fetch_at(t, Map.new<str, Value>(), there, r.attr)?
+    let none = Map.new<str, Value>()
+    let env = Env { t, vars: none, scope: there }
+    let hit = fetch_at(env, there, r.attr)?
     if hit is .Some(s) {
         if !s.done {
-            parts_in(t, s.scope, Value { text: s.text.clone(), kind: s.kind }, 0, mut out)?
+            parts_in(env.seen_from(s.scope), Value { text: s.text.clone(), kind: s.kind }, mut out)?
         }
     }
     out

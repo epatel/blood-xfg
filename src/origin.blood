@@ -95,66 +95,66 @@ fn all_origins(pieces: Vec<Piece>) -> Vec<Origin> {
 }
 
 /// Which place `r` is, in the order that [[xfg.fetch]] looks, or what made the variable for it.
-fn origins_at(t: Tree, vars: Map<str, Value>, traces: Traces, scope: Vec<str>, r: Ref) -> Vec<Origin> fails { Error } {
-    let tries: Vec<Vec<str>> = [relative_path(scope, r.path)?]
+fn origins_at(env: Env, traces: Traces, r: Ref) -> Vec<Origin> fails { Error } {
+    let tries: Vec<Vec<str>> = [relative_path(env.scope, r.path)?]
     if !(r.path.starts_with("this") || r.path.starts_with("^")) {
         tries.push(relative_path([], r.path)?)
     }
     for path in tries {
-        let attr = read_as(t, path, r.attr)
+        let attr = read_as(env.t, path, r.attr)
         let key = set_key(path, attr)
-        if vars.contains(key) {
+        if env.vars.contains(key) {
             return traces.made.get_cloned(key) ?? []
         }
-        let from = sources(t, path)
+        let from = sources(env.t, path)
         if from.is_empty() {
             continue
         }
         let name = std.text.join(path, ".")
         let place = if attr == "value" { name.clone() } else { "$name#$attr" }
-        if is_builtin(r.attr) && builtin(t, path, r.attr).is_some() {
-            return [Origin { place, stored: path_of(t, from[0]) }]
+        if is_builtin(r.attr) && builtin(env.t, path, r.attr).is_some() {
+            return [Origin { place, stored: path_of(env.t, from[0]) }]
         }
-        if lookup(t, path, attr) is .Some(f) {
-            return [Origin { place, stored: path_of(t, f.node) }]
+        if lookup(env.t, path, attr) is .Some(f) {
+            return [Origin { place, stored: path_of(env.t, f.node) }]
         }
     }
     []
 }
 
 /// The pieces of one variable or `path#attr`; `outer` is by way of what it is read.
-fn pieces_at(t: Tree, vars: Map<str, Value>, traces: Traces, scope: Vec<str>, name: str, outer: Vec<Origin>, depth: u64) -> Vec<Piece> fails { Error } {
-    if !name.contains("#") && vars.contains(name) {
+fn pieces_at(env: Env, traces: Traces, name: str, outer: Vec<Origin>) -> Vec<Piece> fails { Error } {
+    if !name.contains("#") && env.vars.contains(name) {
         let by = traces.made.get_cloned(name) ?? []
         join_origins(mut by, outer)
-        return [Piece { text: plain(refer(t, vars, scope, name, depth)?)?, by }]
+        return [Piece { text: plain(refer(env, name)?)?, by }]
     }
     let r = parse_ref(name)
-    let by = origins_at(t, vars, traces, scope, r)?
+    let by = origins_at(env, traces, r)?
     join_origins(mut by, outer)
-    let hit = fetch(t, vars, scope, r)?
+    let hit = fetch(env, r)?
     let .Some(s) = hit else {
         fail missing(r)
     }
     if !s.done && s.kind == .Text {
-        let inner = split_text(t, vars, traces, s.scope, s.text, by, depth + 1)?
+        let inner = split_text(env.seen_from(s.scope).deeper(), traces, s.text, by)?
         // An empty value was read as well.
         return if inner.is_empty() { [Piece { text: "", by }] } else { inner }
     }
     if !s.done && s.kind == .List {
         for item in items_of(Value { text: s.text.clone(), kind: .List })? {
             if item.kind == .Text {
-                let inner = split_text(t, vars, traces, s.scope, item.text, by, depth + 1)?
+                let inner = split_text(env.seen_from(s.scope).deeper(), traces, item.text, by)?
                 join_origins(mut by, all_origins(inner))
             }
         }
     }
-    [Piece { text: plain(refer(t, vars, scope, name, depth)?)?, by }]
+    [Piece { text: plain(refer(env, name)?)?, by }]
 }
 
 /// Splits what [[xfg.expand]] makes of a text. It goes the same way.
-fn split_text(t: Tree, vars: Map<str, Value>, traces: Traces, scope: Vec<str>, text: str, outer: Vec<Origin>, depth: u64) -> Vec<Piece> fails { Error } {
-    if depth > MAX_DEPTH {
+fn split_text(env: Env, traces: Traces, text: str, outer: Vec<Origin>) -> Vec<Piece> fails { Error } {
+    if env.depth > MAX_DEPTH {
         fail error(.Cycle, text)
     }
     let out: Vec<Piece> = []
@@ -173,65 +173,56 @@ fn split_text(t: Tree, vars: Map<str, Value>, traces: Traces, scope: Vec<str>, t
             return out
         }
         let close = closing(text, open)?
-        let written = text[open + 2..close].clone()
-        let own = own_function(written)
-        if !own.is_empty() {
-            for p in own_pieces(t, vars, traces, scope, own, written, outer, depth + 1)? {
-                out.push(Piece { text: p.text.clone(), by: p.by.clone() })
-            }
-            from = close + 1
-            continue
-        }
-        let inside = split_text(t, vars, traces, scope, written, [], depth + 1)?
-        let inner = std.text.join([p.text.clone() for p in inside], "")
-        // What the reference itself was put together from.
-        let way = outer.clone()
-        join_origins(mut way, all_origins(inside))
-        let colon = inner.find(":") ?? inner.len()
-        if colon == inner.len() {
-            for p in pieces_at(t, vars, traces, scope, inner, way, depth)? {
-                out.push(Piece { text: p.text.clone(), by: p.by.clone() })
-            }
-        } else {
-            let name = inner[0..colon].clone()
-            let arg = inner[colon + 1..inner.len()].clone()
-            let several = origins_among(t, vars, traces, scope, name, arg, depth)?
-            if several is .Some(from_all) {
-                let by = from_all.clone()
-                join_origins(mut by, way)
-                out.push(Piece { text: plain(call(t, vars, scope, name, arg, depth)?)?, by })
-                from = close + 1
-                continue
-            }
-            let looked = look_up(t, vars, scope, name, arg, depth)?
-            if looked is .Some(v) {
-                // An item is from its list, and a number is first from what was looked for.
-                let whole: Option<Vec<Piece>> = try pieces_at(t, vars, traces, scope, arg[path_after(name, arg)? ?? 0..arg.len()].trim().clone(), [], depth)
-                let list = all_origins(whole ?? [])
-                let by = if name == "item" { list.clone() } else { way.clone() }
-                join_origins(mut by, if name == "item" { way } else { list })
-                out.push(Piece { text: plain(v)?, by })
-                from = close + 1
-                continue
-            }
-            let made = call_text(name, arg)?
-            if made is .Some(result) {
-                out.push(Piece { text: result.text.clone(), by: way })
-            } else {
-                let by = all_origins(pieces_at(t, vars, traces, scope, arg, way, depth)?)
-                out.push(Piece { text: quote_value(name, refer(t, vars, scope, arg, depth)?)?, by })
-            }
-        }
+        out.append_move(reference_pieces(env, traces, text[open + 2..close].clone(), outer)?)
         from = close + 1
     }
 }
 
+/// The pieces of what `$(WRITTEN)` gives.
+fn reference_pieces(env: Env, traces: Traces, written: str, outer: Vec<Origin>) -> Vec<Piece> fails { Error } {
+    if !own_function(written).is_empty() {
+        return own_pieces(env.deeper(), traces, written, outer)?
+    }
+    let inside = split_text(env.deeper(), traces, written, [])?
+    let inner = std.text.join([p.text.clone() for p in inside], "")
+    // What the reference itself was put together from.
+    let way = outer.clone()
+    join_origins(mut way, all_origins(inside))
+    if inner.contains(":") { [call_piece(env, traces, inner, way)?] } else { pieces_at(env, traces, inner, way)? }
+}
+
+/// What a function gives, as one piece. `inner` is its name and what it is given.
+fn call_piece(env: Env, traces: Traces, inner: str, way: Vec<Origin>) -> Piece fails { Error } {
+    let colon = inner.find(":") ?? inner.len()
+    let name = inner[0..colon].clone()
+    let arg = inner[colon + 1..inner.len()].clone()
+    let by: Vec<Origin> = []
+    if origins_among(env, traces, name, arg)? is .Some(all) {
+        join_origins(mut by, all)
+        join_origins(mut by, way)
+        return Piece { text: plain(call(env, name, arg)?)?, by }
+    }
+    if look_up(env, name, arg)? is .Some(v) {
+        let whole: Option<Vec<Piece>> = try pieces_at(env, traces, arg[path_after(name, arg)? ?? 0..arg.len()].trim().clone(), [])
+        let list = all_origins(whole ?? [])
+        // An item is from its list, and a number is first from what was looked for.
+        join_origins(mut by, if name == "item" { list } else { way })
+        join_origins(mut by, if name == "item" { way } else { list })
+        return Piece { text: plain(v)?, by }
+    }
+    if call_text(name, arg)? is .Some(made) {
+        return Piece { text: made.text.clone(), by: way.clone() }
+    }
+    by = all_origins(pieces_at(env, traces, arg, way)?)
+    Piece { text: quote_value(name, refer(env, arg)?)?, by }
+}
+
 /// The pieces of a text that was expanded to `made`, or nothing when nobody asked.
-fn pieces_of(t: Tree, vars: Map<str, Value>, traces: Traces, scope: Vec<str>, text: str, made: str) -> Vec<Piece> {
+fn pieces_of(env: Env, traces: Traces, text: str, made: str) -> Vec<Piece> {
     if !traces.on {
         return []
     }
-    let read: Option<Vec<Piece>> = try split_text(t, vars, traces, scope, text, [], 0)
+    let read: Option<Vec<Piece>> = try split_text(env.anew(), traces, text, [])
     let list = read ?? []
     if made.is_empty() {
         return [Piece { text: "", by: all_origins(list) }]
@@ -241,23 +232,23 @@ fn pieces_of(t: Tree, vars: Map<str, Value>, traces: Traces, scope: Vec<str>, te
 }
 
 /// The values that an argument of a tag was made of, and with `reads` those at the place it names.
-fn origins_of(t: Tree, vars: Map<str, Value>, traces: Traces, scope: Vec<str>, arg: str, reads: bool) -> Vec<Origin> {
+fn origins_of(env: Env, traces: Traces, arg: str, reads: bool) -> Vec<Origin> {
     if !traces.on {
         return []
     }
-    let read: Option<Vec<Piece>> = try split_text(t, vars, traces, scope, arg, [], 0)
+    let read: Option<Vec<Piece>> = try split_text(env.anew(), traces, arg, [])
     let list = read ?? []
     let out: Vec<Origin> = []
     if reads {
         let name = std.text.join([p.text.clone() for p in list], "")
-        let found: Option<Vec<Piece>> = try pieces_at(t, vars, traces, scope, name, [], 0)
+        let found: Option<Vec<Piece>> = try pieces_at(env.anew(), traces, name, [])
         if found is .Some(f) {
             join_origins(mut out, all_origins(f))
         } else {
-            let place: Option<Option<Vec<str>>> = try resolve(t, scope, parse_ref(name).path)
+            let place: Option<Option<Vec<str>>> = try resolve(env.t, env.scope, parse_ref(name).path)
             if place is .Some(.Some(path)) {
-                let from = sources(t, path)
-                out.push(Origin { place: std.text.join(path, "."), stored: path_of(t, from[0]) })
+                let from = sources(env.t, path)
+                out.push(Origin { place: std.text.join(path, "."), stored: path_of(env.t, from[0]) })
             }
         }
     }
