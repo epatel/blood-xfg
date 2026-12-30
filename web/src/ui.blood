@@ -19,10 +19,10 @@ namespace xfg.web
 //   skip           names to leave out
 //   order          yes: the page has a choice of what each one comes before
 //   fields         values to show on the page, instead of all that can be changed
+//   tab            the tab that it is in; those with the same are together, and without it is in the first
 //   inside         levels within each one; their `of` starts there, and is `this` for the node itself
 //
-// `ui` itself can have a title and an intro, and `columns`: yes, to have its pages begin with lists side
-// by side, for going from one to another. Otherwise those are closed until they are opened.
+// `ui` itself can have a title, which the first tab is called too, and an intro.
 
 const UI: str = "ui"
 
@@ -463,7 +463,7 @@ fn nearest(t: xfg.Tree, view: str, item: str) -> str fails { xfg.Error } {
             return ui_link(at, node)
         }
         if outer(at).is_empty() {
-            return if l.one { "/" } else { ui_link(at, "") }
+            return if l.one { tab_with(own_tabs(t), at).link } else { ui_link(at, "") }
         }
         node = holder_of(l, node)
         at = outer(at)
@@ -501,6 +501,7 @@ fn plain(rule: xfg.Rule, value: str) -> str {
     if rule.kind == "node" { last_name(value) } else { value.clone() }
 }
 
+/// The way to a page. The list beside it tells that too, unless the page is `deep`: about something in one of those there.
 fn ui_crumbs(mut b: html.Buffer, t: xfg.Tree, l: Level, item: str) -> () fails { xfg.Error } {
     let links: Vec<(str, str)> = []
     let at = l.clone()
@@ -519,8 +520,9 @@ fn ui_crumbs(mut b: html.Buffer, t: xfg.Tree, l: Level, item: str) -> () fails {
         node = holder_of(at, node)
         at = level_at(t, up)?
     }
-    b.open("nav", [("class", "crumbs"), ("aria-label", "Where this is")])
-    b.element("a", [("href", "/")], "Overview")
+    let tab = tab_with(own_tabs(t), l.view)
+    b.open("nav", [("class", if outer(l.view).is_empty() { "crumbs" } else { "crumbs deep" }), ("aria-label", "Where this is")])
+    b.element("a", [("href", tab.link)], tab.name)
     for i in 0..links.len() {
         b.text(" / ")
         let to = links[links.len() - 1 - i].clone()
@@ -551,13 +553,28 @@ fn level_list(mut b: html.Buffer, t: xfg.Tree, l: Level, holder: str, wrong: Vec
     if l.news.is_empty() {
         return
     }
+    level_form(mut b, l, holder)
+}
+
+/// Whether something new has to be given a name.
+fn asks_name(l: Level) -> bool {
+    l.naming != "letters" && l.naming != "letter" && l.naming != "kind"
+}
+
+/// Begins the form that adds to a level, with what is the same however it looks.
+fn open_add(mut b: html.Buffer, l: Level, holder: str) -> () {
     b.open("form", [("method", "post"), ("action", "/ui/new"), ("class", "add")])
     hidden(mut b, "view", l.view)
     hidden(mut b, "holder", holder)
     hidden(mut b, "at", if holder.is_empty() { ui_link(l.view, "") } else { ui_link(outer(l.view), holder) })
     if l.news.len() == 1 {
         hidden(mut b, "kind", l.news[0].kind)
-    } else {
+    }
+}
+
+fn level_form(mut b: html.Buffer, l: Level, holder: str) -> () {
+    open_add(mut b, l, holder)
+    if l.news.len() > 1 {
         b.element_with("select", { mut tag =>
             tag.attr("name", "kind")
             tag.attr("aria-label", "What to add to ${l.title}")
@@ -567,7 +584,7 @@ fn level_list(mut b: html.Buffer, t: xfg.Tree, l: Level, holder: str, wrong: Vec
             }
         })
     }
-    if l.naming != "letters" && l.naming != "letter" && l.naming != "kind" {
+    if asks_name(l) {
         let hint = if l.name_help.is_empty() { "name" } else { "name, ${l.name_help}" }
         b.void_element("input", [("name", "name"), ("placeholder", hint), ("aria-label", "Name of the new one in ${l.title}"), ("required", ""), ("autocomplete", "off"), ("spellcheck", "false")])
     }
@@ -636,19 +653,27 @@ fn kind_name(t: xfg.Tree, l: Level, item: str) -> str fails { xfg.Error } {
     if kind.is_empty() { "" } else { words(last_name(kind)) }
 }
 
-/// The pages the model describes, all lists at once.
-fn home_page(t: xfg.Tree, f: Frame, lib: Vec<xfg.Template>) -> html.Html fails { xfg.Error } {
+/// Begins a page that the model describes, with the list of its tab.
+fn begin_own(mut b: html.Buffer, t: xfg.Tree, f: Frame, tab: Tab, view: str, item: str) -> () fails { xfg.Error } {
+    top(mut b, f)
+    own_side(mut b, t, tab, view, item)?
+    open_main(mut b, f)
+}
+
+/// All that is in a tab that the model describes.
+fn home_page(t: xfg.Tree, f: Frame, lib: Vec<xfg.Template>, tab: Tab) -> html.Html fails { xfg.Error } {
     let b = html.Buffer.new()
     let wrong = xfg.problems(t)?
-    begin(mut b, f)
-    let title = ui_text(t, UI, "title")?
-    b.element("h1", [], if title.is_empty() { "Overview" } else { title })
-    let intro = ui_text(t, UI, "intro")?
-    if !intro.is_empty() {
-        b.element("p", [("class", "lead")], intro)
+    begin_own(mut b, t, f, tab, "", "")?
+    b.element("h1", [], tab.name)
+    if tab.link == "/" {
+        let intro = ui_text(t, UI, "intro")?
+        if !intro.is_empty() {
+            b.element("p", [("class", "lead")], intro)
+        }
+        files_state(mut b, xfg.make_files(t, lib), wrong.len())
     }
-    files_state(mut b, xfg.make_files(t, lib), wrong.len())
-    for view in levels_in(t, UI)? {
+    for view in tab.views {
         let l = level_at(t, view)?
         b.open("h2", [])
         b.element("a", [("href", ui_link(view, if l.one { l.place } else { "" }))], l.title)
@@ -682,9 +707,8 @@ fn level_page(t: xfg.Tree, f: Frame, view: str) -> html.Html fails { xfg.Error }
         fail xfg.error(.NotFound, "the page '$view' without what it is about")
     }
     let b = html.Buffer.new()
-    begin(mut b, f)
+    begin_own(mut b, t, f, tab_with(own_tabs(t), view), view, "")?
     ui_crumbs(mut b, t, l, "")?
-    columns(mut b, ui_columns(t, view, "")?, xfg.is_yes(ui_text(t, UI, "columns")?))
     b.element("h1", [], l.title)
     level_list(mut b, t, l, "", xfg.problems(t)?)?
     end(move b)?
@@ -715,9 +739,8 @@ fn item_page(t: xfg.Tree, f: Frame, view: str, item: str) -> html.Html fails { x
     check_item(t, l, item)?
     let wrong = xfg.problems(t)?
     let b = html.Buffer.new()
-    begin(mut b, f)
+    begin_own(mut b, t, f, tab_with(own_tabs(t), view), view, item)?
     ui_crumbs(mut b, t, l, item)?
-    columns(mut b, ui_columns(t, view, item)?, xfg.is_yes(ui_text(t, UI, "columns")?))
     b.element("h1", [], called(t, l, item))
     let kind = kind_name(t, l, item)?
     if !kind.is_empty() {

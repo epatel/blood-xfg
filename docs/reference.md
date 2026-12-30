@@ -375,8 +375,8 @@ Files, the lines a preview shows, and templates in the editor have colours when 
 something [highlight.js](https://highlightjs.org) knows. In a template, tags and references have their own.
 That script is part of `xfg-web`; `sh web/highlight.sh VERSION` fetches another version of it.
 
-The model can also describe pages for those who shouldn't have to know it, in a node called `ui`. The front
-page then shows those, and the model itself is under "Model". Each node in `ui` is a list of what is in a place:
+The model can also describe pages for those who shouldn't have to know it, in a node called `ui`. The first
+tabs then show those, and the model itself is under "Model". Each node in `ui` is a list of what is in a place:
 
 ```
 ui {
@@ -386,6 +386,7 @@ ui {
     of { value = "screens" }                    # the place
     new { value = "kinds.screen" }              # its variants are what Add offers
     show { value = "title, source, icon" }      # columns
+    tab { value = "Look" }                      # the tab it is in
   }
 }
 ```
@@ -403,8 +404,9 @@ node's page puts something in it.
 At the left of a node's page is the whole model as a tree, as it is stored, and at the left of a file or a template are all of
 them in their folders. What the page is about is marked and open, and what else is open stays so while you go around.
 
-On the pages that the model describes, "Browse" has the way to a page as lists side by side, each with what is inside the
-one chosen before it. It stays open or closed as it was left; `ui.columns = "yes"` has it open to begin with.
+The pages that the model describes have tabs of their own, before the others. Lists with the same `tab` are together in one, and
+those without it are in the first, which is called what `ui.title` says. At the left of these pages is what is in the tab: each
+list with its nodes, the one that the page is about marked, and `+` to add one. The title of a list leads to all of it as a table.
 
 "Change this node" on a node's page renames it, sets its kind, moves it among the nodes beside it, or
 deletes it with all that is in it. Renaming and deleting always show first what follows and which files change.

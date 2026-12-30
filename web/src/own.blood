@@ -1,0 +1,136 @@
+namespace xfg.web
+
+// The tabs that the model describes, and the list at the left of their pages: a group for each level in the tab, with what
+// is in it and a way to add to it.
+
+/// What the first tab is called when `ui` has no title.
+const OVERVIEW: str = "Overview"
+
+/// A tab of the model's own, with the levels in it.
+struct Tab {
+    name: str
+    link: str
+    views: Vec<str>
+}
+
+/// The tabs that the levels in `ui` say with `tab`, in the order they are first named. Those that say none are in the
+/// first, which is called what `ui` is. What can't be worked out is left out: every page has the tabs, and none may fail for it.
+fn own_tabs(t: xfg.Tree) -> Vec<Tab> {
+    let title = ui_text(t, UI, "title") ?? ""
+    // The first has no name until all are in their tabs.
+    let all: Vec<Tab> = [Tab { name: "", link: "", views: [] }]
+    for view in levels_in(t, UI) ?? [] {
+        let said = ui_text(t, view, "tab") ?? ""
+        let at = if said == title { 0 } else { place_of_tab(all, said) }
+        if at == all.len() {
+            all.push(Tab { name: said, link: "", views: [] })
+        }
+        all[at].views.push(view.clone())
+    }
+    all[0].name = if title.is_empty() { OVERVIEW } else { title }
+    let out = [Tab { name: x.name.clone(), link: tab_link(x.name), views: x.views.clone() } for x in all if !x.views.is_empty()]
+    if !out.is_empty() {
+        out[0].link = "/"
+    }
+    out
+}
+
+/// Which of the tabs is called that, or how many there are if none is.
+fn place_of_tab(all: Vec<Tab>, name: str) -> u64 {
+    for i in 0..all.len() {
+        if all[i].name == name {
+            return i
+        }
+    }
+    all.len()
+}
+
+fn tab_link(name: str) -> str {
+    let out = ""
+    std.url.push_with_query(mut out, "/", "tab", name)
+    out
+}
+
+/// The tab that a level is in, also one inside others.
+fn tab_with(tabs: Vec<Tab>, view: str) -> Tab {
+    for x in tabs {
+        for v in x.views {
+            if view == v || view.starts_with("$v.") {
+                return x.clone()
+            }
+        }
+    }
+    Tab { name: OVERVIEW, link: "/", views: [] }
+}
+
+/// The levels of a tab, each with what is in it. What `item` is in is marked, or the level `view` if there is no item.
+fn own_side(mut b: html.Buffer, t: xfg.Tree, tab: Tab, view: str, item: str) -> () fails { xfg.Error } {
+    let at = view.clone()
+    let node = item.clone()
+    while !outer(at).is_empty() {
+        node = holder_of(level_at(t, at)?, node)
+        at = outer(at)
+    }
+    open_side(mut b, tab.name)
+    for v in tab.views {
+        let l = level_at(t, v)?
+        if l.one {
+            b.open("ul", [("class", "items")])
+            side_item(mut b, l.title, ui_link(v, l.place), v == at)
+            b.close("ul")
+            continue
+        }
+        b.open("h2", [])
+        side_link(mut b, l.title, ui_link(v, ""), v == at && node.is_empty())
+        b.close("h2")
+        if !is_picked(l) {
+            side_group(mut b, t, l, if v == at { node } else { "" })?
+        }
+    }
+    close_side(mut b)
+}
+
+fn side_link(mut b: html.Buffer, text: str, to: str, chosen: bool) -> () {
+    let attrs: Vec<(str, str)> = [("href", to.clone())]
+    if chosen {
+        attrs.push(("aria-current", "location"))
+    }
+    b.element("a", attrs, text)
+}
+
+fn side_item(mut b: html.Buffer, text: str, to: str, chosen: bool) -> () {
+    b.open("li", [])
+    side_link(mut b, text, to, chosen)
+    b.close("li")
+}
+
+fn side_group(mut b: html.Buffer, t: xfg.Tree, l: Level, chosen: str) -> () fails { xfg.Error } {
+    b.open("ul", [("class", "items")])
+    for name in xfg.child_names(t, xfg.split_path(l.place)?) {
+        if !l.skip.contains(name) {
+            let node = join(l.place, name)
+            side_item(mut b, called(t, l, node), ui_link(l.view, node), node == chosen)
+        }
+    }
+    if !l.news.is_empty() {
+        b.open("li", [("class", "plus")])
+        plus(mut b, l)
+        b.close("li")
+    }
+    b.close("ul")
+}
+
+/// Adds one right away, or opens the form when there is something to choose or to write first.
+fn plus(mut b: html.Buffer, l: Level) -> () {
+    let label = "Add to ${l.title}"
+    if l.news.len() == 1 && !asks_name(l) {
+        open_add(mut b, l, "")
+        b.element("button", [("aria-label", label.clone()), ("title", label)], "+")
+        b.close("form")
+        return
+    }
+    b.open("details", [])
+    b.element("summary", [("aria-label", label.clone()), ("title", label)], "+")
+    level_form(mut b, l, "")
+    b.close("details")
+}

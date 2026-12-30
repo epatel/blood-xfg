@@ -257,7 +257,6 @@ song {
 ui {
   title { value = "Drum machine" }
   intro { value = "Turn a knob or tick a step, and look at Preview: the page, the programs and the cover all follow." }
-  columns { value = "yes" }
   machine {
     title { value = "Machine" }
     help { value = "What the whole machine is set to." }
@@ -271,6 +270,7 @@ ui {
   }
   song {
     title { value = "Song" }
+    tab { value = "Music" }
     help { value = "The parts, in the order they are played." }
     of { value = "song.parts" }
     new { value = "kinds.part" }
@@ -280,6 +280,7 @@ ui {
   }
   patterns {
     title { value = "Patterns" }
+    tab { value = "Music" }
     of { value = "patterns" }
     new { value = "kinds.pattern" }
     name_help { value = "one word" }
@@ -301,6 +302,7 @@ ui {
   }
   kits {
     title { value = "Kits" }
+    tab { value = "Sound" }
     of { value = "kits" }
     new { value = "kinds.kit" }
     heading { value = "title" }
@@ -335,6 +337,7 @@ ui {
   }
   mixer {
     title { value = "Mixer" }
+    tab { value = "Sound" }
     of { value = "buses" }
     new { value = "kinds.bus" }
     show { value = "into, drive, gain" }

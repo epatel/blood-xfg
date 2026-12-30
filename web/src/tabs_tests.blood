@@ -19,7 +19,7 @@ test "the tab of a page is marked, and tells how much there is to fix" {
     provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), NoTarget, Site(8391) } {
         with_pages()?
         for page in ["/", "/ui?view=ui.shapes"] {
-            assert get(page).contains("<a href=\"/\" aria-current=\"page\">Overview</a>")
+            assert get(page).contains("<a href=\"/\" aria-current=\"page\">Shapes &amp; more</a>")
         }
     }
 }

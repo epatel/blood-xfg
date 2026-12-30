@@ -17,8 +17,8 @@ struct Frame {
     /// Shows a file, which is given colours.
     code: bool = false
     wide: bool = false
-    /// The model describes pages of its own.
-    ui: bool = false
+    /// The tabs that the model describes.
+    own: Vec<Tab> = []
     /// The change that was just undone or redone, and how things are after it.
     did: Option<xfg.Change> = .None
     outcome: Vec<str> = []
@@ -32,7 +32,7 @@ fn with_path(page: str, path: str) -> str {
 
 /// The page for a node, or for `at` as it is when it is one of the pages about files.
 fn link(path: str) -> str {
-    if path == "/" || path == "/files" || path == "/problems" || path == "/generate" || path.starts_with("/template?") || path.starts_with("/file?") || path.starts_with("/ui?") {
+    if path == "/" || path.starts_with("/?tab=") || path == "/files" || path == "/problems" || path == "/generate" || path.starts_with("/template?") || path.starts_with("/file?") || path.starts_with("/ui?") {
         return path.clone()
     }
     if path.is_empty() { "/node" } else { with_path("/node", path) }

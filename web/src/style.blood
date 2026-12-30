@@ -276,20 +276,22 @@ body:has(> .side) > main { width: 100%; margin: 0; padding-left: 28px; padding-r
 .side li > a[aria-current], .side summary:has([aria-current]) { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .side [aria-current] { font-weight: 600; }
 .side :focus-visible { outline-offset: -2px; }
+.side h2 { margin: 12px 0 2px; font-size: 13px; }
+.side h2 a { display: block; padding: 3px 12px; color: var(--soft); }
+.side h2 a:hover { color: var(--accent); }
+.side h2 a[aria-current] { color: var(--ink); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.side .items li > a { padding-left: 22px; }
+.side .plus :is(summary, button) { width: 100%; padding: 0 10px 2px 22px; border: 0; border-radius: 0; background: none; color: var(--accent); font: 600 18px/1.4 system-ui, sans-serif; text-align: left; list-style: none; cursor: pointer; }
+.side .plus summary::-webkit-details-marker { display: none; }
+.side .plus button:hover { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.side .add { gap: 6px; margin: 0; }
+.side .plus details .add { padding: 4px 12px 8px 22px; }
+.side .plus .add :is(input, select) { flex: 1 1 100%; min-width: 0; }
+.side .plus details button { width: auto; padding: 5px 12px; border: 1px solid var(--line); border-radius: 5px; color: var(--ink); font: inherit; }
 .side p { margin: 4px 12px; }
 .side .more { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .side .more > details > summary { font-weight: 600; }
-@media (min-width: 681px) { body:has(> .side) > main > .crumbs { display: none; } }
-.browse { margin: 6px 0 14px; }
-.columns { display: flex; margin-top: 6px; overflow-x: auto; background: var(--raised); border: 1px solid var(--line); border-radius: 5px; }
-.columns div { position: relative; flex: 0 0 200px; max-height: 290px; padding-bottom: 6px; overflow-y: auto; border-right: 1px solid var(--line); }
-.columns h2 { position: sticky; top: 0; background: var(--raised); margin: 0; padding: 8px 12px 4px; font-size: 13px; }
-.columns p { margin: 0; padding: 2px 12px; font-size: 13px; }
-.columns a { display: block; padding: 3px 12px; color: var(--ink); overflow-wrap: anywhere; }
-.columns a.inherited { color: var(--soft); }
-.columns a:hover { background: color-mix(in srgb, var(--accent) 9%, transparent); text-decoration: none; }
-.columns [aria-current] { background: color-mix(in srgb, var(--accent) 18%, transparent); font-weight: 600; }
-.columns :focus-visible { outline-offset: -2px; }
+@media (min-width: 681px) { body:has(> .side) > main > .crumbs:not(.deep) { display: none; } }
 dt { margin-top: 8px; font: 13px/1.5 var(--mono); color: var(--ink); }
 dd { margin: 0; font-size: 13px; }
 @media (max-width: 680px) {

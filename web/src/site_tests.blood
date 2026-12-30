@@ -404,7 +404,7 @@ test "pages described in the model are drawn, and used without paths" {
         assert send("/ui/new", [("view", "ui.types"), ("holder", ""), ("kind", "kinds.type"), ("name", "wood")]) == "303 /ui?view=ui.types&item=types.wood"
         assert get("/").contains("1 to fill in")
         assert send("/ui/new", [("view", "ui.types.inside.fields"), ("holder", "types.wood"), ("kind", "kinds.text"), ("name", "oak")]) == "303 /ui?view=ui.types.inside.fields&item=types.wood.fields.oak"
-        assert get("/ui?view=ui.types.inside.fields&item=types.wood.fields.oak").contains("<a href=\"/\">Overview</a> / <a href=\"/ui?view=ui.types\">Types</a> / <a href=\"/ui?view=ui.types&amp;item=types.wood\">wood</a>")
+        assert get("/ui?view=ui.types.inside.fields&item=types.wood.fields.oak").contains("<a href=\"/\">Shapes &amp; more</a> / <a href=\"/ui?view=ui.types\">Types</a> / <a href=\"/ui?view=ui.types&amp;item=types.wood\">wood</a>")
         // Several values are one change.
         let save = [("view", "ui.shapes"), ("place", "shapes.squareA"), ("at", "/ui?view=ui.shapes&item=shapes.squareA"), ("was.color", "red"), ("from.color", "kinds.shape.color"), ("value.color", "blue"), ("was.of", ""), ("from.of", ""), ("value.of", "types.wood")]
         let shown = send("/preview/ui/save", save)
@@ -581,22 +581,6 @@ visits { a { isa = "kinds.visit" town { value = "x" } who { value = "ann" } } }
         let told = send("/set", bad)
         assert told.starts_with("409 ") && told.contains("read-only") && told.contains("visits.a.town = y")
         assert value("visits.a.town")? == "x"
-    }
-}
-
-test "columns lead from one described place to another" {
-    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), NoTarget, Site(8391) } {
-        with_teams()?
-        // The described ones follow the levels, over what is between them.
-        let ann = get("/ui?view=ui.towns.inside.people&item=towns.x.ann")
-        assert ann.contains("aria-current=\"true\">x</a>") && ann.contains("aria-current=\"true\">ann</a>") && ann.contains(">bob</a>") && !ann.contains(">cid</a>")
-        assert ann.contains("item=teams.x.one\">one</a>")
-        // Boxes to tick are no place to go, and a level is only where it is for.
-        let one = get("/ui?view=ui.all&item=teams.x.one")
-        assert one.contains("<h2>notes</h2><p>none</p>") || one.contains("<h2>Notes</h2><p>none</p>")
-        xfg.set(xfg.parse_ref("ui.columns"), "yes")?
-        assert get("/ui?view=ui.towns").contains("data-folder=\"browse\" open")
-        assert get("/ui?view=ui.towns&item=towns.y").contains(">cid</a>")
     }
 }
 

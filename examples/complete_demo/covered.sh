@@ -41,7 +41,7 @@ echo content | look 'attribute that is worked out' "$work/all" '#@\)'
 sed -n '/^pub fn rule_names/,/^}/p;/^const NAMES/p;/^const EACH/p' "$src/rules.blood" "$src/each.blood" | quoted | look rule "$here/model.xfg" '@ = '
 "$XFG" card | sed -n 's/^| `#form-type` | \(.*\)/\1/p' | grep -o '`[a-z]*`' | tr -d '`' | look form-type "$here/model.xfg" 'form-type = "@"'
 printf '%s\n' slider knob | look form-look "$here/model.xfg" 'form-look = "@"'
-{ grep -o 'ui_\(text\|list\)(t, [a-zA-Z]*, "[a-z_]*")' "$page" | quoted; echo columns; echo inside; } | sort -u > "$work/ui"
+{ grep -o 'ui_\(text\|list\)(t, [a-zA-Z]*, "[a-z_]*")' "$page" | quoted; echo tab; echo inside; } | sort -u > "$work/ui"
 sed -n '/^ui {/,/^}/p' "$here/model.xfg" > "$work/uimodel"
 look 'setting of a page' "$work/uimodel" '(^| )@ \{' < "$work/ui"
 printf '%s\n' letters letter kind | look 'way of naming' "$work/uimodel" 'naming \{ value = "@"'

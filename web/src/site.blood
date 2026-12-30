@@ -23,21 +23,48 @@ fn did_in(query: Vec<(str, str)>) -> i64 {
 }
 
 /// How much there is to fix, or 0 when that can't be told: the page itself then says what is wrong.
-fn left_to_fix() -> u64 needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error } {
-    try { count_to_fix(to_fix(xfg.load_with_files()?, xfg.templates()?)?) } catch {
+fn left_to_fix(t: xfg.Tree) -> u64 needs { sql.Db } fails { sql.Error } {
+    try { count_to_fix(to_fix(t, xfg.templates()?)?) } catch {
         xfg.Error { .. } => 0
         e => fail e
     }
 }
 
+/// The model's own tabs and how much there is to fix, or none of it when the model can't be read.
+fn look_around() -> (Vec<Tab>, u64) needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error } {
+    try {
+        let t = xfg.load_with_files()?
+        (own_tabs(t), left_to_fix(t)?)
+    } catch {
+        xfg.Error { .. } => ([], 0)
+        e => fail e
+    }
+}
+
+/// The page of a tab that the model describes, or the first if there is no such tab, as after an undo.
+fn show_tab(name: str, did: i64) -> http.Response needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
+    let t = xfg.load_with_files()?
+    if levels_in(t, UI)?.is_empty() {
+        return show_node("", did)?
+    }
+    let tabs = own_tabs(t)
+    let tab = tabs[0].clone()
+    for x in tabs {
+        if x.name == name {
+            tab = x.clone()
+        }
+    }
+    http.Response.html(200, home_page(t, frame(tab.name, "", tab.link, did)?, xfg.templates()?, tab)?)
+}
+
 /// `did` is the number of the change that was just undone or redone.
 fn frame(title: str, query: str, at: str, did: i64 = 0) -> Frame needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error } {
-    let f = Frame { title: title.clone(), query: query.clone(), undo: xfg.next_undo()?, redo: xfg.next_redo()?, at: at.clone(), db: xfg.Home.name(), to_fix: left_to_fix()? }
+    let around = look_around()?
+    let f = Frame { title: title.clone(), query: query.clone(), undo: xfg.next_undo()?, redo: xfg.next_redo()?, at: at.clone(), db: xfg.Home.name(), own: around.0.clone(), to_fix: around.1 }
     f.did = xfg.change_of(did)?
     if f.did is .Some(c) {
         f.outcome = xfg.outcome(c)?
     }
-    f.ui = xfg.child_id(0, UI)?.is_some()
     f
 }
 
@@ -252,10 +279,7 @@ fn show(id: u32, query: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sy
             fail xfg.error(.NotFound, if made.wrong.is_empty() { "file '$name'" } else { "file '$name'; the files can't be made: ${made.wrong}" })
         }
         8 => show_template(text_in(query, "name"), did_in(query))?
-        0 => {
-            let t = xfg.load_with_files()?
-            if levels_in(t, UI)?.is_empty() { show_node("", did_in(query))? } else { http.Response.html(200, home_page(t, frame("Overview", "", "/", did_in(query))?, xfg.templates()?)?) }
-        }
+        0 => show_tab(text_in(query, "tab"), did_in(query))?
         36 => http.Response.html(200, picks(text_in(query, "in"))?)
         35 => {
             let of = text_in(query, "of")

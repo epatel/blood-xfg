@@ -47,7 +47,7 @@ const here = document.querySelector('.lens a.here')?.getBoundingClientRect();
 if (here && (here.top < 0 || here.bottom > innerHeight)) document.querySelector('.lens a.here').scrollIntoView({ block: 'center' });
 const sheet = document.querySelector('form.sheet');
 const edits = [...document.querySelectorAll('form.edit')];
-const others = [...document.querySelectorAll('main form.add')];
+const others = [...document.querySelectorAll('main form.add, .side form.add')];
 const stored = new Map([...document.querySelectorAll('form.sheet select, form.add select')].map(e => [e, ([...e.options].find(o => o.defaultSelected) ?? e.options[0])?.value]));
 const changed = e => e.type === 'checkbox' ? e.name && e.checked !== e.defaultChecked
   : e.options ? e.value !== (stored.get(e) ?? '')
@@ -146,23 +146,13 @@ const later = what => { asked++; clearTimeout(asking); asking = setTimeout(what,
 sheet?.addEventListener('input', () => later(suppose));
 for (const form of edits) form.addEventListener('input', () => { mark(); later(supposeNode); });
 for (const folder of document.querySelectorAll('details[data-folder]')) {
-  const key = 'folder ' + folder.dataset.folder, keep = folder.matches('.browse') ? localStorage : sessionStorage;
+  const key = 'folder ' + folder.dataset.folder, keep = sessionStorage;
   const was = keep.getItem(key);
   // What the page is about stays in sight, and what is around it is still open on the next page.
   if (folder.querySelector('ul [aria-current=location]')) keep.setItem(key, 'open');
   else if (was) folder.open = was === 'open';
   folder.querySelector('summary').addEventListener('click', e => e.target.closest('a') || keep.setItem(key, folder.open ? 'closed' : 'open'));
 }
-// Brings the chosen ones into view, without moving the page.
-const show = () => {
-  for (const row of document.querySelectorAll('.columns')) {
-    row.scrollLeft = row.scrollWidth;
-    for (const a of row.querySelectorAll('[aria-current]')) {
-      const list = a.closest('div');
-      list.scrollTop += a.getBoundingClientRect().top - list.getBoundingClientRect().top - list.clientHeight / 2;
-    }
-  }
-};
 // The tree stays where it was, or goes to what the page is about if that can't be seen.
 const side = document.querySelector('.side > div');
 if (side) {
@@ -172,6 +162,4 @@ if (side) {
   if (a && (a.top < box.top || a.bottom > Math.min(box.bottom, innerHeight))) side.scrollTop += a.top - box.top - side.clientHeight / 2;
   addEventListener('pagehide', () => sessionStorage.setItem(key, side.scrollTop));
 }
-document.querySelector('.browse')?.addEventListener('toggle', show);
-show();
 """

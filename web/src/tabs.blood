@@ -5,6 +5,11 @@ fn tab_of(f: Frame) -> str {
     if f.title == "History" {
         return "/log"
     }
+    for x in f.own {
+        if f.at == x.link || x.views.any({ v => is_page_of(f.at, v) }) {
+            return x.link.clone()
+        }
+    }
     let page = f.at[0..f.at.find("?") ?? f.at.len()].clone()
     match page {
         "/problems" => "/problems"
@@ -12,21 +17,26 @@ fn tab_of(f: Frame) -> str {
         "/files" => "/files"
         "/file" => "/files"
         "/template" => "/files"
-        "/ui" => "/"
-        "/" => "/"
         // Any other place is the path of a node.
         _ => "/node"
     }
+}
+
+/// Whether an address is that of a page of a level, or of one inside it.
+fn is_page_of(at: str, view: str) -> bool {
+    let page = ui_link(view, "")
+    at == page || at.starts_with("$page&") || at.starts_with("$page.")
 }
 
 /// The pages there are, with the one that is open marked.
 fn tabs(mut b: html.Buffer, f: Frame) -> () {
     let open = tab_of(f)
     b.open("nav", [("class", "tabs"), ("aria-label", "Pages")])
-    for one in [("/", "Overview"), ("/node", "Model"), ("/files", "Files"), ("/problems", "To fix"), ("/generate", "Generate"), ("/log", "History")] {
-        if one.0 == "/" && !f.ui {
-            continue
-        }
+    let all: Vec<(str, str)> = [(x.link.clone(), x.name.clone()) for x in f.own]
+    for one in [("/node", "Model"), ("/files", "Files"), ("/problems", "To fix"), ("/generate", "Generate"), ("/log", "History")] {
+        all.push((one.0.clone(), one.1.clone()))
+    }
+    for one in all {
         let attrs: Vec<(str, str)> = [("href", one.0.clone())]
         if one.0 == open {
             attrs.push(("aria-current", "page"))

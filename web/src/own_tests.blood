@@ -1,0 +1,53 @@
+namespace xfg.web
+
+test "the model names its own tabs, and says what is in each" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), NoTarget, Site(8391) } {
+        with_pages()?
+        xfg.set(xfg.parse_ref("ui.types.tab"), "Bits & more")?
+        let home = get("/")
+        assert home.contains("<a href=\"/\" aria-current=\"page\">Shapes &amp; more</a><a href=\"/?tab=Bits+%26+more\">Bits &amp; more</a><a href=\"/node\">Model</a>")
+        assert home.contains(">Groups</a></h2>") && !home.contains(">Types</a></h2>")
+        let bits = get("/?tab=Bits+%26+more")
+        assert bits.contains("<h1>Bits &amp; more</h1>") && bits.contains(">Types</a></h2>") && !bits.contains(">Groups</a></h2>") && !bits.contains("It makes")
+        // A tab that is gone gives the first.
+        assert get("/?tab=gone").contains("<h1>Shapes &amp; more</h1>")
+        // Every page of a level is in its tab, and what it leads to as well.
+        let _ = send("/ui/new", [("view", "ui.types"), ("holder", ""), ("kind", "kinds.type"), ("name", "wood")])
+        let _ = send("/ui/new", [("view", "ui.types.inside.fields"), ("holder", "types.wood"), ("kind", "kinds.text"), ("name", "oak")])
+        for page in ["/ui?view=ui.types", "/ui?view=ui.types&item=types.wood", "/ui?view=ui.types.inside.fields&item=types.wood.fields.oak"] {
+            assert get(page).contains("aria-current=\"page\">Bits &amp; more</a>") && get(page).split("aria-current=\"page\"").len() == 2
+        }
+        assert get("/ui?view=ui.types.inside.fields&item=types.wood.fields.oak").contains("<nav class=\"crumbs deep\" aria-label=\"Where this is\"><a href=\"/?tab=Bits+%26+more\">")
+        assert send("/undo", [("id", undo_id()?), ("at", "/?tab=Bits+%26+more")]).starts_with("303 /?tab=Bits+%26+more&did=")
+        // With all of them in tabs that are named, there is no other. One called as the first is that.
+        xfg.set(xfg.parse_ref("ui.groups.tab"), "Bits & more")?
+        xfg.set(xfg.parse_ref("ui.shapes.tab"), "Bits & more")?
+        assert get("/").contains("<a href=\"/\" aria-current=\"page\">Bits &amp; more</a><a href=\"/node\">Model</a>")
+        xfg.set(xfg.parse_ref("ui.title"), "$$(gone)")?
+        xfg.set(xfg.parse_ref("ui.shapes.tab"), "$$(gone)")?
+        // A name that can't be worked out keeps no page from being shown.
+        assert get("/files").contains("<a href=\"/\">$OVERVIEW</a><a href=\"/?tab=Bits+%26+more\">")
+    }
+}
+
+test "what is in a tab is listed beside its pages, with a way to add" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), NoTarget, Site(8391) } {
+        with_pages()?
+        let _ = send("/ui/new", [("view", "ui.shapes"), ("holder", ""), ("kind", "kinds.square")])
+        let _ = send("/ui/new", [("view", "ui.types"), ("holder", ""), ("kind", "kinds.type"), ("name", "wood")])
+        let side = side_of(get("/ui?view=ui.shapes&item=shapes.squareA"))
+        assert side.contains("aria-current=\"location\">squareA</a>") && side.contains(">wood</a>") && !side.contains(">param<")
+        assert side.split("aria-current").len() == 2 && side.split("aria-label=\"Add to ").len() == 4
+        // Something is to be chosen or written first in all of these.
+        assert side.split("<summary").len() == 4 && side.contains("<option value=\"kinds.round\">")
+        assert side_of(get("/ui?view=ui.types")).contains("<h2><a href=\"/ui?view=ui.types\" aria-current=\"location\">Types</a></h2>")
+        xfg.set(xfg.parse_ref("ui.types.naming"), "letter")?
+        assert side_of(get("/")).contains("value=\"kinds.type\"><button aria-label=\"Add to Types\" title=\"Add to Types\">+</button></form>")
+    }
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), NoTarget, Site(8391) } {
+        with_teams()?
+        // For something in one of those there, that one is marked.
+        let ann = side_of(get("/ui?view=ui.towns.inside.people&item=towns.x.ann"))
+        assert ann.contains("aria-current=\"location\">x</a>") && !ann.contains(">ann</a>") && ann.split("aria-current").len() == 2
+    }
+}
