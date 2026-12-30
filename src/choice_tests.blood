@@ -1,0 +1,149 @@
+namespace xfg
+
+const CHOICES: str = """
+kinds { host { memory { value = 1024 } system { value = 256 }
+  room { value = "$(max:0,$(calc:$(memory)-$(system)))" }
+  size { value = "$(if:$(memory)>=2048,big,small)" }
+  open { value = "$(if:$(web),$(web_ports),[])" }
+  web { value = false }
+  web_ports { value = [80, 443] } } }
+hosts { a { isa = "kinds.host" web { value = true } memory { value = 4096 } } b { isa = "kinds.host" memory { value = 100 } } }
+l { value = ["a, b", 2, "c)"] } none { value = [] } empty { value = "" } env { value = "prod" } half { value = 0.5 }
+which { value = "l" } comma { value = "x,y" }
+"""
+
+fn choices() -> () needs { sql.Db } fails { sql.Error, Error } {
+    create()?
+    read_texts([CHOICES])?
+}
+
+fn kind_of(text: str) -> str needs { sql.Db } fails { sql.Error, Error } {
+    let v = expand_value(load()?, Map.new<str, Value>(), [], text)?
+    "${v.text} ${if v.kind == .Number { "number" } else if v.kind == .Bool { "bool" } else if v.kind == .List { "list" } else { "text" }}"
+}
+
+test "a list can be written with something between its items" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        choices()?
+        assert gives("", "$(join:l)")? == "a, b, 2, c)"
+        assert gives("", "[$(join:l, | )] $(join:l,) $(join:l,,)")? == "[a, b | 2 | c)] a, b2c) a, b,2,c)"
+        assert gives("", "$(join:$(l),/) $(join:$(which),/) $(join:hosts,+) $(join:$(all:memory,hosts), and )")? == "a, b/2/c) a, b/2/c) a+b 4096 and 100"
+        assert gives("", "$(join:l,$(comma))")? == "a, bx,y2x,yc)"
+        assert gives("", "<$(join:none)>")? == "<>"
+        assert kind_of("$(join:none)")? == " text"
+        assert gives("", "$(join:env)")? == "'env' is not a list, and has no nodes in it"
+        assert gives("", "$(join:gone)")? == "gone"
+        assert gives("", "$(join:$(empty))")? == "'$(empty)' is empty, and not a list"
+        assert gives("", "$(join:)")?.starts_with("expected $(join:list)")
+    }
+}
+
+test "the smallest and the largest number" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        choices()?
+        assert worked_out("hosts.a.room")? == "3840" && worked_out("hosts.b.room")? == "0"
+        assert typed_value_of(load()?, parse_ref("hosts.a.room"))?.kind == .Number
+        assert gives("", "$(min:3,-2, 0.5) $(max:$(half),0.25) $(max:$(all:memory,hosts)) $(min:7,$(all:memory,hosts))")? == "-2 0.5 4096 7"
+        assert gives("", "$(max:0,$(none)) $(min:$(calc:2*(1+2)),7)")? == "0 6"
+        assert gives("", "$(max:$(none))")? == "'$(none)' has no numbers in it. One in front of it is used then, as in $(max:0,$(none))"
+        assert gives("", "$(max:half,0)")? == "'half' is not a number. What is at a path is $(half)"
+        assert gives("", "$(max:0,$(half)x)")? == "'$(half)x' is '0.5x', which is not a number"
+        assert gives("", "$(max:0,$(hosts.a.memory)-1)")? == "'$(hosts.a.memory)-1' is '4096-1', which is not a number. A sum needs calc: $(calc:$(hosts.a.memory)-1)"
+        assert gives("", "$(max:$(l))")? == "'a, b' in '$(l)' is not a number"
+        assert gives("", "$(max:0,$(empty))")? == "'$(empty)' is empty, and not a number"
+        assert gives("", "$(min:1,)")?.starts_with("expected $(min:number,number)")
+    }
+}
+
+test "one of two values" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        choices()?
+        assert worked_out("hosts.a.size")? == "big" && worked_out("hosts.b.size")? == "small"
+        // It stays what it is.
+        assert kind_of("$(hosts.a.open)")? == "[80, 443] list" && kind_of("$(hosts.b.open)")? == "[] list"
+        assert worked_out("hosts.b.open#num")? == "0"
+        assert kind_of("$(if:$(env)=prod,8080,$(half))")? == "8080 number" && kind_of("$(if:$(env)!=prod,8080,$(half))")? == "0.5 number"
+        assert kind_of("$(if:$(env)=dev,true,false)")? == "false bool" && kind_of("$(if:$(env)=prod,80 a,b)")? == "80 a text"
+        // Commas and parentheses.
+        assert gives("", "$(if:$(comma)=x,no,$(comma), z)")? == "x,y, z"
+        assert gives("", "$(if:$(env) = prod , f(a,b) , c)|$(if:$(calc:($(half.gone)1+1)*2)<4,a,b)")?.contains("half.gone")
+        assert gives("", "$(if:$(env) = prod , f(a,b) , c)|$(if:$(calc:(1+1)*2)<=4,a,b)|$(if:$(env)=prod,,b)|")? == "f(a,b)|a||"
+        assert gives("", "$(if:$(empty)=,-,$(empty))$(if:$(join:none)=,-,x)")? == "--"
+        // Only one is worked out, and one can be in another.
+        assert gives("", "$(if:$(env)=dev,$(gone),$(if:$(half)>0.4,$(l),$(gone)))")? == "a, b,2,c)"
+        assert gives("", "$($(if:$(env)=dev,none,env))$(dart:$(if:$(env)=dev,none,env))")? == "prod\"prod\""
+    }
+}
+
+test "what is wrong with a choice" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        choices()?
+        for text in ["$(if:$(env)=prod,a)", "$(if:,a,b)", "$(if:)"] {
+            assert gives("", text)?.starts_with("expected $(if:condition,this,that)")
+        }
+        assert gives("", "$(if:$(env),a,b)")? == "'$(env)' is 'prod', and not true or false. Compare it with something, as in $(env)=yes"
+        assert gives("", "$(if:$(env)<3,a,b)")? == "'$(env)' is 'prod', which is not a number"
+        assert gives("", "$(if:$(hosts.a.memory)!2=0,even,odd)")? == "'$(hosts.a.memory)!2' is '4096!2', which is not a number. A sum needs calc: $(calc:$(hosts.a.memory)!2)"
+        assert gives("", "$(if:$(calc:$(hosts.a.memory)!2)=0,even,odd)$(if:1+1=$(env),a,b)")? == "evenb"
+        assert gives("", "$($(if:$(half)>0,if,max):1,2)")?.contains("has to be written as it is")
+        assert gives("", "$(iff:1,2,3)")?.starts_with("'iff:' is not one of")
+    }
+}
+
+test "a template can use them where it takes a value or a path" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        choices()?
+        let t = load()?
+        let body = "%file:f%\n%include:x|A=$(join:l, | )|B=2%\n%ifeq:join:none=%\nnone\n%endif%\n%block:$(if:$(env)=prod,hosts,l)%\n%ifeq:$(if:$(this#name)=a,this.size,env)=big%\n$(this#name)\n%endif%\n%endblock%\n%endfile%\n"
+        let made = generate(t, [Template { name: "t", body, entry: true }, Template { name: "x", body: "$(A) $(B)\n", entry: false }])?
+        assert made[0].text == "a, b | 2 | c) 2\nnone\na\n"
+    }
+}
+
+test "each says what it was made of" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        let f = traced("a { value = 1 } b { value = 2 } on { value = true } l { value = [\"p\", \"$(a)\"] } n { x { } y { } } pick { value = \"$(if:$(on),<$(b)>,$(a))\" }",
+            "$(pick)\n$(if:$(on),yes,no)\n$(join:l)\n$(join:$(l),+)\n$(max:$(a),$(b))\n$(if:$(on),,x)\n$(join:n)\n")?
+        let want = "2 [<] pick on\n2 [2] b pick on\n2 [>] pick on\n3 [yes] on\n4 [p, 1] l a\n5 [p+1] l a\n6 [2] a b\n7 [] on\n8 [x, y] "
+        assert told(f) == want
+    }
+}
+
+test "a rule that is broken says which value was the largest, or was chosen" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["s { a { m { value = 5 } } b { m { value = 90 } } } most { value = \"$(max:1,$(all:m,s))\" form-max = 50 } big { value = 70 } on { value = true } one { value = \"$(if:$(on),$(big),$(most))\" form-max = 60 }"])?
+        assert told_of()? == "most: '90' is above 50: s.b.m 90\none: '70' is above 60: big 70"
+    }
+}
+
+test "a new name goes into both sides of a choice" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["s { web { port { value = 80 } ports { value = [1] } } db { port { value = 5 } } } on { value = true } p { value = \"$(if:$(on),$(s.db.port),$(s.web.port))\" } at { value = \"$(if:$(on),s.web,s.db)\" } q { value = \"$(max:$(s.web.port),0)$(join:s.web.ports)$(join:s.web, web )$(join:$(s.web.ports),web)\" }"])?
+        put_template(Template { name: "t", entry: true, body: "%file:f%\n$($(at).port) $(p) $(q) $(if:$(on)=false,$(s.web.gone),$(s.web.port))\n%endfile%\n" })?
+        let before = files()?
+        let r = rename(load()?, "s.web", "www")?
+        assert raw("p")? == "$(if:$(on),$(s.db.port),$(s.www.port))" && raw("at")? == "$(if:$(on),s.www,s.db)"
+        assert raw("q")? == "$(max:$(s.www.port),0)$(join:s.www.ports)$(join:s.www, web )$(join:$(s.www.ports),web)"
+        assert files()? == before
+        assert templates()?[0].body.contains("$(s.www.port)")
+        assert r.look.len() == 1
+        // A bare name can mean anything.
+        set(parse_ref("at"), "$(if:$(on),www,db)")?
+        put_template(Template { name: "t", entry: true, body: "%file:f%\n$(s.$(at).port)\n%endfile%\n" })?
+        let look = rename(load()?, "s.www", "web")?.look
+        assert look.len() == 2 && look[0] == "at: $(if:$(on),www,db)"
+    }
+}
+
+test "a name that nothing has is told of in what isn't chosen too" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_texts(["memory { value = 4 } on { value = true } a { value = \"$(if:$(on),$(memory),$(memry))\" } b { value = \"$(if:$(on),$(memory),$(json:SET))\" } c { value = \"$(if:$(on),1,$(sum:memry,on))\" }"])?
+        put_template(Template { name: "t", entry: true, body: "%set:SET=1%\n%note% $(if:x,$(gone),b)\n%set:X=$(if:$(on),$(SET),$(goner))%\n" })?
+        let said = ["${d.path}: ${d.what}" for d in doubts(load()?, templates()?)?]
+        assert said == ["a: perhaps a mistake: nothing is called 'memry', which a choice in it refers to. Did you mean 'memory'?", "c: perhaps a mistake: nothing is called 'memry', which a choice in it refers to. Did you mean 'memory'?", "template t:3: perhaps a mistake: nothing is called 'goner', which a choice in it refers to"]
+        assert doubts_about(load()?, templates()?, ["a"])?.len() == 1
+    }
+}

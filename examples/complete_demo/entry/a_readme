@@ -32,14 +32,9 @@ Its sample rate is $(machine.rate), which some players don't take.
 ## The mixer
 
 %block:buses%
-- $(this#name): \
-%ifneq:this.sounds=%
-$(all:label,this.sounds)\
-%else%
-no sound of its own\
-%endif%
+- $(this#name): $(if:$(this.sounds)=,no sound of its own,$(join:$(all:label,this.sounds)))\
 %ifneq:this.from=%
-, and what comes from $(all:#name,this.from)\
+, and what comes from $(join:$(all:#name,this.from), and )\
 %endif%
 .
 %endblock%
@@ -60,6 +55,8 @@ no sound of its own\
 
 It is a kind of `$(this#isa)`, and what isn't said here is as it is there.
 %endif%
+
+Its sounds last from $(min:$(all:decay,this.sounds)) to $(max:$(all:decay,this.sounds)) seconds.
 
 %block:this.sounds%
 %ifreal:this%

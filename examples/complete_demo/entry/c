@@ -19,10 +19,7 @@ typedef struct { int pattern, times; } Part;
 static const Sound sounds[] = {
 %block:$(machine.kit).sounds%
 %include:stops|SOUND=$(this#path)%
-%set:GAIN=$(this.gain)%
-%ifeq:this.mute=true%
-%set:GAIN=0%
-%endif%
+%set:GAIN=$(if:$(this.mute),0,$(this.gain))%
 %set:COUNT=0%
 %set:PARTIALS=%
 %ifisa:this=kinds.wave%

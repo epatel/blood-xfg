@@ -53,7 +53,7 @@ with place() as folder:
                 steps[-1][1].extend(plain(text).split("\n"))
         for command, shown in steps:
             compare("the guide", command, shown, run(command, folder))
-    for shown, given in re.findall(r"<tr><td><code>(\$\((?:calc|format|substr|index|item):.*?)</code>.*?</td><td><code>(.*?)</code>", guide):
+    for shown, given in re.findall(r"<tr><td><code>(\$\((?:calc|format|substr|index|item|if|join|min|max):.*?)</code>.*?</td><td><code>(.*?)</code>", guide):
         run(["xfg set answer '%s'" % plain(shown)][0], folder)
         compare("the guide", plain(shown), [plain(given)], run("xfg get answer", folder))
 

@@ -7,11 +7,16 @@ namespace xfg
 
 /// A name that is perhaps written wrong.
 pub struct Doubt {
-    /// With the `#` and the name of an attribute, if it is about one.
+    /// With the `#` and the name of an attribute, if it is about one. For a line of a template it says which.
     pub path: str
     pub what: str
     /// The name that it looks like, or empty.
     pub near: str
+    /// It is about a name that a choice, `$(if:..)`, refers to, and not about its own.
+    pub choice: bool = false
+    pub template: str = ""
+    /// Counts from 1.
+    pub line: u64 = 0
 }
 
 /// Splits a text at what can't be in a name, and keeps the names.
@@ -180,6 +185,52 @@ fn rule_doubts(t: Tree, words: Set<str>) -> Vec<Doubt> {
     out
 }
 
+/// What a choice in a text refers to that is perhaps written wrong.
+fn unknown_in(t: Tree, set: Set<str>, text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if text.contains("$(if:") {
+        // One that can't be read is told of where it is worked out.
+        let read: Option<()> = try unknown_choices(t, set, text, false, mut out)
+        if read.is_none() {
+            return []
+        }
+    }
+    out
+}
+
+/// The names in choices that nothing has, in values and in templates.
+fn choice_doubts(t: Tree, lib: Vec<Template>) -> Vec<Doubt> {
+    let out: Vec<Doubt> = []
+    let .Some(set) = names_set(lib) else {
+        return out
+    }
+    let known = [n.name.clone() for n in t.nodes]
+    for i in 0..t.nodes.len() {
+        for attr in t.nodes[i].attrs.keys_view() {
+            for path in unknown_in(t, set, text_at(t, i, attr) ?? "") {
+                out.push(choice_doubt(place_name(path_of(t, i), attr), path, known, "", 0))
+            }
+        }
+    }
+    for x in lib {
+        let lines = body_lines(x.body)
+        for i in 0..lines.len() {
+            let read: Option<Option<Tag>> = try parse_as_written(lines[i])
+            let note = if read is .Some(.Some(tag)) { tag.word == "note" } else { false }
+            for path in if note { [] } else { unknown_in(t, set, lines[i]) } {
+                out.push(choice_doubt("template ${x.name}:${i + 1}", path, known, x.name, i + 1))
+            }
+        }
+    }
+    out
+}
+
+fn choice_doubt(place: str, path: str, known: Vec<str>, template: str, line: u64) -> Doubt {
+    let near = looks_most_like(last_part(path), known)
+    let ask = if near.is_empty() { "" } else { ". Did you mean '$near'?" }
+    Doubt { path: place.clone(), what: "perhaps a mistake: nothing is called '$path', which a choice in it refers to$ask", near, choice: true, template: template.clone(), line }
+}
+
 /// The names of attributes that are perhaps meant as a rule, and the names in the nodes of a kind that the kind doesn't have, and that nothing reads: no template and no
 /// value mentions them, and they end up in no file. What is in a kind is left out, since that is where new
 /// names are made.
@@ -187,6 +238,9 @@ pub fn doubts(t: Tree, lib: Vec<Template>) -> Vec<Doubt> fails { Error } {
     let out: Vec<Doubt> = []
     let words = words_read(t, lib)
     let rules = rule_doubts(t, words)
+    for d in choice_doubts(t, lib) {
+        rules.push(d.clone())
+    }
     for i in 1..t.nodes.len() {
         if t.nodes[i].children.is_empty() {
             continue
@@ -249,7 +303,7 @@ pub fn doubts_about(t: Tree, lib: Vec<Template>, paths: Vec<str>) -> Vec<Doubt> 
         for p in paths {
             asked = asked || is_at(p, d.path)
         }
-        if asked && (!d.near.is_empty() || d.path.contains("#")) {
+        if asked && (d.choice || !d.near.is_empty() || d.path.contains("#")) {
             out.push(d.clone())
         }
     }

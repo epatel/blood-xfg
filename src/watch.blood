@@ -165,6 +165,11 @@ fn watch_ref(t: Tree, vars: Map<str, Value>, at: Reading, text: str, base: u64, 
         return
     }
     watch_text(t, vars, deeper(at), text, base, mut w)
+    let own = own_function(text)
+    if !own.is_empty() {
+        watch_own(t, vars, deeper(at), own, text, base, mut w)
+        return
+    }
     let whole = trace(t, vars, at.scope, text, base)
     let .Some(r) = whole else {
         // The inner part depends on something that isn't there; say so if the name is written after it.
@@ -331,7 +336,7 @@ fn watch_order(t: Tree, vars: Map<str, Value>, at: Reading, arg: str, base: u64,
 /// The variables that `%include:NAME|A=VALUE%` gives.
 fn watch_given(t: Tree, vars: Map<str, Value>, at: Reading, arg: str, base: u64, mut w: Watch) -> () {
     let done: u64 = 0
-    for part in arg.split("|") {
+    for part in split_outside(arg, '|') {
         let from = if done == 0 { 0 } else { (part.find("=") ?? 0) + 1 }
         watch_text(t, vars, at, part[from..part.len()].clone(), base + done + from, mut w)
         done += part.len() + 1
@@ -352,7 +357,7 @@ fn watch_set(t: Tree, vars: Map<str, Value>, at: Reading, name: str, base: u64, 
 
 /// Looks at what a tag is given, which starts at `base` in its line.
 fn watch_tag(t: Tree, vars: Map<str, Value>, at: Reading, x: Tag, base: u64, mut w: Watch) -> () {
-    let eq = x.arg.find("=") ?? x.arg.len()
+    let eq = outside_at(x.arg, '=', 0)
     let left = x.arg[0..eq].clone()
     let right = x.arg[std.num.min(eq + 1, x.arg.len())..x.arg.len()].clone()
     let after = base + eq + 1

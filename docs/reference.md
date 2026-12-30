@@ -74,6 +74,29 @@ printf (`d`, `x`, `s`), and `$(substr:0,2,$(name))` cuts out characters. These t
 `$(item:2,colours)` is what is at 2 in a list, and `$(index:red,colours)` is where `red` is, both counted from 0. For a place with nodes in it instead of a
 list, it is about their names: `$(index:$(this#name),sites)` is the place of a site among the others. What isn't there is an error.
 
+### One of two, a list as text, and the smallest or largest
+
+| Reference | Gives |
+|---|---|
+| `$(if:$(memory)>=2048,big,small)` | the first text if the condition holds, and else the second |
+| `$(join:tags)` `$(join:tags, and )` | the items of a list with `, ` between them, or with exactly what is after the comma |
+| `$(max:0,$(calc:$(memory)-$(system)))` | the largest number; `min` gives the smallest |
+| `$(max:0,$(all:port,runs))` | a list counts as all the numbers in it |
+
+In `if`, `min` and `max` a value is always written `$(..)`, and anything else is plain text or a number. A sum needs `calc`.
+
+- **The condition** is two numbers with `<`, `>`, `<=` or `>=` between them, two texts with `=` or `!=`, or one value that is `true` or `false`. `$(if:$(tags)=,none,some)`
+  asks if something is empty.
+- **What it gives** stays a number, a list, or true or false if it is one by itself. `[]` is an empty list. Blanks around the two texts are left out.
+- **Only the one that is chosen is worked out**, so the other can refer to what isn't there. `xfg check` still says so when it refers to a name that nothing in the model or the
+  templates has.
+- **A comma** in what a `$(..)` gives, or in parentheses, is not one that ends the first text. The second text can have commas anywhere. Parentheses have to come in pairs.
+- One `if` can be in another: `$(if:$(a),x,$(if:$(b),y,z))`.
+
+`join` takes a path, or one `$(..)` that gives a list, such as `$(join:$(all:#name,runs))`. For a place with nodes in it, it is about their names.
+Without any number, as in `$(max:$(all:port,runs))` when nothing runs, `min` and `max` fail; a number in front is used then.
+`xfg rename` changes both sides of an `if`, and says when a bare name in one may have been meant.
+
 In a parameter's value, `this` is the node that has the parameter, even when the value is
 inherited: `$(port)` in `shop.url` is the shop's port.
 

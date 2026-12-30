@@ -9,7 +9,7 @@ fn names_set(lib: Vec<Template>) -> Option<Set<str>> {
     for x in lib {
         for line in x.body.lines() {
             let start = line.trim()
-            let parts: Vec<str> = if start.starts_with("%set:") { [start["%set:".len()..start.len()].clone()] } else if start.starts_with("%include:") { start.split("|") } else { [] }
+            let parts: Vec<str> = if start.starts_with("%set:") { [start["%set:".len()..start.len()].clone()] } else if start.starts_with("%include:") { split_outside(start, '|') } else { [] }
             // What comes before the first `|` is the template.
             let first: u64 = if start.starts_with("%include:") { 1 } else { 0 }
             for i in first..parts.len() {

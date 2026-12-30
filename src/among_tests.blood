@@ -115,7 +115,7 @@ test "what is written wrong is told of" {
         assert gives("", "$$(where:services)")?.starts_with("expected $$(where:place,path=value)")
         assert gives("", "$$(where:services,on)")?.starts_with("expected $$(where:place,path=value)")
         assert gives("", "$$(sum:port)")?.starts_with("expected $$(sum:path,place)")
-        assert gives("", "$$(som:hosts.w1.port)")?.contains("item, index, where, all, sum, blood")
+        assert gives("", "$$(som:hosts.w1.port)")?.contains("item, index, where, all, sum, join, min, max, if, blood")
     }
 }
 

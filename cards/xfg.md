@@ -151,16 +151,17 @@ as "perhaps a mistake", and so is a rule that is written wrong, such as `form-mn
 | `$(dart:path)` | quoted for that language; also `c`, `json`, `blood`, `sh`, `sql` and `xml` |
 | `$(where:services,on=this)` | a list of the nodes in `services` whose `on` is or lists this node, or a kind of it |
 | `$(all:port,runs)` `$(sum:memory,runs)` | the `port` of each node that `runs` lists, or that is in it; their `memory` added up. `$(all:#name,runs)` is their names |
+| `$(if:$(a)<$(b),X,Y)` | X or Y. Also `>` `<=` `>=`, and as text `=` `!=`; or `$(if:$(on),X,Y)` if `on` is true or false |
+| `$(join:runs)` `$(join:runs, and )` | the items of a list as text, with `, ` or what is after the comma between them |
+| `$(max:0,$(n))` `$(min:$(all:port,runs))` | the largest or smallest of numbers, also of those in lists |
 | `$(calc:$(n)+1)` `$(format:04d,$(n))` `$(substr:0,2,$(s))` | work on text, see below |
 
 `calc` has whole numbers only: `+ - *`, `/` which drops the rest, and `!` for that rest, so 7!4 is 3. Parentheses work as
-usual: `$(calc:($(n)+1)*2)`. Two sums with `<`, `>`, `<=` or `>=` between them give `true` or `false`: `$(calc:$(port)<1024)`. A value that is only a `$(calc:..)` is a number or true or false, so `$(json:..)` of it has no quotes. `$(substr:FIRST,LAST,TEXT)` has the characters from FIRST to LAST, both included and counted from 0: `$(substr:0,1,E#2)` is `E#`.
-`$(item:N,PATH)` is what is at N in the list at PATH, and `$(index:TEXT,PATH)` where TEXT is in it, both counted from 0. If PATH has nodes and
-no list, it is their names: `$(index:$(this#name),sites)` is the place of a site. What isn't there is an error.
+usual: `$(calc:($(n)+1)*2)`. Two sums with `<`, `>`, `<=` or `>=` between them give `true` or `false`: `$(calc:$(port)<1024)`. A value that is only a `$(calc:..)` is a number or true or false, so `$(json:..)` of it has no quotes. `$(substr:FIRST,LAST,TEXT)` has the characters from FIRST to LAST, both included and counted from 0: `$(substr:0,1,E#2)` is `E#`. `$(format:04d,7)` is `0007`; also `x` for hexadecimal, and `s`. In `if`, `min` and `max` a value is always `$(..)` and anything else is plain text; a sum needs `calc`. What `if` gives stays a number or a list, `[]` is an empty list, and only the side that is chosen is worked out. X can have a comma only in a `$(..)` or in parentheses. `$(join:$(all:#name,runs))` names what runs here, and `$(if:$(runs)=,-,$(join:runs))` is `-` for an empty list.
+`$(item:N,PATH)` is what is at N in the list at PATH, and `$(index:TEXT,PATH)` where TEXT is in it, both counted from 0. If PATH has nodes and no list, it is their names: `$(index:$(this#name),sites)` is the place of a site. What isn't there is an error.
 With `where`, `all` and `sum` a host can say what services say of it, and have a rule about it: `needed` is `$(sum:memory,runs)`, with
 `#form-max` `$(^.memory)`. A node without the value is left out, and `$(runs#num)` counts the nodes in `runs`. In a template `%block:this.runs%` goes through the paths, so put `%local:$(this)%` inside it to read what each node has.
 A name is tried from the current node first: a value of your own called `hosts` hides the `hosts` at the top, which often ends in "refers to itself". Call it something else, such as `runs_on`.
-`$(format:04d,7)` is `0007`; also `x` for hexadecimal, and `s`.
 
 `\$(` is a plain `$(`, as a shell script needs: `cd "\$(dirname "$0")"`. A `$` without `(` is only that.
 

@@ -1,0 +1,448 @@
+namespace xfg
+
+// Functions that are given texts of their own, with commas between:
+//
+//   $(join:runs, | )                  the items of a list as one text, with this between them, or else ", "
+//   $(min:$(a),$(b)) $(max:0,$(l))    the smallest or the largest number, also of those in lists
+//   $(if:$(a)<$(b),this,that)         one of two, of which only that one is worked out
+//
+// They are read as they are written, before the references in them are worked out. So a comma in what a
+// reference gives is not one of theirs, and a list stays a list.
+
+/// Which of these functions a reference is, or empty.
+fn own_function(inner: str) -> str {
+    for name in ["if", "min", "max", "join"] {
+        if inner.starts_with("$name:") {
+            return name.clone()
+        }
+    }
+    ""
+}
+
+/// The first `mark` in `text` that is outside of its references, or the end.
+fn outside_at(text: str, mark: u8, start: u64) -> u64 {
+    let at = start
+    while at < text.len() {
+        if text.byte(at) == '$' && at + 1 < text.len() && text.byte(at + 1) == '(' {
+            let end: Option<u64> = try closing(text, at)
+            at = (end ?? at) + 1
+            continue
+        }
+        if text.byte(at) == mark {
+            return at
+        }
+        at += 1
+    }
+    text.len()
+}
+
+/// `text` split at each `mark` that is outside of its references.
+fn split_outside(text: str, mark: u8) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    loop {
+        let at = outside_at(text, mark, from)
+        out.push(text[from..at].clone())
+        if at == text.len() {
+            return out
+        }
+        from = at + 1
+    }
+}
+
+/// Where the next comma is that isn't in a reference or in parentheses, or the end.
+fn comma_at(text: str, start: u64) -> u64 {
+    let depth: u64 = 0
+    for at in start..text.len() {
+        let b = text.byte(at)
+        if b == '(' {
+            depth += 1
+        } else if b == ')' {
+            depth = std.num.max(depth, 1) - 1
+        } else if b == ',' && depth == 0 {
+            return at
+        }
+    }
+    text.len()
+}
+
+/// A part of what a function is given, and where in that it starts.
+struct Slice {
+    text: str
+    at: u64
+}
+
+fn given_part(arg: str, from: u64, to: u64) -> Slice {
+    let part = part_of(arg, from, to)
+    Slice { text: part.0.clone(), at: part.1 }
+}
+
+/// What `$(if:A<B,YES,NO)` says. Without a sign, `left` is true or false itself.
+struct Choice {
+    left: Slice
+    sign: str
+    right: Slice
+    yes: Slice
+    no: Slice
+}
+
+/// Where the sign of a condition is and where it ends, or twice the end if it has none.
+fn condition_sign(text: str) -> (u64, u64) {
+    let depth: u64 = 0
+    for at in 0..text.len() {
+        let b = text.byte(at)
+        if b == '(' {
+            depth += 1
+        } else if b == ')' {
+            depth = std.num.max(depth, 1) - 1
+        } else if depth == 0 {
+            if b == '<' || b == '>' {
+                return (at, sign_end(text, at))
+            }
+            if b == '=' {
+                return (at, at + 1)
+            }
+            if b == '!' && at + 1 < text.len() && text.byte(at + 1) == '=' {
+                return (at, at + 2)
+            }
+        }
+    }
+    (text.len(), text.len())
+}
+
+/// Reads what `$(if:..)` is given.
+fn choice_in(arg: str) -> Choice fails { Error } {
+    let one = comma_at(arg, 0)
+    let two = if one < arg.len() { comma_at(arg, one + 1) } else { one }
+    let sign = condition_sign(arg[0..one].clone())
+    let left = given_part(arg, 0, sign.0)
+    if two == arg.len() || left.text.is_empty() {
+        fail error(.Syntax, "expected $$(if:condition,this,that), as in $$(if:$$(port)<1024,low,high)")
+    }
+    Choice { left, sign: arg[sign.0..sign.1].clone(), right: given_part(arg, sign.1, one), yes: given_part(arg, one + 1, two), no: given_part(arg, two + 1, arg.len()) }
+}
+
+/// Why something isn't a number: `written` is how it is in the text, and `made` what that gives.
+fn no_number(written: str, made: str) -> Error {
+    if made.is_empty() {
+        return error(.Refused, "'$written' is empty, and not a number")
+    }
+    if written == made && !written.contains(" ") && !is_sum_of(made) {
+        return error(.Refused, "'$made' is not a number. What is at a path is $$($made)")
+    }
+    let said = if written == made { "'$made' is not a number" } else { "'$written' is '$made', which is not a number" }
+    error(.Refused, if is_sum_of(made) { "$said. A sum needs calc: $$(calc:$written)" } else { said })
+}
+
+fn is_sum_of(text: str) -> bool {
+    let n: Option<i64> = try calc(text)
+    n.is_some()
+}
+
+fn number_from(t: Tree, vars: Map<str, Value>, scope: Vec<str>, written: str, depth: u64) -> str fails { Error } {
+    let made = plain(expand_at(t, vars, scope, written, depth)?)?.trim().clone()
+    if !is_number(made) {
+        fail no_number(written, made)
+    }
+    made
+}
+
+/// Whether one side of a comparison is written as a sum, and the other is a number.
+fn is_sum_beside(written: str, made: str, other: str) -> bool {
+    is_number(other) && !is_number(made) && outside(written) != "." && is_sum_of(made)
+}
+
+/// Whether the condition of a choice holds.
+fn is_so(t: Tree, vars: Map<str, Value>, scope: Vec<str>, c: Choice, depth: u64) -> bool fails { Error } {
+    if c.sign.starts_with("<") || c.sign.starts_with(">") {
+        return in_order(number_from(t, vars, scope, c.left.text, depth)?, c.sign, number_from(t, vars, scope, c.right.text, depth)?)
+    }
+    let left = plain(expand_at(t, vars, scope, c.left.text, depth)?)?
+    if !c.sign.is_empty() {
+        let right = plain(expand_at(t, vars, scope, c.right.text, depth)?)?
+        // As texts these two always differ, which is not what was meant.
+        if is_sum_beside(c.left.text, left, right) {
+            fail no_number(c.left.text, left)
+        }
+        if is_sum_beside(c.right.text, right, left) {
+            fail no_number(c.right.text, right)
+        }
+        return (left == right) == (c.sign == "=")
+    }
+    if left != "true" && left != "false" {
+        let what = if left.is_empty() { "empty" } else { "'$left'" }
+        fail error(.Refused, "'${c.left.text}' is $what, and not true or false. Compare it with something, as in ${c.left.text}=yes")
+    }
+    left == "true"
+}
+
+/// One of the two texts of a choice. A number, true or false, and `[]` for an empty list, are what they look like.
+fn choice_value(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str, depth: u64) -> Value fails { Error } {
+    if text == "[]" {
+        return list_value([])
+    }
+    if bare_value(text) is .Some(v) {
+        return Value { text: v.text.clone(), kind: v.kind }
+    }
+    expand_at(t, vars, scope, text, depth)?
+}
+
+/// The numbers that one part of `$(min:..)` or `$(max:..)` stands for: one, or those in a list.
+fn numbers_of(t: Tree, vars: Map<str, Value>, scope: Vec<str>, written: str, depth: u64) -> Vec<str> fails { Error } {
+    let v = expand_at(t, vars, scope, written, depth)?
+    let out: Vec<str> = []
+    for x in one_or_more(v)? {
+        let n = x.text.trim().clone()
+        if !is_number(n) {
+            fail if v.kind == .List { error(.Refused, "'${x.text}' in '$written' is not a number") } else { no_number(written, n) }
+        }
+        out.push(n)
+    }
+    out
+}
+
+/// The parts of what `$(min:..)` or `$(max:..)` is given.
+fn number_parts(name: str, arg: str) -> Vec<str> fails { Error } {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    loop {
+        let at = comma_at(arg, from)
+        let part = arg[from..at].trim().clone()
+        if part.is_empty() {
+            fail error(.Syntax, "expected $$($name:number,number), as in $$($name:0,$$(port)). Each can also be a list")
+        }
+        out.push(part)
+        if at == arg.len() {
+            return out
+        }
+        from = at + 1
+    }
+}
+
+/// Whether `a` goes before `b` when looking for the smallest or the largest.
+fn goes_first(name: str, a: str, b: str) -> bool {
+    if name == "min" { below(a, b) } else { below(b, a) }
+}
+
+fn extreme(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, arg: str, depth: u64) -> Value fails { Error } {
+    let best: Option<str> = .None
+    for part in number_parts(name, arg)? {
+        for n in numbers_of(t, vars, scope, part, depth)? {
+            let better = if best is .Some(b) { goes_first(name, n, b) } else { true }
+            if better {
+                best = .Some(n.clone())
+            }
+        }
+    }
+    let .Some(n) = best else {
+        fail error(.Refused, "'$arg' has no numbers in it. One in front of it is used then, as in $$($name:0,$arg)")
+    }
+    Value { text: n.clone(), kind: .Number }
+}
+
+/// What `$(join:..)` is given: the list, and what goes between its items as it is written.
+fn join_in(arg: str) -> (Slice, str) fails { Error } {
+    let at = comma_at(arg, 0)
+    let list = given_part(arg, 0, at)
+    if list.text.is_empty() {
+        fail error(.Syntax, "expected $$(join:list) or $$(join:list,between), as in $$(join:tags, | )")
+    }
+    (list, if at == arg.len() { ", " } else { arg[at + 1..arg.len()].clone() })
+}
+
+/// The path of the list that `$(join:..)` is about, or nothing when what is written gives the list itself.
+fn joined_path(t: Tree, vars: Map<str, Value>, scope: Vec<str>, written: str, depth: u64) -> Option<str> fails { Error } {
+    let v = expand_at(t, vars, scope, written, depth)?
+    if v.kind == .List { .None } else { .Some(list_path(written, v)?) }
+}
+
+fn list_path(written: str, made: Value) -> str fails { Error } {
+    if made.text.trim().is_empty() {
+        fail error(.Refused, "'$written' is empty, and not a list")
+    }
+    made.text.trim().clone()
+}
+
+fn joined(t: Tree, vars: Map<str, Value>, scope: Vec<str>, arg: str, depth: u64) -> Value fails { Error } {
+    let given = join_in(arg)?
+    let v = expand_at(t, vars, scope, given.0.text, depth)?
+    let items = if v.kind == .List { items_of(v)? } else { things_in(t, vars, scope, list_path(given.0.text, v)?, depth)? }
+    text_value(std.text.join([x.text.clone() for x in items], plain(expand_at(t, vars, scope, given.1, depth)?)?))
+}
+
+/// What one of these functions gives. `inner` is all that is in the parentheses, as it is written.
+fn own_value(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, inner: str, depth: u64) -> Value fails { Error } {
+    let arg = inner[name.len() + 1..inner.len()].clone()
+    if name == "join" {
+        return joined(t, vars, scope, arg, depth)?
+    }
+    if name != "if" {
+        return extreme(t, vars, scope, name, arg, depth)?
+    }
+    let c = choice_in(arg)?
+    choice_value(t, vars, scope, if is_so(t, vars, scope, c, depth)? { c.yes.text.clone() } else { c.no.text.clone() }, depth)?
+}
+
+/// The pieces of what one of these functions gives, for origin.blood. What decided a choice comes after what was chosen.
+fn own_pieces(t: Tree, vars: Map<str, Value>, traces: Traces, scope: Vec<str>, name: str, inner: str, outer: Vec<Origin>, depth: u64) -> Vec<Piece> fails { Error } {
+    let arg = inner[name.len() + 1..inner.len()].clone()
+    let by = outer.clone()
+    if name == "if" {
+        let c = choice_in(arg)?
+        join_origins(mut by, all_origins(split_text(t, vars, traces, scope, arg[0..comma_at(arg, 0)].clone(), [], depth)?))
+        let text = if is_so(t, vars, scope, c, depth)? { c.yes.text.clone() } else { c.no.text.clone() }
+        let made: Vec<Piece> = if text == "[]" { [] } else { split_text(t, vars, traces, scope, text, by, depth)? }
+        return if made.is_empty() { [Piece { text: "", by }] } else { made }
+    }
+    let from: Vec<Origin> = []
+    if name == "join" {
+        let list = join_in(arg)?.0.text.clone()
+        if joined_path(t, vars, scope, list, depth)? is .Some(path) {
+            // A place with nodes in it has no value of its own.
+            let whole: Option<Vec<Piece>> = try pieces_at(t, vars, traces, scope, path, [], depth)
+            join_origins(mut from, all_origins(whole ?? []))
+        }
+    }
+    join_origins(mut from, all_origins(split_text(t, vars, traces, scope, arg, [], depth)?))
+    join_origins(mut from, by)
+    [Piece { text: plain(own_value(t, vars, scope, name, inner, depth)?)?, by: from }]
+}
+
+/// Adds the values that the result of one of these functions is because of, for who.blood.
+fn own_parts(t: Tree, scope: Vec<str>, name: str, inner: str, depth: u64, mut out: Vec<Part>) -> () fails { Error } {
+    let none = Map.new<str, Value>()
+    let arg = inner[name.len() + 1..inner.len()].clone()
+    if name == "if" {
+        let c = choice_in(arg)?
+        let before = out.len()
+        parts_of(t, scope, if is_so(t, none, scope, c, depth)? { c.yes.text.clone() } else { c.no.text.clone() }, depth, mut out)?
+        if out.len() == before {
+            // It says it itself, so it is because of what was asked.
+            parts_of(t, scope, arg[0..comma_at(arg, 0)].clone(), depth, mut out)?
+        }
+        return
+    }
+    if name == "join" {
+        let list = join_in(arg)?.0.text.clone()
+        if joined_path(t, none, scope, list, depth)? is .Some(path) {
+            if may_be_list(t, scope, path) {
+                parts_at(t, scope, path, depth, mut out)?
+            }
+        } else {
+            parts_of(t, scope, list, depth, mut out)?
+        }
+        return
+    }
+    // Only what is the smallest or the largest matters.
+    let best = extreme(t, none, scope, name, arg, depth)?.text.clone()
+    let some: Vec<Part> = []
+    for part in number_parts(name, arg)? {
+        if numbers_of(t, none, scope, part, depth)?.contains(best) {
+            parts_of(t, scope, part, depth, mut some)?
+        }
+    }
+    if some.is_empty() {
+        parts_of(t, scope, arg, depth, mut some)?
+    }
+    let same = [Part { place: p.place.clone(), text: p.text.clone() } for p in some if p.text == best]
+    for p in if same.is_empty() { some } else { same } {
+        out.push(Part { place: p.place.clone(), text: p.text.clone() })
+    }
+}
+
+/// Looks for the old name in what one of these functions is given, `inner` at `base`. The references in it have been
+/// looked at, also those that weren't chosen.
+fn watch_own(t: Tree, vars: Map<str, Value>, at: Reading, name: str, inner: str, base: u64, mut w: Watch) -> () {
+    let from = name.len() + 1
+    let arg = inner[from..inner.len()].clone()
+    if name == "if" {
+        let read: Option<Choice> = try choice_in(arg)
+        if read is .Some(c) {
+            for part in [c.left, c.right, c.yes, c.no] {
+                watch_choice_text(t, vars, at, part.text, base + from + part.at, mut w)
+            }
+        }
+    } else if name == "join" {
+        let read: Option<(Slice, str)> = try join_in(arg)
+        let .Some(given) = read else {
+            return
+        }
+        let path: Option<Option<str>> = try joined_path(t, vars, at.scope, given.0.text, at.depth)
+        if path is .Some(.None) {
+            return
+        }
+        let node = if path is .Some(.Some(p)) { !vars.contains(p) && !may_be_list(t, at.scope, p) } else { false }
+        watch_ref(t, vars, at, given.0.text, base + from + given.0.at, if node { .Place } else { .Value }, mut w)
+    }
+}
+
+/// A text of a choice can be the path of the node. Its bare name can mean anything, so that is only told of.
+fn watch_choice_text(t: Tree, vars: Map<str, Value>, at: Reading, text: str, base: u64, mut w: Watch) -> () {
+    if !outside(text).split(".").contains(w.old) {
+        return
+    }
+    let path: Option<Vec<str>> = try split_path(text)
+    if path is .Some(p) {
+        if p.len() > 1 && !sources(t, p).is_empty() {
+            if trace(t, vars, at.scope, text, base) is .Some(r) {
+                watch_path(t, .Some([]), r, 0, text.len(), at.key, mut w)
+                return
+            }
+        }
+    }
+    note_use(mut w, at.key, NOWHERE, .None)
+}
+
+/// The paths that a reference without others in it reads.
+fn paths_in(inner: str) -> Vec<str> fails { Error } {
+    let colon = inner.find(":") ?? inner.len()
+    if colon == inner.len() {
+        return [inner.clone()]
+    }
+    let name = inner[0..colon].clone()
+    let arg = inner[colon + 1..inner.len()].clone()
+    if name == "join" {
+        return [join_in(arg)?.0.text.clone()]
+    }
+    if name == "calc" || name == "format" || name == "substr" || !own_function(inner).is_empty() {
+        return []
+    }
+    if among_in(name, arg)? is .Some(a) {
+        return [a.place.clone(), a.path.clone()]
+    }
+    [arg[path_after(name, arg)? ?? 0..arg.len()].trim().clone()]
+}
+
+/// Adds the paths in the texts of choices that end with a name that nothing has: not the model, nor `set`, which
+/// has what templates set. What isn't chosen isn't worked out, so nothing else would tell of them.
+fn unknown_choices(t: Tree, set: Set<str>, text: str, inside: bool, mut out: Vec<str>) -> () fails { Error } {
+    let from: u64 = 0
+    loop {
+        let open = text.find_from("$(", from) ?? text.len()
+        if open == text.len() {
+            return
+        }
+        from = open + 2
+        if open > 0 && text.byte(open - 1) == '\\' {
+            continue
+        }
+        let close = closing(text, open)?
+        let inner = text[open + 2..close].clone()
+        from = close + 1
+        if own_function(inner) == "if" {
+            let arg = inner["if:".len()..inner.len()].clone()
+            let comma = comma_at(arg, 0)
+            unknown_choices(t, set, arg[0..comma].clone(), inside, mut out)?
+            unknown_choices(t, set, arg[comma..arg.len()].clone(), true, mut out)?
+            continue
+        }
+        unknown_choices(t, set, inner, inside, mut out)?
+        if inside && !inner.contains("$(") {
+            for path in paths_in(inner)? {
+                if !path.is_empty() && !is_known(t, path) && !set.contains(last_part(path)) && !out.contains(path) {
+                    out.push(path.clone())
+                }
+            }
+        }
+    }
+}

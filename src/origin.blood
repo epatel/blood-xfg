@@ -173,7 +173,16 @@ fn split_text(t: Tree, vars: Map<str, Value>, traces: Traces, scope: Vec<str>, t
             return out
         }
         let close = closing(text, open)?
-        let inside = split_text(t, vars, traces, scope, text[open + 2..close].clone(), [], depth + 1)?
+        let written = text[open + 2..close].clone()
+        let own = own_function(written)
+        if !own.is_empty() {
+            for p in own_pieces(t, vars, traces, scope, own, written, outer, depth + 1)? {
+                out.push(Piece { text: p.text.clone(), by: p.by.clone() })
+            }
+            from = close + 1
+            continue
+        }
+        let inside = split_text(t, vars, traces, scope, written, [], depth + 1)?
         let inner = std.text.join([p.text.clone() for p in inside], "")
         // What the reference itself was put together from.
         let way = outer.clone()

@@ -32,9 +32,14 @@ fn parts_of(t: Tree, scope: Vec<str>, text: str, depth: u64, mut out: Vec<Part>)
         }
         let close = closing(text, open)?
         let raw = text[open + 2..close].clone()
+        from = close + 1
+        let own = own_function(raw)
+        if !own.is_empty() {
+            own_parts(t, scope, own, raw, depth + 1, mut out)?
+            continue
+        }
         let inner = plain(expand_at(t, none, scope, raw, depth + 1)?)?
         let colon = inner.find(":") ?? inner.len()
-        from = close + 1
         if colon == inner.len() {
             parts_at(t, scope, inner, depth + 1, mut out)?
             continue

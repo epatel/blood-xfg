@@ -108,25 +108,27 @@ fn fetch_at(t: Tree, vars: Map<str, Value>, path: Vec<str>, attr: str) -> Option
     .Some(Scoped { text: found.value.clone(), kind: found.kind, scope: owner, done: false, from: "${path_of(t, found.node)}#$attr", place: path.clone() })
 }
 
-fn is_sum(text: str, at: u64) -> bool {
-    at + 5 <= text.len() && text.is_char_boundary(at + 5) && text[at..at + 5] == "calc:"
+/// Whether other parentheses in the reference that starts at `at` come in pairs.
+fn is_paired(text: str, at: u64) -> bool {
+    let calc = at + 5 <= text.len() && text.is_char_boundary(at + 5) && text[at..at + 5] == "calc:"
+    calc || at + 3 <= text.len() && text.is_char_boundary(at + 3) && text[at..at + 3] == "if:"
 }
 
-/// The end of the `$(` that starts at `open`: the index of its `)`. In `$(calc:..)` other parentheses come
-/// in pairs too; elsewhere a `(` is only text.
+/// The end of the `$(` that starts at `open`: the index of its `)`. In `$(calc:..)` and `$(if:..)` other
+/// parentheses come in pairs too; elsewhere a `(` is only text.
 fn closing(text: str, open: u64) -> u64 fails { Error } {
-    // What is open, and whether that is in a sum.
-    let sums: Vec<bool> = []
+    // What is open, and whether parentheses come in pairs there.
+    let paired: Vec<bool> = []
     let i = open
     while i < text.len() {
         if text.byte(i) == '$' && i + 1 < text.len() && text.byte(i + 1) == '(' {
             i += 1
-            sums.push(is_sum(text, i + 1))
-        } else if text.byte(i) == '(' && sums[sums.len() - 1] {
-            sums.push(true)
+            paired.push(is_paired(text, i + 1))
+        } else if text.byte(i) == '(' && paired[paired.len() - 1] {
+            paired.push(true)
         } else if text.byte(i) == ')' {
-            let _ = sums.pop() ?? false
-            if sums.is_empty() {
+            let _ = paired.pop() ?? false
+            if paired.is_empty() {
                 return i
             }
         }
@@ -302,7 +304,23 @@ fn call(t: Tree, vars: Map<str, Value>, scope: Vec<str>, name: str, arg: str, de
     if made is .Some(v) {
         return v.clone()
     }
+    if !own_function("$name:").is_empty() {
+        fail error(.Syntax, "'$name:' has to be written as it is, and can't come out of a reference")
+    }
+    // A name that is no function is told of before what it is given.
+    let _ = quote_for(name, "")?
     text_value(quote_value(name, refer(t, vars, scope, arg, depth)?)?)
+}
+
+/// What `$(INNER)` gives, for `inner` as it is written.
+fn referred(t: Tree, vars: Map<str, Value>, scope: Vec<str>, inner: str, depth: u64) -> Value fails { Error } {
+    let own = own_function(inner)
+    if !own.is_empty() {
+        return own_value(t, vars, scope, own, inner, depth + 1)?
+    }
+    let made = plain(expand_at(t, vars, scope, inner, depth + 1)?)?
+    let colon = made.find(":") ?? made.len()
+    if colon == made.len() { refer(t, vars, scope, made, depth)? } else { call(t, vars, scope, made[0..colon].clone(), made[colon + 1..made.len()].clone(), depth)? }
 }
 
 /// A text that is one reference and nothing else is what it refers to, so `$(port)` is a number if
@@ -327,9 +345,7 @@ fn expand_at(t: Tree, vars: Map<str, Value>, scope: Vec<str>, text: str, depth: 
         }
         out.push(text[from..open])
         let close = closing(text, open)?
-        let inner = plain(expand_at(t, vars, scope, text[open + 2..close].clone(), depth + 1)?)?
-        let colon = inner.find(":") ?? inner.len()
-        let v = if colon == inner.len() { refer(t, vars, scope, inner, depth)? } else { call(t, vars, scope, inner[0..colon].clone(), inner[colon + 1..inner.len()].clone(), depth)? }
+        let v = referred(t, vars, scope, text[open + 2..close].clone(), depth)?
         if open == 0 && close + 1 == text.len() {
             return v
         }

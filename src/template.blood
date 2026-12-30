@@ -366,7 +366,7 @@ fn holds(t: Tree, r: Render, p: Place, tag: Tag) -> bool fails { Error } {
         let o = order_in(tag.arg)?
         return in_order(compared(t, r, p, o.left)?, o.sign, compared(t, r, p, o.right)?)
     }
-    let eq = tag.arg.find("=") ?? tag.arg.len()
+    let eq = outside_at(tag.arg, '=', 0)
     if eq == tag.arg.len() {
         fail error(.Syntax, "expected %${tag.word}:path=value%")
     }
@@ -437,7 +437,7 @@ fn reasons(t: Tree, r: Render, p: Place, tag: Tag) -> Vec<Origin> {
         }
         return out
     }
-    let eq = tag.arg.find("=") ?? tag.arg.len()
+    let eq = outside_at(tag.arg, '=', 0)
     if !takes_two(tag.word) || eq == tag.arg.len() {
         return origins_of(t, r.vars, r.traces, p.scope, tag.arg, true)
     }
@@ -645,7 +645,7 @@ fn with_this(p: Place, scope: Vec<str>, last: bool, because: Vec<Origin>, around
 
 /// `%set:NAME=VALUE%`
 fn do_set(t: Tree, mut r: Render, p: Place, tag: Tag) -> () fails { Error } {
-    let eq = tag.arg.find("=") ?? tag.arg.len()
+    let eq = outside_at(tag.arg, '=', 0)
     if eq == tag.arg.len() {
         fail error(.Syntax, "expected %set:name=value%")
     }
@@ -666,7 +666,7 @@ fn do_set(t: Tree, mut r: Render, p: Place, tag: Tag) -> () fails { Error } {
 
 /// `%include:TEMPLATE|A=VALUE%`, on line `i`.
 fn do_include(t: Tree, lib: Vec<Template>, mut r: Render, p: Place, tag: Tag, i: u64) -> () fails { Error } {
-    let parts = tag.arg.split("|")
+    let parts = split_outside(tag.arg, '|')
     let name = expand(t, r.vars, p.scope, parts[0])?
     if r.depth == MAX_INCLUDES {
         fail error(.Cycle, "%include:$name%")

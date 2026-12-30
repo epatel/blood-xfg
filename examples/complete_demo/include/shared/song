@@ -13,11 +13,7 @@
 %block:$(machine.kit).sounds%
 %include:stops|SOUND=$(this#path)%
     {"name": $(json:this#name), "label": $(json:this.label), "color": $(json:this.color), "pan": $(this.pan), "decay": $(this.decay), \
-%ifeq:this.mute=true%
-"gain": 0, \
-%else%
-"gain": $(this.gain), \
-%endif%
+"gain": $(if:$(this.mute),0,$(this.gain)), \
 "bus": $(index:$($(this.bus)#name),buses), "stops": [$(STOPS)], \
 %ifisa:this=kinds.tone%
 "pitch": $(this.pitch), \
