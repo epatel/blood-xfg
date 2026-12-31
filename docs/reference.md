@@ -1,11 +1,12 @@
 # xfg reference
 
-The finer points, each in its place. [The guide](https://epatel.github.io/blood-xfg/) explains the same things with examples and pictures, and the
-[README](../README.md) is where to begin.
+This reference gives all the details. [The guide](https://epatel.github.io/blood-xfg/) explains the same subjects with
+examples and pictures. If xfg is new to you, start with the [README](../README.md).
 
 - [The tree](#the-tree)
 - [Text, numbers, true and false, lists](#text-numbers-true-and-false-lists)
 - [References](#references)
+- [Several nodes at once](#several-nodes-at-once)
 - [Notes](#notes)
 - [Renaming](#renaming)
 - [Order](#order)
@@ -20,21 +21,22 @@ The finer points, each in its place. [The guide](https://epatel.github.io/blood-
 
 ## The tree
 
-A model is a tree of nodes. A path, such as `site.shop.port`, names one of them. What is stored in a node is attributes, each a name and a
-value:
+A model is a tree of nodes. A path, such as `site.shop.port`, gives the name of one node. A node contains attributes.
+Each attribute has a name and a value:
 
-| Written | Is |
+| Path | Meaning |
 |---|---|
-| `site.shop.port` | the node, and its value, which is the attribute `value` |
-| `site.shop.port#unit` | another attribute of it. Any name will do, and `$(site.shop.port#unit)` reads it |
-| `site.shop#isa` | the kind of the node, set with `xfg isa` |
-| `site.shop#note` | why it is as it is, see [Notes](#notes) |
-| `site.shop.port#form-min` and others | rules for the value, see [Rules for values](#rules-for-values) |
-| `#name` `#path` `#num` `#subitems` | worked out, and not stored: the last name of the path, all of it, how many nodes are in it, and their names |
-| `#content` | the text of the [file that the value points at](#files-that-values-point-at) |
+| `site.shop.port` | The node, and its value. The value is the attribute `value` |
+| `site.shop.port#unit` | A different attribute of the node. You can use any name. `$(site.shop.port#unit)` reads it |
+| `site.shop#isa` | The kind of the node. `xfg isa` sets it |
+| `site.shop#note` | Information about the node. See [Notes](#notes) |
+| `site.shop.port#form-min` and others | Rules for the value. See [Rules for values](#rules-for-values) |
+| `#name` `#path` `#num` `#subitems` | xfg calculates these and does not store them: the last name of the path, the full path, the number of nodes in the node, and their names |
+| `#content` | The text of the [file that the value points at](#files-that-values-point-at) |
 
-A name can have letters of any language, digits, `-` and `_`. It can't have a space or any of `. # = $ ( ) { } " % ^ , : \`, and not be `this`. A
-node needs no value, and what a path goes through is made when it is needed.
+A name can contain letters of all languages, digits, `-` and `_`. It cannot contain a space or one of these characters:
+`. # = $ ( ) { } " % ^ , : \`. The name `this` is not permitted. A node can be without a value. If a path goes through
+nodes that do not exist, xfg makes them.
 
 ```console
 $ xfg init
@@ -66,11 +68,26 @@ $ xfg get 'site.books.port#unit'
 tcp
 ```
 
+### Is-a and has-a
+
+The tree contains two relations at the same time:
+
+- **Is-a** is explicit. You write it with `xfg isa`. It gives the kind of the node, which is its taxonomy.
+- **Has-a** is implicit. The position in the tree shows it. `site.books` is in `site`, thus the site has the books. This
+  is the topology.
+
+A value can use the two relations. It can inherit from the kind, and refer to the nodes around it with `^`.
+
 ### What a node gets from its kind
 
-A node has all that its kind has, at any depth, and a kind can be a kind of another. A node is of one kind. What is nearest is used: first what is set at the place
-itself, then what its kind has, then the kind of that. Each attribute is looked up by itself, so setting one value leaves the others
-inherited:
+A node inherits all the contents of its kind, at all levels. A node has only one kind, but a kind can also have a kind.
+xfg uses the nearest value:
+
+1. The value that is set at the place itself
+2. The value of its kind
+3. The value of the kind of that kind
+
+xfg looks for each attribute separately. If you set one value, the node continues to inherit the other values:
 
 ```console
 $ xfg get site.books.log.level
@@ -83,7 +100,8 @@ site.books.log.days#value = 90
   hides kinds.web.log.days = 30
 ```
 
-A node inside can have a kind of its own. That then goes before what the node around it inherits there:
+A node in a different node can have its own kind. That kind has priority over the values that the outer node inherits
+there:
 
 ```console
 $ xfg set kinds.quiet.level error
@@ -97,27 +115,28 @@ $ xfg get site.books.log.days
 90
 ```
 
-An inherited node can't be removed at the place that inherits it, only given other values there.
+You cannot remove an inherited node at the place that inherits it. You can only set different values there.
 
 ### Commands for the tree
 
-| Command | Does |
+| Command | Function |
 |---|---|
-| `xfg init` | makes a new database, `$XFG_DB` or `xfg.db` |
-| `xfg set PATH VALUE`, `xfg set PATH#ATTR VALUE` | sets a value or an attribute, and makes the nodes on the way |
-| `xfg unset PATH`, `xfg unset PATH#ATTR` | takes away what is set there, so that the inherited one shows. The node stays |
-| `xfg isa PATH KIND` | makes the node one of that kind; a new node if there is none. Without `KIND` it is of none |
-| `xfg rm PATH` | removes a node and all in it, unless it is the kind of something |
-| `xfg rename PATH NAME`, `xfg move PATH BEFORE` | see [Renaming](#renaming) and [Order](#order) |
-| `xfg get PATH` | the value, worked out |
-| `xfg explain PATH` | the value as it is written, the node it comes from, and what that hides |
-| `xfg tree PATH` | what is stored, without what is inherited |
-| `xfg show PATH` | what is known of a node, for someone who hasn't seen the model |
-| `xfg card` | a page for agents: the idea and all commands |
+| `xfg init` | Makes a new database, `$XFG_DB` or `xfg.db` |
+| `xfg set PATH VALUE`, `xfg set PATH#ATTR VALUE` | Sets a value or an attribute. It also makes the nodes of the path that do not exist |
+| `xfg unset PATH`, `xfg unset PATH#ATTR` | Removes the value or the attribute at that place. Then the inherited value applies. The node stays |
+| `xfg isa PATH KIND` | Sets the kind of the node. If the node does not exist, xfg makes it. Without `KIND`, the command removes the kind |
+| `xfg rm PATH` | Removes a node and all the nodes in it. You cannot remove a node that is the kind of a different node |
+| `xfg rename PATH NAME`, `xfg move PATH BEFORE` | See [Renaming](#renaming) and [Order](#order) |
+| `xfg get PATH` | Shows the calculated value |
+| `xfg explain PATH` | Shows the value as you wrote it, the node that it comes from, and the values that it hides |
+| `xfg tree PATH` | Shows the stored data, without the inherited data |
+| `xfg show PATH` | Tells you about a node. Use it if you do not know the model |
+| `xfg card` | Prints a page for agents, with the idea and all the commands |
 
 ### As text
 
-`xfg export` writes the tree like this, and `xfg import` reads it. `isa` and other attributes are written beside `value`:
+`xfg export` writes the tree in this form, and `xfg import` reads it. `isa` and the other attributes are at the same
+level as `value`:
 
 ```
 kinds {
@@ -136,7 +155,7 @@ site {
 
 ## Text, numbers, true and false, lists
 
-A value in quotes is text. Without quotes it is a number, or `true` or `false`:
+A value in quotes is text. A value without quotes is a number, `true` or `false`:
 
 ```
 port  { value = 8080 }
@@ -144,88 +163,106 @@ debug { value = true }
 title { value = "Who is in space" }
 ```
 
-That shows when a value is written for a language: `$(json:port)` gives `8080`, and `"8080"` if it is text. A number that is stored as
-text counts as one if its rule asks for that, with `form-type` `int` or `number` or with a limit.
-`$(port)` is the same for both. A value that is one reference and nothing else is what it refers to; with
-anything around it, it is text. A number is kept as it was written, such as `-5` or `0.50`; one like `007` needs quotes.
+You see the difference when a template writes the value for a language. `$(json:port)` gives `8080` for a number, and
+`"8080"` for text. `$(port)` is the same for the two types. If a rule needs a number, text that contains a number is
+also a number. Such a rule is a limit, or `form-type` with `int` or `number`.
 
-A list has any number of those in it:
+If a value is only one reference, it has the type of the value that it refers to. If there is other text around the
+reference, the result is text. xfg keeps a number as you wrote it, for example `-5` or `0.50`. A number such as `007`
+must have quotes.
+
+A list can contain items of all these types:
 
 ```
 hosts { value = ["a.example.org", "$(backup.host)", 8080] }
 more  { value = ["$(hosts)", "z.example.org"] }
 ```
 
-An item that is a reference to another list stands for all that is in it, so `more` has four. Each language gets a
-list as it writes one:
+If an item refers to a different list, all the items of that list replace it. Thus `more` has four items. Each language
+has its own form of a list:
 
-| Reference | Gives |
+| Reference | Result |
 |---|---|
 | `$(json:l)`, `$(dart:l)`, `$(blood:l)` | `["a", 80]` |
 | `$(c:l)` | `{"a", 80}` |
-| `$(sh:l)` | `'a' 80`, words for a command or a `for` |
-| `$(sql:l)` | `'a', 80`, to put in `IN (..)` |
+| `$(sh:l)` | `'a' 80`, words for a command or for `for` |
+| `$(sql:l)` | `'a', 80`, for use in `IN (..)` |
 | `$(l)`, `$(xml:l)` | `a,80` |
 
-`%block:hosts%` repeats for each item, with `$(this)` as the item and `^` as what has the list, and `$(hosts#num)`
-is how many there are. A list can't have a list in it.
+`%block:hosts%` repeats its lines for each item. There, `$(this)` is the item, and `^` is the node that has the list.
+`$(hosts#num)` is the number of items. A list cannot contain a list.
 
-`xfg set port 8081` keeps what `port` is, or follows its `form-type`, and is text for a new value. Say it with
-`--type text`, `number`, `bool` or `list`: `xfg set port 8080 --type number`, or
-`xfg set hosts '["a", "b"]' --type list`. A list can also be given with an item on each line.
+`xfg set port 8081` does not change the type of `port`. If the value is new, its `form-type` gives the type. Without
+`form-type`, a new value is text. To give the type, use `--type text`, `number`, `bool` or `list`. Examples are
+`xfg set port 8080 --type number` and `xfg set hosts '["a", "b"]' --type list`. You can also write a list with one item
+on each line.
 
 ## References
 
-`$(path)` is the value at a path and `$(path#attr)` another attribute. They nest: `$($(c).port)`.
-Paths are tried from the current node, then from the root. `this` is the current node and `^` its
-parent. `#name`, `#path`, `#isa`, `#num` and `#subitems` are worked out. Write `\$(` for a plain `$(`.
+`$(path)` gives the value at a path. `$(path#attr)` gives a different attribute. You can put a reference in a reference:
+`$($(c).port)`. xfg looks for a path from the current node first, and then from the top of the tree. `this` is the
+current node, and `^` is the node that contains it. xfg calculates `#name`, `#path`, `#isa`, `#num` and `#subitems`.
+Write `\$(` to get the characters `$(`.
 
-`$(c:path)` writes the value for C: text as a quoted string, numbers and `true` or `false` as they are. `json`, `dart`, `blood`, `sh` and `sql` do the same for those, and
-`xml` escapes without adding quotes. `$(json:..)` also suits JavaScript, and Python except for `true` and `false`.
+`$(c:path)` writes the value for C. Text becomes a string in quotes. Numbers, `true` and `false` do not change. `json`,
+`dart`, `blood`, `sh` and `sql` do the same for those languages. `xml` replaces special characters, but does not add
+quotes. You can also use `$(json:..)` for JavaScript. You can use it for Python too, but not for `true` and `false`.
 
-`$(calc:$(n)+1)` calculates with `+ - * /` and `!` for the remainder, and with parentheses as in `$(calc:($(n)+1)*2)`. With `<`, `>`, `<=` or `>=` between two
-sums it gives `true` or `false`, as in `$(calc:$(port)<1024)`. A value or variable that is only a `$(calc:..)` is a number, or
-true or false, so `$(json:..)` of it has no quotes. So are `$(index:..)` and `#num`; what `format` and `substr` give is text. `$(format:04d,$(n))` pads like
-printf (`d`, `x`, `s`), and `$(substr:0,2,$(name))` cuts out characters. These three take text, not a path.
+`$(calc:$(n)+1)` calculates a number. The operators are `+ - * /`, and `!` for the remainder. You can use parentheses,
+as in `$(calc:($(n)+1)*2)`. If you put `<`, `>`, `<=` or `>=` between two calculations, the result is `true` or `false`,
+as in `$(calc:$(port)<1024)`.
 
-`$(item:2,colours)` is what is at 2 in a list, and `$(index:red,colours)` is where `red` is, both counted from 0. For a place with nodes in it instead of a
-list, it is about their names: `$(index:$(this#name),sites)` is the place of a site among the others. What isn't there is an error.
+If a value or a variable is only a `$(calc:..)`, it is a number, true or false. Thus `$(json:..)` writes it without
+quotes. The same applies to `$(index:..)` and `#num`. The results of `format` and `substr` are text.
+
+`$(format:04d,$(n))` adds zeros or spaces in the same way as printf (`d`, `x`, `s`). `$(substr:0,2,$(name))` gives a
+part of a text. `calc`, `format` and `substr` use text, not a path.
+
+`$(item:2,colours)` gives the item at position 2 of a list. `$(index:red,colours)` gives the position of `red`. The
+first position is 0. For a place that contains nodes, these use the names of the nodes. Thus
+`$(index:$(this#name),sites)` is the position of a site in `sites`. If there is no such item, xfg gives an error.
 
 ### One of two, a list as text, and the smallest or largest
 
-| Reference | Gives |
+| Reference | Result |
 |---|---|
-| `$(if:$(memory)>=2048,big,small)` | the first text if the condition holds, and else the second |
-| `$(join:tags)` `$(join:tags, and )` | the items of a list with `, ` between them, or with exactly what is after the comma |
-| `$(max:0,$(calc:$(memory)-$(system)))` | the largest number; `min` gives the smallest |
-| `$(max:0,$(all:port,runs))` | a list counts as all the numbers in it |
+| `$(if:$(memory)>=2048,big,small)` | The first text if the condition is true. If not, the second text |
+| `$(join:tags)` `$(join:tags, and )` | The items of a list with `, ` between them, or with the exact text that is after the comma |
+| `$(max:0,$(calc:$(memory)-$(system)))` | The largest number. `min` gives the smallest number |
+| `$(max:0,$(all:port,runs))` | The largest of all the numbers. A list gives each number in it |
 
-In `if`, `min` and `max` a value is always written `$(..)`, and anything else is plain text or a number. A sum needs `calc`.
+In `if`, `min` and `max`, always write a value as `$(..)`. All other text is plain text or a number. Use `calc` for a
+calculation.
 
-- **The condition** is two numbers with `<`, `>`, `<=` or `>=` between them, two texts with `=` or `!=`, or one value that is `true` or `false`. `$(if:$(tags)=,none,some)`
-  asks if something is empty.
-- **What it gives** stays a number, a list, or true or false if it is one by itself. `[]` is an empty list. Blanks around the two texts are left out.
-- **Only the one that is chosen is worked out**, so the other can refer to what isn't there. `xfg check` still says so when it refers to a name that nothing in the model or the
-  templates has.
-- **A comma** in what a `$(..)` gives, or in parentheses, is not one that ends the first text. The second text can have commas anywhere. Parentheses have to come in pairs.
-- One `if` can be in another: `$(if:$(a),x,$(if:$(b),y,z))`.
+- **The condition** has one of three forms. It can be two numbers with `<`, `>`, `<=` or `>=` between them. It can be
+  two texts with `=` or `!=` between them. It can also be one value that is `true` or `false`.
+  `$(if:$(tags)=,none,some)` finds out if a value is empty.
+- **The result** keeps its type if it is only a number, a list, true or false. `[]` is an empty list. xfg removes the
+  spaces around the two texts.
+- **xfg calculates only the selected text.** The other text can refer to a node that does not exist. But if no template
+  and no part of the model has that name, `xfg check` tells you.
+- **A comma** in the result of a `$(..)`, or in parentheses, does not end the first text. The second text can contain
+  commas. Parentheses must be in pairs.
+- An `if` can contain an `if`: `$(if:$(a),x,$(if:$(b),y,z))`.
 
-`join` takes a path, or one `$(..)` that gives a list, such as `$(join:$(all:#name,runs))`. For a place with nodes in it, it is about their names.
-Without any number, as in `$(max:$(all:port,runs))` when nothing runs, `min` and `max` fail; a number in front is used then.
-`xfg rename` changes both sides of an `if`, and says when a bare name in one may have been meant.
+`join` uses a path, or one `$(..)` that gives a list, such as `$(join:$(all:#name,runs))`. For a place that contains
+nodes, it uses their names. `min` and `max` give an error if there is no number. This occurs in
+`$(max:$(all:port,runs))` when `runs` is empty. To prevent this, put a number first. `xfg rename` changes the two sides
+of an `if`. If a name without `$(..)` is possibly a reference, it tells you.
 
-In a parameter's value, `this` is the node that has the parameter, even when the value is
-inherited: `$(port)` in `shop.url` is the shop's port.
+In a value, `this` is the node that has the value. This is also true when the node inherits the value. Thus `$(port)` in
+`shop.url` is the port of the shop.
 
 ## Several nodes at once
 
-A service says which hosts it runs on. These let the host say what runs on it, so that nobody has to write it twice:
+A service contains the name of the host that it runs on. With these references, the host can find its services. You do
+not write the information two times:
 
-| Reference | Gives |
+| Reference | Result |
 |---|---|
-| `$(where:services,on=this)` | a list of the nodes in `services` whose `on` is this node or names it in a list, or names a kind of it such as `roles.web` |
-| `$(all:port,runs)` | a list of the `port` of each node that `runs` lists; `$(all:#name,runs)` has their names |
-| `$(sum:memory,runs)` | their `memory` added up, exactly also with decimals; 0 if there are none |
+| `$(where:services,on=this)` | A list of the nodes in `services` that have this node in `on`. `on` can be a node, a list of nodes, or a kind of the node, such as `roles.web` |
+| `$(all:port,runs)` | A list of the `port` of each node in `runs`. `$(all:#name,runs)` gives their names |
+| `$(sum:memory,runs)` | The total of their `memory`. Decimals are exact. The total is 0 if there are no nodes |
 
 ```
 kinds {
@@ -238,70 +275,81 @@ kinds {
 }
 ```
 
-That is also how a rule goes for several nodes: work out a value from them, and give that a rule. `xfg check` then says
-which values it is because of:
+You can also use this to make a rule for more than one node. Calculate a value from the nodes, and put a rule on that
+value. Then `xfg check` shows the values that cause the problem:
 
 ```
 hosts.web2.needed: '1100' is above 1024: services.api.memory 600 and services.www.memory 500
 hosts.web2.ports: '8080' is there twice: services.api.port and services.www.port
 ```
 
-Of more than five it names the largest. A limit that is worked out is told of in the same way: `'100' is below 101: 101 is from …`.
+If there are more than five values, the message shows the largest ones. If xfg calculated the limit, the message also
+explains the limit: `'100' is below 101: 101 is from …`.
 
-When no two may have the same, no list is needed: with `form-unique-in = "services"` on the `domain` of a kind, it says
-`services.api.domain: 'www.example.org' is also what services.www has`. For what none of this can say, a template can
-stop with `%fail`, which `xfg check` tells of as well.
+If each node must have a different value, you do not need a list. Put `form-unique-in = "services"` on the `domain` of a
+kind. The message is then `services.api.domain: 'www.example.org' is also what services.www has`. For other conditions,
+a template can stop with `%fail`. `xfg check` also shows that message.
 
-The nodes are those in a place, or those that a list names. What to read of each is a path from there, or `#name` and the like. A node
-that doesn't have it is left out, and `$(runs#num)` counts those in `runs`. If nothing in the whole model has the name, that is an error, since it is then written wrong. In `where`, the
-value is what is after the first `=`: a node, such as `this`, or a text or number that has to be the same.
+The nodes are the nodes in a place, or the nodes in a list. The value to read is a path from each node, or an attribute
+such as `#name`. If a node does not have the value, xfg ignores that node. `$(runs#num)` is the number of nodes in
+`runs`. If the name does not occur in the model, xfg gives an error, because the name is probably incorrect. In `where`,
+the text after the first `=` is the value to compare. It can be a node, such as `this`, or a text or number that must be
+equal.
 
-A template goes through them with `%block:this.runs%`, where `$(this)` is the path of one, and `%local:$(this)%` in it makes that the
-current node. `xfg from`, `xfg uses` and `xfg rename` follow all of these.
+A template goes through the nodes with `%block:this.runs%`. There, `$(this)` is the path of one node, and
+`%local:$(this)%` makes it the current node. `xfg from`, `xfg uses` and `xfg rename` also follow these references.
 
-A name is tried from the current node first. So if a service has a value called `hosts`, `$(where:hosts,runs=this)` beside it is about that
-value and not about the `hosts` at the top, and it can end in "refers to itself". Give the value another name, such as `runs_on`.
+xfg looks for a name from the current node first. This can cause a problem if a service has a value with the name
+`hosts`. Then `$(where:hosts,runs=this)` in the same node uses that value, and not the `hosts` at the top. The result
+can be the error "refers to itself". To correct this, give the value a different name, such as `runs_on`.
 
 ## Notes
 
-A node can have a note that says why it is the way it is. It is an attribute, so it is in the history, and undo
-takes back a change of it:
+A note tells the reader the purpose of a node. A note is an attribute. Thus it is in the history, and you can undo a
+change to it:
 
 ```sh
 xfg set screens#note "Tabs come in this order."
 ```
 
-In a model file it is a comment right above the node:
+In a model file, the note is a comment immediately above the node:
 
 ```
 # Tabs come in this order.
 screens {
 ```
 
-Comments elsewhere aren't lost when a file is imported. They become part of the note of the node that they are
-in, and those at the top, with an empty line after them, of the note of the whole model. Only what is said inside
-of a list is left out. What is of a kind has the kind's note, unless it has its own.
+When you import a file, xfg also keeps the comments at other locations. A comment in a node becomes a part of the note
+of that node. Comments at the top of the file, with an empty line after them, become the note of the full model. xfg
+removes only the comments in a list. A node has the note of its kind, unless it has its own note.
 
-In the browser, notes are written on the page of a node, shown beside the values they are about, and found by
-searching. Next to a file, they tell about the part that is chosen.
+In the browser, you write a note on the page of its node. The editor shows notes together with the values, and the
+search finds them. When you select a part of a file, the editor shows the notes about that part.
 
 ## Renaming
 
-`xfg rename PATH NAME` gives a node another name and changes what refers to it: nodes that override it, `$(..)` in
-values and templates, tags, and values that hold its path or were chosen by its name. A reference is only changed
-if it means that node wherever it is read, so another `port` stays as it is. What can't be decided, such as a name
-that is put together or that picks a template, is left and listed as `look at:`. `xfg undo` takes all of it back.
+`xfg rename PATH NAME` gives a node a new name. It also changes everything that refers to the node:
+
+- Nodes that replace its values
+- `$(..)` in values and templates
+- Tags
+- Values that contain its path, or that a user selected by its name
+
+xfg changes a reference only if it means this node at all the places that read it. A different node with the name `port`
+does not change. For some names, xfg cannot make the decision. An example is a name that a template makes from parts, or
+a name that selects a template. xfg does not change these, and shows them as `look at:`. `xfg undo` removes the full
+change.
 
 ## Order
 
-Children keep the order they were made in, after any inherited ones. An overridden child stays where it
-was inherited. `xfg move PATH BEFORE` puts a node before its sibling `BEFORE`, and `xfg move PATH` puts
-it last.
+Nodes stay in the sequence in which you made them. Inherited nodes come first. If you set a value on an inherited node,
+it stays at its inherited position. `xfg move PATH BEFORE` puts a node before the node `BEFORE` in the same place.
+`xfg move PATH` puts it last.
 
 ## Several changes as one, and scripts
 
-Several commands can be one change, which is made in full or not at all, and which one `xfg undo` takes back. They are
-in a file, one on each line, or piped in:
+You can make one change from many commands. xfg does all of them or none, and one `xfg undo` removes the full change.
+Write the commands in a file, one on each line, or send them through a pipe:
 
 ```sh
 xfg try do <<'END'                               # the same without try saves it
@@ -311,54 +359,68 @@ set 'site.sthlm.comp.blog#note' "Until the shop has one."
 END
 ```
 
-They are quoted as in a shell, with `#` for comments, but nothing is expanded: `$(host)` needs no quotes to stay as it
-is. If one fails, xfg tells its line and saves nothing.
+Use quotes as in a shell. `#` starts a comment. xfg does not replace variables: you can write `$(host)` without quotes.
+If one command has an error, xfg shows its line and saves nothing.
 
-For scripts, every command ends with 0 when it did what it says, 1 when it failed, and 2 when it was written wrong.
-`xfg check` ends with 1 when there is something to fix, `xfg gen` too, and `xfg try` when the files couldn't be made or something new
-would break a rule. `xfg try do FILE && xfg do FILE` therefore only saves what does well.
+For scripts, each command gives one of these exit codes:
+
+| Code | Meaning |
+|---|---|
+| 0 | The command did its work |
+| 1 | The command had an error |
+| 2 | The command was not written correctly |
+
+`xfg check` and `xfg gen` give 1 if you must correct a value. `xfg try` gives 1 if xfg cannot make the files, or if the
+change breaks a rule. Thus `xfg try do FILE && xfg do FILE` saves the change only if it has no errors.
 
 ## Templates
 
-A tag has a line to itself.
+Write each tag on its own line.
 
-| Tag | Does |
+| Tag | Function |
 |---|---|
-| `%note% TEXT` | Says something to who reads the template, and writes nothing. Those that it begins with are shown with it, by `xfg show`, `xfg template list` and in the browser |
-| `%file:NAME%` … `%endfile%` | Writes a file; `%file+:` appends |
-| `%block:PATH%` … `%endblock%` | Repeats for each child, inherited ones too, or each item of a list, with `this` set to it |
-| `%include:TEMPLATE%` | Runs another template here |
-| `%local:PATH%` … `%endlocal%` | Sets `this` to another node |
-| `%fail:TEXT%` | Stops everything, so nothing is written, with this message |
-| `%set:NAME=VALUE%` | Sets a variable, read as `$(NAME)` |
-| `%answers:NAME,NAME%` | At the top of a template that others include: of what it sets, only these variables are still set when it is done |
-| `%set:PATH#ATTR=VALUE%` | Sets an attribute for that place, for the rest of this template; the model stays as it is, and so do nodes that inherit from there |
-| `%ifin:PATH=LIST%` `%ifnin:PATH=LIST%` | If the value at PATH is one of those in the list at LIST |
-| `%if:A<B%` | If A is below B; also with `>`, `<=` and `>=`. Each is a number, a path or a `$(..)` |
-| `%ifisa:NODE=KIND%` `%ifnisa:NODE=KIND%` | If NODE is KIND, or a kind of it at any distance. If KIND is the path of a list of nodes, it is enough to be of one of them |
-| `%ifdef:PATH%` `%ifndef:PATH%` `%ifeq:PATH=VALUE%` `%ifneq:PATH=VALUE%` `%iflast%` `%ifnlast%` `%ifreal:PATH%` `%ifnreal:PATH%` | Chooses, with `%else%` and `%endif%` |
+| `%note% TEXT` | Gives information to the reader of the template. It writes nothing. `xfg show`, `xfg template list` and the browser show the notes at the start of a template |
+| `%file:NAME%` … `%endfile%` | Writes a file. `%file+:` adds text to the file |
+| `%block:PATH%` … `%endblock%` | Repeats the lines for each node in a place, or for each item of a list. This includes inherited nodes. `this` is the node or the item |
+| `%include:TEMPLATE%` | Runs a different template here |
+| `%local:PATH%` … `%endlocal%` | Makes a different node the current node, `this` |
+| `%fail:TEXT%` | Stops with this message. xfg writes no files |
+| `%set:NAME=VALUE%` | Sets a variable. `$(NAME)` reads it |
+| `%answers:NAME,NAME%` | Use this at the top of a template that other templates include. Only these variables stay set after the template |
+| `%set:PATH#ATTR=VALUE%` | Sets an attribute of that place for the remaining part of this template. The model does not change. Nodes that inherit from that place do not change |
+| `%ifin:PATH=LIST%` `%ifnin:PATH=LIST%` | True if the value at PATH is in the list at LIST |
+| `%if:A<B%` | True if A is less than B. You can also use `>`, `<=` and `>=`. A and B are numbers, paths or `$(..)` |
+| `%ifisa:NODE=KIND%` `%ifnisa:NODE=KIND%` | True if NODE is KIND, or is of that kind. The kind can be indirect, through other kinds. If KIND is the path of a list of nodes, one of them is sufficient |
+| `%ifdef:PATH%` `%ifndef:PATH%` `%ifeq:PATH=VALUE%` `%ifneq:PATH=VALUE%` `%iflast%` `%ifnlast%` `%ifreal:PATH%` `%ifnreal:PATH%` | Conditions. Use them with `%else%` and `%endif%` |
 
-`%include:TEMPLATE|A=VALUE|B=VALUE%` sets variables that are put back as they were when that template is done.
+`%include:TEMPLATE|A=VALUE|B=VALUE%` sets variables for a template. After that template, the variables have their
+previous values again.
 
-What an included template sets itself stays set, unless it begins with `%answers:NAME%`. Then only the variables that are
-named there do, and `%answers%` names none. So it can use any name inside, such as `SEP`, without disturbing who includes
-it, and its first lines tell what it gives back. What it sets on a node, as `PATH#ATTR`, stays in any case.
+If an included template sets a variable, the variable stays set after it. To prevent this, start the template with
+`%answers:NAME%`. Then only the variables with those names stay set. `%answers%` without a name keeps none. Thus the
+template can use a name such as `SEP`, and has no effect on the template that includes it. The first lines also show the
+reader the result of the template. An attribute that the template sets with `PATH#ATTR` always stays set.
 
-In `%if:this.port<1024%` each side is a number, the path of one or a `$(..)`, so `%if:this.port<=site.limit%` compares two values. A sum is
-written with `calc`: `%if:this.port>$(calc:$(first)+10)%`. Decimals are fine. What isn't a number is an error, also a date.
+In `%if:this.port<1024%`, each side is a number, the path of a number, or a `$(..)`. Thus `%if:this.port<=site.limit%`
+compares two values. Use `calc` for a calculation: `%if:this.port>$(calc:$(first)+10)%`. You can use decimals. If a side
+is not a number, xfg gives an error. A date is not a number.
 
-`%ifreal:` is true for what is stored at that place, and not for what is inherited there.
+`%ifreal:` is true if the data is stored at that place. It is not true for inherited data.
 
-A `\` at the end of a line joins it to the next. In a tag `\%` is a plain `%`, as in `%set:SIZE=50\%%`, and after its last `%`
-there can be nothing. `gen` runs the templates stored with `--entry`.
-It writes nothing if any of them fails, and only replaces a directory that it made itself.
+A `\` at the end of a line connects the line to the next line. In a tag, `\%` is the character `%`, as in
+`%set:SIZE=50\%%`. Do not put text after the last `%` of a tag. `gen` runs the templates that you stored with `--entry`.
+If one of them has an error, `gen` writes nothing. `gen` replaces only a folder that `gen` made.
 
-A template that includes itself can write things after those they depend on, marking what is done with `%set:PATH#ATTR=VALUE%`:
-see [`examples/depends`](../examples/depends), and `include/ordered` in [`examples/codegen`](../examples/codegen). Things that
-depend on each other have no such order.
+A template that includes itself can write each item after the items that it needs. It sets a mark on each completed item
+with `%set:PATH#ATTR=VALUE%`. For examples, see [`examples/depends`](../examples/depends), and `include/ordered` in
+[`examples/codegen`](../examples/codegen). If two items need each other, there is no correct sequence.
 
-When a file can't be made, nothing is written, and the error says where to look: the line of the template, which value
-is wrong if it isn't the line itself, the node or list item it was at, and the lines that included the template, the nearest first:
+If xfg cannot make a file, it writes no files. The error message shows where to look:
+
+- The line of the template
+- The incorrect value, if the problem is not in the line
+- The current node or list item
+- The lines that included the template, with the nearest first
 
 ```
 xfg: line:1: not found: host, in the value of kinds.web.url (for site.blog; included by part:1, from main:4)
@@ -366,7 +428,7 @@ xfg: line:1: not found: host, in the value of kinds.web.url (for site.blog; incl
 
 ### Templates by example
 
-These all go with this model:
+All these examples use this model:
 
 ```console
 $ xfg init
@@ -377,8 +439,8 @@ $ xfg isa site.blog kinds.web
 $ xfg set site.blog.port 8080
 ```
 
-**A file for each node, and one with all of them.** `%ifdef:port%` leaves out `site.host`, which is in the same place. `%iflast%` is for what goes
-between:
+**One file for each node, and one file with all the nodes.** `site.host` is in the same place as the sites, and
+`%ifdef:port%` ignores it. Use `%iflast%` for text between the items:
 
 ```console
 $ xfg template put each /dev/stdin --entry <<'END'
@@ -411,7 +473,7 @@ $ cat out/ports.txt
 80, 8080
 ```
 
-**Conditions**, with a number, a text, a kind and a list:
+**Conditions** with a number, a text, a kind and a list:
 
 ```console
 $ xfg template put conditions /dev/stdin --entry <<'END'
@@ -444,7 +506,8 @@ shop: needs root, is about nothing
 blog: needs no root, has its own port, is about news and it
 ```
 
-**A template that others include**, which is given a value and answers with another. `%answers:LINE%` lets out only `LINE`:
+**A template that other templates include.** It gets a value and gives a result. Because of `%answers:LINE%`, only
+`LINE` stays set:
 
 ```console
 $ xfg template put url /dev/stdin <<'END'
@@ -476,8 +539,8 @@ $ cat out/addresses.json
 ]
 ```
 
-**Adding to a file** that another template has begun. Templates run in the order of their names, and `each` comes before `more`. `%file:` begins the
-file anew, so what is added before that is lost:
+**Add text to a file** that a different template started. Templates run in the sequence of their names. Thus `each` runs
+before `more`. `%file:` starts the file again and removes the text that a template added before it:
 
 ```console
 $ xfg template put more /dev/stdin --entry <<'END'
@@ -492,7 +555,7 @@ $ cat out/ports.txt
 and that is all
 ```
 
-**Stopping with a message**, when something is wrong that no rule can say:
+**Stop with a message** for a problem that a rule cannot find:
 
 ```console
 $ xfg template put stop /dev/stdin --entry <<'END'
@@ -512,37 +575,37 @@ xfg: with this there is something to fix
 
 ### Commands for templates
 
-| Command | Does |
+| Command | Function |
 |---|---|
-| `xfg template put NAME FILE` | stores a file as a template. `--entry` has `gen` run it, and `--part` makes it one that is only included. Without either it stays as it was, and a new one is only included |
-| `xfg template list` | lists them, with `*` at those that `gen` runs |
-| `xfg template show NAME` | prints one |
-| `xfg template edit NAME` | opens one in `$EDITOR` |
-| `xfg template rm NAME` | removes one |
+| `xfg template put NAME FILE` | Stores a file as a template. With `--entry`, `gen` runs the template. With `--part`, it runs only when a template includes it. Without an option, this setting does not change. A new template is a `--part` |
+| `xfg template list` | Shows the templates. A `*` shows the templates that `gen` runs |
+| `xfg template show NAME` | Prints a template |
+| `xfg template edit NAME` | Opens a template in `$EDITOR` |
+| `xfg template rm NAME` | Removes a template |
 
 ## Rules for values
 
-A value can say how it is to be filled in, with attributes that are inherited like everything else, so one
-rule on a kind covers every node of that kind:
+A rule is an attribute of a value. Nodes inherit rules in the same way as values. Put a rule on a kind one time, and it
+applies to all the nodes of that kind:
 
-| attribute | says |
+| Attribute | Function |
 |---|---|
-| `form-help` | what the value is for |
-| `form-type` | `int`, `number` (which can have decimals), `node` (the path of a node), `lines` (text of several lines), `color` (`#2f5d8c` or `0xFF2F5D8C`, with a picker beside it) or `file` (see [Files that values point at](#files-that-values-point-at)) |
-| `form-min`, `form-max` | limits for an `int` or a `number`. It has to be a number then, also without `form-type` |
-| `form-step` | how far a slider or knob moves at a time, such as `0.05`; it doesn't limit what is typed |
-| `form-look` | `slider` or `knob`, beside an `int` or a `number` with both limits. Drag a knob up or down, with Shift for small steps; double-click for what it was |
-| `form-choices` | what it can be, as a list, or separated by commas or lines; `$(databases#subitems)` offers the names below a node |
-| `form-pattern` | what all of a text has to look like, as a regular expression, such as `[a-z][a-z0-9-]*`. Say in `form-help` what that means. An empty value has to match too, but one that isn't set doesn't |
-| `form-names` | on a node and not on a value: what the nodes in it can be called, given like `form-choices` |
-| `form-each` | on a node: the path of the kind that everything in it is, so that none of them needs an `isa`. What has another kind has to be a kind of that one. If the node has `form-names` too, there is something by each of those names from the start, and nothing of that is stored |
-| `form-kind` | the path of a kind: it has to name a node of that kind, and forms offer those there are |
-| `form-unique` | `yes` or `true`: no two items of the list are the same |
-| `form-max-items` | how many items the list can have, such as `1`; with `form-required` that is exactly one. What is written counts, so a role or another kind is one item, however many nodes are of it |
-| `form-unique-in` | the path of a node, such as `sites`: no two of the nodes in it have the same value at this place. Of a list each item counts. Kinds, and values that are not in that node, are left out |
-| `form-label` | what to call it, instead of its name |
-| `form-required` | `yes` or `true`: it has to be set |
-| `form-readonly` | `yes` or `true`: it stays as its kind has it. It can't be changed in the browser, and a value that takes its place elsewhere is something to fix |
+| `form-help` | Tells the user the purpose of the value |
+| `form-type` | `int`: a whole number. `number`: a number that can have decimals. `node`: the path of a node. `lines`: text with more than one line. `color`: `#2f5d8c` or `0xFF2F5D8C`, with a colour picker. `file`: see [Files that values point at](#files-that-values-point-at) |
+| `form-min`, `form-max` | The limits of a number. With a limit, the value must be a number, also without `form-type` |
+| `form-step` | The size of one step of a slider or knob, such as `0.05`. It does not limit the numbers that you can write |
+| `form-look` | `slider` or `knob`, for a number that has the two limits. Drag a knob up or down. Hold Shift for small steps. Double-click to get the initial value again |
+| `form-choices` | The permitted values, as a list, or with commas or line ends between them. `$(databases#subitems)` gives the names of the nodes in `databases` |
+| `form-pattern` | A regular expression that the full text must match, such as `[a-z][a-z0-9-]*`. Explain it to the user in `form-help`. An empty value must also match. A value that is not set does not have to match |
+| `form-names` | On a node, not on a value: the permitted names of the nodes in it. Write them in the same way as `form-choices` |
+| `form-each` | On a node: the path of the kind of all the nodes in it. Thus they do not need `isa`. If a node in it has a different kind, that kind must be of the kind in `form-each`. If the node also has `form-names`, a node with each name is there from the start. xfg does not store these nodes |
+| `form-kind` | The path of a kind. The value must be a node of that kind. Forms show the available nodes |
+| `form-unique` | `yes` or `true`: all the items of the list must be different |
+| `form-max-items` | The maximum number of items in the list. `1` together with `form-required` means exactly one item. xfg counts the items that you wrote. A role or a kind is one item, although many nodes can be of it |
+| `form-unique-in` | The path of a node, such as `sites`. The value at this place must be different for each node in it. For a list, xfg compares each item. The rule ignores kinds, and values that are not in that node |
+| `form-label` | A name to show for the value |
+| `form-required` | `yes` or `true`: you must set the value |
+| `form-readonly` | `yes` or `true`: the value of the kind applies. You cannot change it in the browser. If you set a different value in another way, xfg shows it as an error |
 
 ```sh
 xfg set 'kinds.web.port#form-type' int
@@ -550,46 +613,57 @@ xfg set 'kinds.web.port#form-required' yes
 xfg check                                    # lists what breaks its rules, and fails if anything does
 ```
 
-A value that is a number has to stay one, and `true` or `false` is a choice of the two, without a rule. In a list each item
-has to follow the rule, and a form has an item on each line, or boxes to tick when there are choices.
+Some rules apply automatically. A number must stay a number. For `true` or `false`, those two are the permitted values.
+In a list, each item must obey the rule. A form shows one item on each line. If there are permitted values, it shows
+checkboxes.
 
-A reference in a rule is seen from the value that has the rule, so `^` is the node that the value is in: `form-max = "$(^.memory)"` is the
-`memory` beside it.
+xfg reads a reference in a rule from the value that has the rule. Thus `^` is the node that contains the value:
+`form-max = "$(^.memory)"` uses the `memory` in the same node.
 
-The browser makes a fitting field of it, refuses a value that breaks its rule, and lists what is left under
-"To fix". `xfg set` says so when the value breaks its rule or can't be worked out, but saves it all the same, and so does any
-command that makes something wrong elsewhere, such as a service that no longer fits on its host. `xfg gen`
-writes nothing until it is put right. `xfg check` also tells when the files can't be made for another reason, such as a `%fail`, and
-`xfg gen` tells all that `xfg check` does, on stderr. What a
-kind itself lacks is not listed, since that is for the nodes of the kind to fill in. The same goes for a rule that can't be worked
-out in a kind or a role because of that, and for what is worked out there and is empty.
+### When a value breaks a rule
 
-A role is there for others to be of. When a value that is worked out in it breaks a rule, but none does in what is of the role,
-`check` and `gen` tell of it, and it stops nothing. When it breaks the rule there too, it is only listed there.
-What is wrong only because another value has to be set isn't listed: it is right, or listed, once that is set.
+- **The browser** makes the correct type of field, and refuses a value that breaks its rule. "To fix" shows the values
+  that you must correct.
+- **`xfg set`** saves the value, and tells you if it breaks its rule or if xfg cannot calculate it. Each command also
+  tells you if it causes a problem at a different place. An example is a service that is too large for its host.
+- **`xfg gen`** does not write files until you correct the values. It shows all the messages of `xfg check` on stderr.
+- **`xfg check`** also tells you if there is a different reason that xfg cannot make the files, such as a `%fail`.
 
-`xfg check` also lists each value that can't be worked out, and ends with 1 then. `xfg gen` lists it too, but still makes the files and
-ends with 0 if no template reads it. When a template sets something that the value refers to, with `%set` or `%include:..|NAME=..%`, it isn't listed.
+xfg does not show the values that are missing in a kind, because the nodes of the kind must set them. It also does not
+show a rule in a kind or a role that needs such a value. The same applies to a calculated value that is empty there.
 
-A node can have more in it than its kind says, for a template to ask for with `%ifdef:`. But when the kind doesn't
-have a name, and nothing reads it either, it is often written wrong. `xfg check`, `xfg gen` and "To fix" tell of those too:
+A role is a node that other nodes are of. Sometimes a calculated value breaks a rule in the role, but not in the nodes
+of the role. Then `check` and `gen` show it, but it does not stop them. If the value also breaks the rule in those
+nodes, xfg shows it only there. If a value is incorrect only because a different value is not set, xfg does not show it.
+After you set the other value, the first value is correct, or xfg shows it.
+
+`xfg check` also shows each value that xfg cannot calculate, and gives exit code 1. `xfg gen` shows it too. But if no
+template reads the value, `xfg gen` makes the files and gives exit code 0. If a template sets the necessary data with
+`%set` or `%include:..|NAME=..%`, xfg does not show the value.
+
+### Names that are possibly incorrect
+
+A node can contain more nodes than its kind. A template can look for them with `%ifdef:`. But if the kind does not have
+the name, and nothing reads it, the name is possibly incorrect. `xfg check`, `xfg gen` and "To fix" show these names:
 
 ```
 site.shop.prot: perhaps a mistake: kinds.web has no 'prot', and nothing reads it. Did you mean 'port'?
 ```
 
-The same goes for a rule that is written wrong, since it would silently do nothing:
+The same applies to a rule with an incorrect name, because that rule has no effect:
 
 ```
 kinds.web.port#form-mni: perhaps a mistake: there is no rule 'form-mni', and nothing reads it. Did you mean 'form-min'?
 ```
 
-`xfg unset 'kinds.web.port#form-mni'` takes it away. An attribute called `min` is told of too. One of your own is not, unless it begins with `form-` or looks like a rule, and no
-template or value mentions it.
+`xfg unset 'kinds.web.port#form-mni'` removes it. xfg also tells you about an attribute with the name `min`. It does not
+tell you about your own attributes. There are two exceptions: a name that starts with `form-`, and a name that is almost
+the same as a rule, if no template or value contains it.
 
-That breaks no rule, so it doesn't make `xfg check` fail. `xfg set`, `isa`, `do` and `try` say it right away about a name that looks
-like one that the kind has, or like a rule. "Nothing reads it" means that no template and no value mentions the name, and that it ends up in no
-file. To allow only some names, and have others fail, use `form-names`.
+These names do not break a rule. Thus they do not cause an error in `xfg check`. If the name is almost the same as a
+name in the kind or a rule, `xfg set`, `isa`, `do` and `try` tell you immediately. "Nothing reads it" means that no
+template and no value contains the name, and that no file uses it. To permit only some names, use `form-names`. Then
+other names are errors.
 
 ## In the browser
 
@@ -598,78 +672,99 @@ blood build xfg.web.main -o xfg-web
 ./xfg-web                                    # http://localhost:8391/, with $XFG_DB or xfg.db
 ```
 
-`xfg-web` is a program of its own, in [`web`](../web), on top of the same code. It shows each value with where it
-comes from, set here or inherited, and what it works out to. Editing an inherited value sets it here, and "Use
-inherited" takes that away again. Every edit is a change that `undo` can take back, here or with `xfg`. Both
-can be used at the same time: a save is refused if the value was changed after the page was loaded. All that was
-changed on a page is saved together, as one change, and the page asks before it is left with something unsaved.
+`xfg-web` is a different program, in [`web`](../web), that uses the same code. It shows each value, its result, and
+where it comes from. A value is set at this place, or it is inherited. If you edit an inherited value, you set the value
+only here. "Use inherited" removes your value. You can undo each change in the browser or with `xfg`.
 
-It answers only to this computer and has no login. A value that depends on what a template sets can't always be
-worked out on a page.
+You can use the two programs at the same time. If a value changed after you opened the page, the editor does not save
+your value. The editor saves all the changes on a page together, as one change. If there are changes that you did not
+save, the page asks before you leave it.
 
-"Files" lists what `gen` would write and which templates each file comes from. Templates are edited there too,
-and what the files become is shown while you type. "Preview" next to a value does the same for a value: it
-makes the change, generates everything, shows the lines that differ, and takes the change back. Nothing is
-saved until "Save", and the files themselves are written only by `xfg gen`, or by ["Generate"](#writing-the-files-from-the-browser).
+The editor accepts connections only from this computer, and has no login. If a value uses data that a template sets, a
+page cannot always calculate the value.
 
-"Download all as a zip" gives all files in one, the same as `xfg gen` would write, and named as the database. As with `gen`, nothing
-can be left to fix. What a script of `--script` does to the files afterwards is not in it.
+### Files, templates and previews
 
-A file whose name ends with `.md` is shown formatted, with its headings, lists and tables, and "Show as text" has it as it is
-written. HTML in it is not used, only shown, and a link tells where it leads when you point at it.
-A file whose name ends with `.svg` is drawn, and "Show as text" has the text to click in. Scripts in it are not run, and what it
-asks for from elsewhere is not fetched.
+"Files" shows the files that `gen` writes, and the templates of each file. You can also edit the templates there. The
+editor shows the new files while you write. "Preview" does the same for a value. It makes the change, makes all the
+files, shows the lines that are different, and removes the change. The editor saves nothing until you click "Save". Only
+`xfg gen` and ["Generate"](#writing-the-files-from-the-browser) write the files to the disk.
 
-Click anything in a file to see what made it: the value it comes from and where that is set, the node it was
-made for, the conditions it depends on, and the line of the template. What is underlined comes from the model.
-Everything else in the file from the same place is marked too. The other way around, "Where it ends up" on the
-page of a node lists every line, in all files, that is made of what is in it or is there because of it. For a
-kind, that includes what others inherit from it.
+"Download all as a zip" gives all the files in one zip file. They are the same files that `xfg gen` writes. The zip file
+has the name of the database. As for `gen`, you must first correct all the values. If you use `--script`, the zip file
+does not contain the changes that the script makes to the files.
 
-The value can be changed right there, beside the file. While you do, every line that changes is shown, in all
-files, and nothing is stored until "Save". An inherited value can be changed only here, or where it is
-inherited from, for all that inherit it. A name can be changed too, and then what refers to it is shown as
-well, with what you have to look at yourself.
+- **Markdown.** The editor shows a file with a name that ends with `.md` with its headings, lists and tables. It shows
+  HTML in the file as text. When you point at a link, you see its address.
+- **SVG.** The editor draws a file with a name that ends with `.svg`. It does not run scripts in the file, and does not
+  get data from other addresses.
+- "Show as text" shows the text of these files. You can click that text.
 
-So can the line of the template that wrote it, which may become several lines or be removed. Empty lines can be clicked too. It says how many times that line
-is written, since a change to it reaches all of them. A line that the files can't be made with is refused.
+The editor shows colours in files, previews and templates if [highlight.js](https://highlightjs.org) knows the language.
+The end of the file name gives the language. In a template, tags and references have their own colours. That script is a
+part of `xfg-web`. `sh web/highlight.sh VERSION` gets a different version of it.
 
-"Why it is here" has the loops, conditions and includes that the text is inside of, the outermost first. Open one
-to change it, or to take it away with the line that ends it.
+### Click text in a file
 
-What a text is made for can be removed there too, and so can a value that is set at that place. First it shows what
-goes away in every file, and what still refers to it. If the files need it, it can be removed all the same, and
-"To fix" then lists what is wrong. Each value there has its field, and those that are changed are saved together.
+Click text in a file to see what made it:
 
-"Show lines that are left out", above a file, puts in what conditions and empty loops leave out, in grey and as the
-template has it. Click one to see what left it out, and to set the value that it waits for.
+- The value that it comes from, and where that value is set
+- The node that the text is for
+- The conditions that have an effect on the text
+- The line of the template
 
-A loop can be given another node to go through: open it, name the new one and say what kind it is. It asks for what
-that kind requires, and shows what the new one adds to every file. Choices start as they are in the one beside it.
+Text with a line below it comes from the model. The editor also marks the other text that comes from the same location.
+"Where it ends up", on the page of a node, gives the opposite information. It shows each line, in all files, that comes
+from the node or is there because of the node. For a kind, this includes the nodes that inherit from it.
 
-`src/origin.blood` works out where each part of a file comes from, only when that is asked for.
+**Change the value.** You can do this adjacent to the file. The editor shows each line that changes, in all files, and
+saves nothing until you click "Save". You can change an inherited value only here, or at its source for all the nodes
+that inherit it. You can also change a name. Then the editor shows everything that refers to the name, and the items
+that you must examine.
 
-Files, the lines a preview shows, and templates in the editor have colours when the name of the file ends with
-something [highlight.js](https://highlightjs.org) knows. In a template, tags and references have their own.
-That script is part of `xfg-web`; `sh web/highlight.sh VERSION` fetches another version of it.
+**Change the template.** You can change the line of the template that wrote the text. You can replace it with more than
+one line, or remove it. You can also click an empty line. The editor shows how many times the template writes that line,
+because a change has an effect on all of them. If xfg cannot make the files with the new line, the editor refuses it.
 
-The tabs are at the top of every page, with the one that a page belongs to marked, and "To fix" has how much there is. "Add a value" on a
-node's page puts something in it.
+**See why the text is there.** "Why it is here" shows the loops, conditions and includes that contain the text, with the
+outermost first. Open one to change it. You can also remove it together with its end tag.
 
-At the left of a node's page is the whole model as a tree, as it is stored, and at the left of a file or a template are all of
-them in their folders. What the page is about is marked and open, and what else is open stays so while you go around.
+**Remove a node.** You can remove the node that a text is for, or a value that is set at that place. The editor first
+shows what it removes from each file, and what refers to the node. You can remove the node although the files need it.
+Then "To fix" shows the errors. Each value there has a field, and you can save all the changed values together.
 
-The [pages that the model describes](#pages-that-the-model-describes) have tabs of their own, before the others. Lists with the same `tab` are together in one, and
-those without it are in the first, which is called what `ui.title` says. At the left of these pages is what is in the tab: each
-list with its nodes, the one that the page is about marked, and `+` to add one. The title of a list leads to all of it as a table.
+**See the lines that are not in the file.** "Show lines that are left out" is above the file. It shows, in grey, the
+lines that conditions and empty loops removed. Click a line to see what removed it, and to set the value that it needs.
 
-"Change this node" on a node's page renames it, sets its kind, moves it among the nodes beside it, or
-deletes it with all that is in it. Renaming and deleting always show first what follows and which files change.
+**Add a node to a loop.** Open the loop, give the name of the new node, and select its kind. The editor asks for the
+values that the kind requires. It shows what the new node adds to each file. The initial selections are the same as in
+the adjacent node.
+
+`src/origin.blood` finds where each part of a file comes from. It does this only when it is necessary.
+
+### Find your way
+
+The tabs are at the top of each page. The current tab has a mark. "To fix" shows the number of errors. "Add a value", on
+the page of a node, puts a new value in the node.
+
+On the left of the page of a node is the full model as a tree. It shows the stored data. On the left of a file or a
+template are all the files or templates in their folders. The current item is open and has a mark. Folders that you open
+stay open.
+
+The [pages that the model describes](#pages-that-the-model-describes) have their own tabs, before the other tabs. Lists
+with the same `tab` are together in one tab. Lists without `tab` are in the first tab, and `ui.title` gives the name of
+that tab. On the left of these pages are the lists of the tab, with their nodes. The current node has a mark. `+` adds a
+node. Click the name of a list to see the full list as a table.
+
+"Change this node" is on the page of a node. Use it to give the node a new name, set its kind, move it or delete it. The
+editor also deletes all the nodes in it. Before you give a new name or delete, the editor always shows the effect on the
+model and the files.
 
 ### Pages that the model describes
 
-The model can also describe pages for those who shouldn't have to know it, in a node called `ui`. The first tabs then show those, and
-the model itself is under "Model". Each node in `ui` is a list of what is in a place, or a page about one place. The shortest is this:
+Some users do not have to know the model. The model can describe pages for them, in a node with the name `ui`. The first
+tabs show those pages, and the model is in the tab "Model". Each node in `ui` is a list of the nodes in a place, or a
+page about one place. This is the shortest description:
 
 ```
 ui {
@@ -679,40 +774,41 @@ ui {
 }
 ```
 
-Each node in the list has a page with a form for its values, where the [`form-` rules](#rules-for-values) say what they are called and
-what there is to choose from: `form-kind = "kinds.source"` gives a choice of the nodes of that kind.
+Each node in the list has a page with a form for its values. The [`form-` rules](#rules-for-values) give the names of
+the values and the permitted values. For example, `form-kind = "kinds.source"` lets the user select one of the nodes of
+that kind.
 
-These are for `ui` itself:
+These settings are for `ui`:
 
-| In `ui` | Says |
+| In `ui` | Function |
 |---|---|
-| `title` | what the first tab is called; `Overview` without it |
-| `intro` | a text at the top of that tab |
+| `title` | The name of the first tab. Without it, the name is `Overview` |
+| `intro` | A text at the top of that tab |
 
-And these for each list in it:
+These settings are for each list in `ui`:
 
-| Setting | Says |
+| Setting | Function |
 |---|---|
-| `of` | the place whose nodes are listed |
-| `at` | instead of `of`: one place, which gets a page of its own |
-| `title`, `help` | what the list is called, and a line about it. Without `title` its name is used: `list_screen` is "List screen" |
-| `tab` | the tab it is in. Lists with the same one are together, and those without it are in the first |
-| `heading` | the value that each node is called by, such as `title`, instead of its name |
-| `show` | the values that are columns in the list, with commas between them |
-| `fields` | the values on the page of each, in that order. Without it, all are there that aren't `form-readonly` |
-| `skip` | names to leave out |
-| `order` | `yes`: each page has a choice of what it comes before |
-| `new` | the kind that "Add" makes. If other kinds beside it are kinds of it, those are offered instead. `plain` makes a node of no kind. Without `new` or `new_from`, nothing can be added |
-| `new_from`, `new_inside` | instead of `new`: a place where each node is a kind to offer, or has one at the path `new_inside` |
-| `naming` | how something new gets its name. `letters`: its kind and a letter, `bandA`, `bandB`. `letter`: only the letter. `kind`: as its kind, so there can be one of each. Without it, the page asks |
-| `name_help` | what to write as the name, where the page asks |
-| `inside` | lists within each node, described in the same way. Their `of` and `at` start at that node, and `this` is the node itself |
-| `for` | in `inside`: only for nodes of these kinds, with commas between them |
-| `pick` | instead of `new`: boxes to tick, one for each node in that place. What is ticked becomes a node in `of` with the same name |
-| `pick_level` | boxes too, for the nodes of another list, given as its path in `ui`. What is ticked becomes a value in `of`, with a letter as its name |
-| `pick_within` | with `pick_level`: a list that both are inside of. Only what is in the same node of that is offered |
+| `of` | The place that contains the nodes of the list |
+| `at` | An alternative to `of`: one place, which gets its own page |
+| `title`, `help` | The name of the list, and a line of text about it. Without `title`, the list uses the name of its node: `list_screen` becomes "List screen" |
+| `tab` | The tab of the list. Lists with the same tab are together. Lists without it are in the first tab |
+| `heading` | The value to show as the name of each node, such as `title` |
+| `show` | The values that are columns in the list, with commas between them |
+| `fields` | The values on the page of each node, in that sequence. Without it, the page shows all the values that are not `form-readonly` |
+| `skip` | The names that the list does not show |
+| `order` | `yes`: on each page, the user can select the node that comes after this node |
+| `new` | The kind that "Add" makes. If there are other kinds of that kind in the same place, the user selects one of those. `plain` makes a node without a kind. Without `new` or `new_from`, the user cannot add a node |
+| `new_from`, `new_inside` | An alternative to `new`: a place where each node is a kind that the user can select, or has a kind at the path `new_inside` |
+| `naming` | How a new node gets its name. `letters`: its kind and a letter, `bandA`, `bandB`. `letter`: only the letter. `kind`: the name of its kind, thus there can be only one node of each kind. Without it, the page asks for the name |
+| `name_help` | The help text for the name, when the page asks for it |
+| `inside` | Lists in each node, with the same settings. The paths in their `of` and `at` start at that node, and `this` is the node |
+| `for` | In `inside`: shows the list only for nodes of these kinds, with commas between them |
+| `pick` | An alternative to `new`: checkboxes, one for each node in that place. If the user selects one, xfg makes a node in `of` with the same name |
+| `pick_level` | Also checkboxes, for the nodes of a different list. Give the path of that list in `ui`. If the user selects one, xfg makes a value in `of` with a letter as its name |
+| `pick_within` | With `pick_level`: a list that contains the two lists. The checkboxes show only the nodes that are in the same node of that list |
 
-This model of a festival uses all of them. `xfg import DIR` reads it from `DIR/model.xfg`:
+This model of a festival uses all the settings. `xfg import DIR` reads it from `DIR/model.xfg`:
 
 ```xfg
 kinds {
@@ -807,17 +903,18 @@ ui {
 }
 ```
 
-The page of a concert then has its values, the boxes of `genres` and `clashes`, the list of `guests` since it is a band, and what it
-comes before:
+The page of a concert then shows its values, and the checkboxes of `genres` and `clashes`. It shows the list of
+`guests`, because this concert is a band. It also shows the concert that comes after it:
 
 <picture>
   <source srcset="img/festival-dark.png" media="(prefers-color-scheme: dark)">
   <img src="img/festival-light.png" width="810" alt="The page of the concert The Reeds, in the tab Festival, with a tab Places beside it. It has fields for title, start and stage, boxes for genres and for what is at the same time, a list of guests, and a choice of what it comes before.">
 </picture>
 
-Values and boxes on a page are saved together, as one change, and the page asks before it is left with something unsaved. Choices
-that depend on another value follow it while the page is filled in. [`examples/astros`](../examples/astros) and
-[`examples/complete_demo`](../examples/complete_demo) have such pages too.
+The page saves its values and checkboxes together, as one change. If there are changes that you did not save, the page
+asks before you leave it. If the permitted values of a field use a different value, they change while the user fills in
+the form. [`examples/astros`](../examples/astros) and [`examples/complete_demo`](../examples/complete_demo) also have
+pages of this type.
 
 ### Writing the files from the browser
 
@@ -826,65 +923,78 @@ that depend on another value follow it while the page is filled in. [`examples/a
 ./xfg-web --out DIR --script FILE            # a shell script writes it: sh FILE DIR
 ```
 
-"Generate" shows how the files in DIR would change, and writes them when you say so. It waits until "To fix" is
-empty: values that break their rules, and whatever keeps the files from being made. A script is for when there
-is more to do than `xfg gen` does. It is given the folder, with `XFG_DB` and `XFG` set, and is run on a temporary
-one first to see what it would write.
+"Generate" shows how the files in DIR will change. It writes them after you confirm. First, "To fix" must be empty. It
+shows the values that break their rules, and other problems that prevent the files.
+
+Use a script if `xfg gen` is not sufficient. The script gets the folder as its argument, and `XFG_DB` and `XFG` are set.
+`xfg-web` first runs the script on a temporary folder, to see which files it writes.
 
 ```sh
 ./xfg-web --out DIR --text DIR               # and the model and templates as text, for Git
 ```
 
-With `--text`, which also works alone, "Generate" writes `model.xfg`, `entry/` and `include/` to that folder, and
-shows how they would change first. Other things in it, such as pictures, are left alone. The database remembers what
-it wrote. When someone else has changed the text since, as after a `git pull`, the page lists what they changed, and
-"Take their changes" puts that in the database, as one change that can be undone. Values, notes, kinds, the order of
-nodes and whole templates are compared one by one with what is in the database, so it only asks about what was changed
-in both. A node that got another name in the text is one that went away and one that is new. The text isn't replaced
-without asking while there is something in it to take.
+With `--text`, "Generate" writes `model.xfg`, `entry/` and `include/` to that folder. It first shows how they will
+change. It does not change other files in the folder, such as pictures. You can use `--text` with or without `--out`.
 
-All of these are chosen when `xfg-web` starts, and no page can change them.
+The database keeps a record of the text that it wrote. If a different person changed the text after that, the page shows
+those changes. This can occur after a `git pull`. "Take their changes" puts them in the database as one change, which
+you can undo. The editor compares each value, note, kind, position and template with the database. Thus it asks you only
+about the items that changed on the two sides. If a node has a new name in the text, the editor sees one removed node
+and one new node. If the text contains changes that are not in the database, the editor asks before it replaces the
+text.
+
+You set all these options when you start `xfg-web`. A page cannot change them.
 
 ## Files that values point at
 
-A value with `form-type` `file` holds the path of a file, from the folder that the database is in. In the
-browser, "Choose…" beside it lists what is there. A template can use the path, and the text of the file:
+If the `form-type` of a value is `file`, the value is the path of a file. The path starts at the folder of the database.
+In the browser, "Choose…" shows the available files. A template can use the path, and the text of the file:
 
 ```sh
 xfg set 'page.body#form-type' file
 xfg set page.body texts/welcome.html
 ```
 
-`$(page.body)` is `texts/welcome.html`, and `$(page.body#content)` is what is in it, without the last end of line.
-References in the file are not followed. `$(json:page.body#content)` writes it for a language, as with any
-other value. A list can have files too, and `%block:page.parts%` then gives `$(this#content)` of each.
+`$(page.body)` is `texts/welcome.html`. `$(page.body#content)` is the text of the file, without the last line end. xfg
+does not replace references in that text. `$(json:page.body#content)` writes the text for a language, the same as for
+other values. A list can also contain files. Then `%block:page.parts%` gives `$(this#content)` for each file.
 
-Only files that such a value points at are read, up to 1 MB each, and never any outside the folder by way of `..` or a full
-path. `xfg check` and "To fix" list those that aren't there. The files are not part of the database: an
-export doesn't have them, and undo doesn't bring back what was in them.
+xfg reads only the files that such a value points at. The maximum size is 1 MB for each file. xfg does not read files
+outside the folder: it refuses `..` and full paths. `xfg check` and "To fix" show the files that do not exist. The files
+are not a part of the database. Thus an export does not contain them, and undo does not change their contents.
 
 ## History
 
-Each command that changes something is one change in the database. `xfg log` lists them, newest first, and
-`xfg log PATH` those at or below a path. `xfg undo` takes back the latest one and `xfg redo` makes it again,
-until something else is changed. Both say what they did and how things are after it. Undo refuses if the same rows were changed with another SQLite tool since.
-An export has no history.
+Each command that changes data is one change in the database. `xfg log` shows the changes, with the newest first.
+`xfg log PATH` shows the changes at a path and below it. `xfg undo` removes the last change. `xfg redo` makes it again,
+until you make a different change. The two commands tell you what they did, and show the new condition. If a different
+SQLite tool changed the same rows, undo stops and does not change them. An export does not contain the history.
 
 ## Upgrades
 
-A database made by any earlier xfg is upgraded when a newer one first opens it: completely, or not at all.
-An older xfg refuses it from then on; to go back, `export` with the new one and `import` with the old, which can't read what it
-doesn't know: numbers, `true` and `false` without quotes came with version 3, and lists with 4. Version 5 remembers the text that was last written. The
-steps are in [`src/migrate.blood`](../src/migrate.blood), which says how to add one. New databases go through the same steps, and
-the tests start from every version there has been.
+A new version of xfg upgrades an old database when it opens it. It does the full upgrade or no upgrade. After that, the
+old version of xfg cannot open the database.
+
+To go back to an old version, `export` with the new version and `import` with the old version. The old version cannot
+read the data types that it does not know:
+
+- Version 3 of the database added numbers, `true` and `false` without quotes.
+- Version 4 added lists.
+- Version 5 added the record of the text that xfg wrote last.
+
+The steps are in [`src/migrate.blood`](../src/migrate.blood). That file also tells you how to add a step. New databases
+go through the same steps. The tests start from each version.
 
 ## Text
 
-`export` writes `model.xfg`, `entry/` and `include/` for Git or bulk edits, with a folder for each `/` in the
-name of a template; `import` reads them into an
-empty database. The database is the original, and the text a copy. `import` also reads the model
-files of the original xfg, once they are UTF-8 (`iconv -f ISO-8859-1 -t UTF-8`).
+`export` writes `model.xfg`, `entry/` and `include/`. Use them with Git, or to make many changes. If the name of a
+template contains `/`, `export` makes a folder. `import` reads the files into an empty database. The database is the
+primary data, and the text is a copy.
 
-`xfg-web --text DIR` writes the same text to a folder that can have other things in it, see [above](#writing-the-files-from-the-browser).
+`import` also reads the model files of the original xfg. First change their encoding to UTF-8
+(`iconv -f ISO-8859-1 -t UTF-8`).
 
-Comments in a model file become [notes](#notes), and notes are written as comments.
+`xfg-web --text DIR` writes the same text to a folder that can contain other files. See [Writing the files from the
+browser](#writing-the-files-from-the-browser).
+
+Comments in a model file become [notes](#notes), and `export` writes notes as comments.
