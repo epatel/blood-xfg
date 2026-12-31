@@ -4,6 +4,7 @@
 exclude = [
     "src/commands.blood",
     "web/src/highlight.blood",
+    "docs/demo/*",
     "examples/astros/lib/*",
     "examples/astros/android/*",
     "examples/astros/ios/*",

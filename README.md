@@ -77,7 +77,8 @@ Values come from both. This goes on in the same database:
 
 All of them are run as tests by `make check`, and each has a `test.sh` that runs it alone, such as
 `sh examples/codegen/test.sh`. `sh examples/complete_demo/tour.sh` goes through all commands, and
-`sh examples/astros/generate.sh` writes the app's `lib/`.
+`sh examples/astros/generate.sh` writes the app's `lib/`. Try the [drum machine](https://epatel.github.io/blood-xfg/demo/drums/), the
+[recipes](https://epatel.github.io/blood-xfg/demo/recept/) and the [astronauts](https://epatel.github.io/blood-xfg/demo/astros/) in a browser; `sh docs/demo.sh` builds those pages.
 
 | | |
 |---|---|
