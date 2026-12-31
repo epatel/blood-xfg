@@ -14,13 +14,15 @@ menu:
 	echo "7 make tools_update         - update the agent tools, then show what changed"
 	echo "8 make update_phony         - update .PHONY in Makefile"
 	echo "9 make badges               - score the code with aihealth, and draw the badges of the README and the guide"
+	echo "10 make mac                 - build wrappers/macos/build/xfg.app, the editor as a Mac app"
+	echo "11 make mac_test            - build the Mac app, and test how it starts and stops the editor"
 
 select:
 	read -p ">>> " P ; "$(MAKE)" --no-print-directory menu | grep "^$$P " | cut -d ' ' -f2-3 | bash
 
 .SILENT:
 
-.PHONY: info menu select check test build web commands tools tools_update update_phony badges
+.PHONY: info menu select check test build web commands tools tools_update update_phony badges mac mac_test
 
 # One build is shared by the scripts, which then run at the same time.
 check: test
@@ -67,3 +69,9 @@ update_phony:
 
 badges:
 	python3 docs/badges.py
+
+mac:
+	sh wrappers/macos/build.sh
+
+mac_test:
+	sh wrappers/macos/test.sh

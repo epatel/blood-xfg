@@ -153,6 +153,9 @@ details.
 
 The editor accepts connections only from this computer, and has no login.
 
+On a Mac, you can also have the editor as an app with its own windows. `make mac` builds it. See
+[`wrappers/macos`](wrappers/macos/README.md).
+
 ## Work on xfg
 
 xfg is written in [Blood](https://github.com/anomalyco/blood) 0.0.25. The two are early versions, before 1.0. `make`

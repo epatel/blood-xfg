@@ -672,6 +672,8 @@ blood build xfg.web.main -o xfg-web
 ./xfg-web                                    # http://localhost:8391/, with $XFG_DB or xfg.db
 ```
 
+On a Mac, [`wrappers/macos`](../wrappers/macos/README.md) puts this editor in an app.
+
 `xfg-web` is a different program, in [`web`](../web), that uses the same code. It shows each value, its result, and
 where it comes from. A value is set at this place, or it is inherited. If you edit an inherited value, you set the value
 only here. "Use inherited" removes your value. You can undo each change in the browser or with `xfg`.
