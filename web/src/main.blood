@@ -102,7 +102,7 @@ pub fn main() -> u8 {
             }
             // The folder of the files is replaced as a whole.
             if !o.out.is_empty() && !o.text.is_empty() && overlap(whole(o.out), whole(o.text)) {
-                fail xfg.error(.Refused, "the text and the files need folders apart from each other")
+                fail xfg.error(.Refused, "the text and the files must be in separate folders")
             }
             serve(db, o.port, Setup { out: whole(o.out), script: whole(o.script), text: whole(o.text), db: whole(db), xfg: xfg_beside(), temp: std.sys.temp_dir() })?
             0

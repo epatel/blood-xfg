@@ -18,7 +18,7 @@ pub layer NoTarget: Target {
     fn out() -> str { "" }
     fn script() -> str { "" }
     fn text() -> str { "" }
-    fn run(dir: str) -> str { "there is no script to write '$dir' with" }
+    fn run(dir: str) -> str { "there is no script that writes '$dir'" }
     fn spare() -> str { "" }
 }
 
@@ -56,7 +56,7 @@ pub layer Into(s: Setup): Target needs { std.sys.Process, std.sys.Clock } {
         } catch {
             std.sys.Nonzero { output } => {
                 let said = "${output.stdout}\n${output.stderr}".trim().clone()
-                if said.is_empty() { "it failed, and said nothing" } else { said }
+                if said.is_empty() { "it had an error, but gave no message" } else { said }
             }
             std.sys.IoError { kind, path } => "$path: $kind"
         }
@@ -215,8 +215,8 @@ fn taking_name(x: xfg.Taking) -> str {
 /// What someone else changed in the text, and a way to take that into the database.
 fn take_part(mut b: html.Buffer, f: Frame, c: TextCopy) -> () {
     if !c.trouble.is_empty() {
-        b.element("h2", [], "Someone else has changed the text")
-        b.element("p", [("class", "wrong")], "It can't be taken into the database: ${c.trouble}")
+        b.element("h2", [], "The text has changes that are not in the database")
+        b.element("p", [("class", "wrong")], "xfg cannot read the text into the database: ${c.trouble}")
         return
     }
     if !c.lost {
@@ -225,8 +225,8 @@ fn take_part(mut b: html.Buffer, f: Frame, c: TextCopy) -> () {
     let .Some(m) = c.merge else {
         return
     }
-    b.element("h2", [], "Someone else has changed the text")
-    b.element("p", [], "This is what they changed since it was last written from here. Taking it is one change, which can be undone.")
+    b.element("h2", [], "The text has changes that are not in the database")
+    b.element("p", [], "These changes came after the editor last wrote the text. If you take them, they are one change in the history. You can undo it.")
     b.open("form", [("method", "post"), ("action", "/take"), ("class", "take")])
     hidden(mut b, "id", latest(f))
     hidden(mut b, "text", text_mark(c.there))
@@ -245,7 +245,7 @@ fn take_part(mut b: html.Buffer, f: Frame, c: TextCopy) -> () {
             pick_side(mut b, x)
         }
     }
-    b.element("button", [], "Take their changes")
+    b.element("button", [], "Take these changes")
     b.close("form")
 }
 
@@ -263,12 +263,12 @@ fn model_takings(m: xfg.Merge) -> Vec<xfg.Line> {
     out
 }
 
-/// Asks which to have of something that was changed here too.
+/// Asks which to have of something that also changed in the database.
 fn pick_side(mut b: html.Buffer, x: xfg.Taking) -> () {
     b.open("fieldset", [])
-    b.element("legend", [], "${taking_name(x)} was changed here too")
+    b.element("legend", [], "${taking_name(x)} also changed in the database")
     show_lines(mut b, taking_lines(x))
-    for way in [("mine", "Keep what is here"), ("theirs", "Take theirs")] {
+    for way in [("mine", "Keep the version in the database"), ("theirs", "Take the version in the text")] {
         labelled(mut b, [("type", "radio"), ("name", "pick.${x.fact}"), ("value", way.0.clone()), ("required", "")], way.1)
     }
     b.close("fieldset")
@@ -278,7 +278,7 @@ fn pick_side(mut b: html.Buffer, x: xfg.Taking) -> () {
 fn take_changes(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.sys.Fs, Target } fails { sql.Error, xfg.Error } {
     let c = text_copy()?
     if text_mark(c.there) != text_in(form, "text") {
-        fail xfg.error(.Refused, "the text in '${Target.text()}' was changed meanwhile; look at it again first")
+        fail xfg.error(.Refused, "the text in '${Target.text()}' changed after you opened the page. Look at it again first")
     }
     if !c.trouble.is_empty() {
         fail xfg.error(.Refused, c.trouble)
@@ -296,7 +296,7 @@ fn take_changes(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.
     } }?
 }
 
-/// Of what was changed here too, what is to be as they have it. Each has to be chosen.
+/// Of what also changed in the database, what is to be as they have it. Each has to be chosen.
 fn picked_theirs(m: xfg.Merge, form: Vec<(str, str)>) -> Vec<str> fails { xfg.Error } {
     let out: Vec<str> = []
     for x in [x.clone() for x in m.takings if x.both] {
@@ -304,7 +304,7 @@ fn picked_theirs(m: xfg.Merge, form: Vec<(str, str)>) -> Vec<str> fails { xfg.Er
         if way == "theirs" {
             out.push(x.fact.clone())
         } else if way != "mine" {
-            fail xfg.error(.Refused, "${taking_name(x)} was changed here too; choose which to have")
+            fail xfg.error(.Refused, "${taking_name(x)} also changed in the database. Choose the version to keep")
         }
     }
     out
@@ -315,13 +315,13 @@ fn text_part(mut b: html.Buffer, c: TextCopy) -> () {
     b.element("h2", [], "The model as text")
     let list = xfg.differences(c.there, c.next)
     if list.is_empty() {
-        b.element("p", [], "It is what is in the database.")
+        b.element("p", [], "The text is the same as the database.")
         return
     }
     if c.lost && c.last.is_empty() {
-        b.element("p", [("class", "wrong")], "This text wasn't written from this database. What it says that the database doesn't is lost when it is replaced.")
+        b.element("p", [("class", "wrong")], "The text did not come from this database. If you replace it, you lose the data that is not in the database.")
     } else if c.lost {
-        b.element("p", [("class", "wrong")], "What someone else changed is lost when the text is replaced by this:")
+        b.element("p", [("class", "wrong")], "If you replace the text, you lose the other changes in it. These are the differences:")
     }
     changed_files(mut b, list)
 }
@@ -331,9 +331,9 @@ fn generate_page(f: Frame, x: ToFix, c: TextCopy, done: bool) -> html.Html needs
     begin(mut b, f)
     b.element("h1", [], "Generate")
     if Target.out().is_empty() && Target.text().is_empty() {
-        b.element("p", [], "To write the files from here, start xfg-web with the folder they go to:")
+        b.element("p", [], "To write the files from the editor, start xfg-web with the folder for the files:")
         b.element("pre", [], "xfg-web --out DIR\nxfg-web --out DIR --script FILE\nxfg-web --out DIR --text DIR")
-        b.element("p", [("class", "help")], "FILE is a shell script that is given DIR and writes it, when there is more to do than xfg gen does. With --text the model and templates are written too, for Git.")
+        b.element("p", [("class", "help")], "FILE is a shell script that gets DIR and writes the files to it. Use it if xfg gen is not sufficient. With --text, the editor also writes the model and the templates, for Git.")
         return end(move b)?
     }
     if !done {
@@ -342,7 +342,7 @@ fn generate_page(f: Frame, x: ToFix, c: TextCopy, done: bool) -> html.Html needs
     let n = count_to_fix(x)
     if n > 0 {
         b.open("p", [])
-        b.text("Nothing can be generated yet. There ${if n == 1 { "is 1 thing" } else { "are $n things" }} ")
+        b.text("You cannot generate the files yet. There ${if n == 1 { "is 1 thing" } else { "are $n things" }} ")
         b.element("a", [("href", "/problems")], "to fix")
         b.text(" first.")
         b.close("p")
@@ -369,7 +369,7 @@ fn generate_page(f: Frame, x: ToFix, c: TextCopy, done: bool) -> html.Html needs
 fn where_to(mut b: html.Buffer, done: bool) -> () needs { Target } {
     if !Target.out().is_empty() {
         b.open("p", [("class", "lead")])
-        b.text(if done { "The files are written to " } else { "The files go to " })
+        b.text(if done { "The files are now in " } else { "The files go to " })
         b.element("code", [], Target.out())
         if !Target.script().is_empty() {
             b.text(", with ")
@@ -380,7 +380,7 @@ fn where_to(mut b: html.Buffer, done: bool) -> () needs { Target } {
     }
     if !Target.text().is_empty() {
         b.open("p", [("class", "lead")])
-        b.text(if done { "The model is written as text to " } else { "The model goes as text to " })
+        b.text(if done { "The text of the model is now in " } else { "The text of the model goes to " })
         b.element("code", [], Target.text())
         b.text(".")
         b.close("p")
@@ -392,11 +392,11 @@ fn generate_form(mut b: html.Buffer, f: Frame, c: TextCopy) -> () needs { Target
     hidden(mut b, "id", latest(f))
     hidden(mut b, "text", text_mark(c.there))
     if c.lost {
-        labelled(mut b, [("type", "checkbox"), ("name", "replace"), ("value", "yes"), ("required", "")], "Replace the text that is there")
+        labelled(mut b, [("type", "checkbox"), ("name", "replace"), ("value", "yes"), ("required", "")], "Replace the current text")
     }
     b.element("button", [], "Generate")
     if !Target.script().is_empty() {
-        b.element("span", [], "The script may do more than is shown here, such as copying pictures.")
+        b.element("span", [], "The script can do more than this page shows. For example, it can copy pictures.")
     }
     b.close("form")
 }
@@ -407,9 +407,9 @@ fn files_part(mut b: html.Buffer, made: Vec<xfg.OutFile>) -> () needs { std.sys.
     let after = xfg.Made { files: would_be(made)?, wrong: "", at: "" }
     b.element("h2", [], "The files")
     if xfg.differences(before.files, after.files).is_empty() {
-        b.element("p", [], "The files there are what the model gives.")
+        b.element("p", [], "The files agree with the model.")
     } else {
-        b.element("p", [], "This is how the files there would change. What was written in them by hand is lost.")
+        b.element("p", [], "These are the changes to the files. You lose all manual changes in them.")
         effect(mut b, Turn { before, after }, "", "")
     }
 }
@@ -417,17 +417,17 @@ fn files_part(mut b: html.Buffer, made: Vec<xfg.OutFile>) -> () needs { std.sys.
 /// Writes the files and the text, unless there is something to fix.
 fn write_files(x: ToFix, form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.sys.Fs, Target } fails { sql.Error, xfg.Error } {
     if Target.out().is_empty() && Target.text().is_empty() {
-        fail xfg.error(.Refused, "xfg-web was started without a folder to write to")
+        fail xfg.error(.Refused, "xfg-web has no folder for the files. Give a folder when you start it")
     }
     if count_to_fix(x) > 0 {
-        fail xfg.error(.Refused, "there is something to fix first")
+        fail xfg.error(.Refused, "correct the problems in \"To fix\" first")
     }
     let c = text_copy()?
     if text_mark(c.there) != text_in(form, "text") {
-        fail xfg.error(.Refused, "the text in '${Target.text()}' was changed meanwhile; look at it again first")
+        fail xfg.error(.Refused, "the text in '${Target.text()}' changed after you opened the page. Look at it again first")
     }
     if c.lost && text_in(form, "replace").is_empty() {
-        fail xfg.error(.Refused, "someone else has changed the text in '${Target.text()}', and that would be lost")
+        fail xfg.error(.Refused, "the text in '${Target.text()}' has other changes. If you replace it, you lose them")
     }
     if !Target.out().is_empty() {
         write_made(x.made, Target.out())?

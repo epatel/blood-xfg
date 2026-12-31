@@ -32,7 +32,7 @@ test "the model is a tree beside the pages of its nodes" {
 test "files and templates are a tree beside their pages" {
     provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), NoTarget, Site(8391) } {
         sample()?
-        assert side_of(get("/files")).contains("No files are made now.")
+        assert side_of(get("/files")).contains("There are no files now.")
         xfg.put_template(xfg.Template { name: "web/all", entry: true, body: "%file:lib/a/x.txt%\nhi\n%endfile%\n%file:top.txt%\nhi\n%endfile%\n" })?
         let all = side_of(get("/files"))
         assert all.contains(">x.txt</a>") && all.contains(">top.txt</a>") && !all.contains(" open=") && !all.contains("aria-current")

@@ -36,7 +36,7 @@ fn another(t: xfg.Tree, holder: str, like: str, form: Vec<(str, str)>) -> Anothe
         kind = own.clone()
     }
     if !kind.is_empty() && !kinds.contains(kind) {
-        fail xfg.error(.Refused, "'$kind' can't be added to $holder")
+        fail xfg.error(.Refused, "you cannot add '$kind' to $holder")
     }
     let name = text_in(form, "name").trim().clone()
     // It needs some name to be worked out with.
@@ -102,17 +102,17 @@ fn another_form(mut b: html.Buffer, a: Another, id: str, back: Vec<(str, str)>) 
     for x in back {
         hidden(mut b, x.0, x.1)
     }
-    b.void_element("input", [("name", "name"), ("value", a.name.clone()), ("placeholder", "name of a new one"), ("aria-label", "Name of a new one in ${a.holder}"), ("required", ""), ("autocomplete", "off"), ("spellcheck", "false")])
+    b.void_element("input", [("name", "name"), ("value", a.name.clone()), ("placeholder", "name of the new node"), ("aria-label", "Name of the new node in ${a.holder}"), ("required", ""), ("autocomplete", "off"), ("spellcheck", "false")])
     if a.kinds.len() > 1 {
         b.element_with("select", { mut tag =>
             tag.attr("name", "kind")
-            tag.attr("aria-label", "What it is")
+            tag.attr("aria-label", "Kind of the new node")
         }, { mut b =>
             for k in a.kinds {
                 choice(mut b, k, k, k == a.kind)
             }
         })
-        b.element("button", [("formaction", "/another/form"), ("formnovalidate", ""), ("class", "refill")], "Show what this kind needs")
+        b.element("button", [("formaction", "/another/form"), ("formnovalidate", ""), ("class", "refill")], "Show the values that this kind needs")
     } else if !a.kind.is_empty() {
         hidden(mut b, "kind", a.kind)
     }
@@ -147,7 +147,7 @@ fn another_page(f: Frame, t: xfg.Tree, form: Vec<(str, str)>) -> html.Html fails
     b.element("p", [("class", "kind")], a.holder)
     another_form(mut b, a, "more", [(k.clone(), text_in(form, k)) for k in ["at", "near_name", "near_line"]])
     b.open("p", [])
-    b.element("a", [("href", link(f.at))], "Don't add it")
+    b.element("a", [("href", link(f.at))], "Do not add it")
     b.close("p")
     end(move b)?
 }
@@ -172,12 +172,12 @@ fn add_another(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.s
     let t = xfg.load_with_files()?
     let a = another(t, text_in(form, "place"), text_in(form, "like"), form)?
     if a.name.is_empty() {
-        fail xfg.error(.Refused, "it needs a name")
+        fail xfg.error(.Refused, "give it a name")
     }
     xfg.check_name(a.name)?
     let path = join(a.holder, a.name)
     if !xfg.sources(t, xfg.split_path(path)?).is_empty() {
-        fail xfg.error(.Refused, "there is a '$path' already")
+        fail xfg.error(.Refused, "'$path' already exists")
     }
     check_name_there(t, path)?
     xfg.open_change(if a.kind.is_empty() { "web: add $path" } else { "web: isa $path ${a.kind}" })?

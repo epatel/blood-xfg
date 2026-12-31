@@ -64,7 +64,7 @@ const addDial = field => {
   if (knob) {
     dial.className = 'knob';
     dial.tabIndex = 0;
-    dial.title = 'Drag up or down, with Shift for small steps. Double-click for what it was.';
+    dial.title = 'Drag up or down. Hold Shift for small steps. Double-click to get the previous value.';
     dial.append(drawing.svg);
     for (const [name, says] of [['role', 'slider'], ['aria-orientation', 'vertical'], ['aria-valuemin', min], ['aria-valuemax', max]]) dial.setAttribute(name, says);
     let from = null, at = 0;
@@ -122,7 +122,7 @@ const addTicks = area => {
     box.type = 'checkbox';
     box.value = item;
     text.textContent = said(item);
-    note.textContent = item.includes('$$(') ? 'refers to others' : 'not one of the choices';
+    note.textContent = item.includes('$$(') ? 'contains a reference' : 'not one of the choices';
     label.append(box, text, note);
     list.append(label);
   }

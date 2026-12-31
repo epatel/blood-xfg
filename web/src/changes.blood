@@ -15,7 +15,7 @@ fn typed_template(lib: Vec<xfg.Template>, form: Vec<(str, str)>) -> xfg.Template
     let stored = find_one(lib, name)
     let same = if stored is .Some(s) { known == (if s.entry { "entry" } else { "part" }) && s.body.replace("\r\n", "\n") == text_in(form, "was") } else { known.is_empty() }
     if !same {
-        fail xfg.error(.Refused, "the template $name was changed by someone else meanwhile")
+        fail xfg.error(.Refused, "the template $name changed after you opened the page")
     }
     let old = if stored is .Some(s) { s.body.clone() } else { "" }
     xfg.Template { name, body: with_ends(text_in(form, "value"), old), entry: text_in(form, "entry") == "yes" }
@@ -43,17 +43,17 @@ fn check_seen(t: xfg.Tree, form: Vec<(str, str)>, r: xfg.Ref) -> () fails { xfg.
         if xfg.shown(xfg.Value { text: f.value.clone(), kind: f.kind }).replace("\r\n", "\n") == text_in(form, "was") && xfg.path_of(t, f.node) == text_in(form, "from") {
             return
         }
-        fail xfg.error(.Refused, "${r.path} was changed by someone else meanwhile, to '${f.value}'")
+        fail xfg.error(.Refused, "${r.path} changed after you opened the page. It is now '${f.value}'")
     }
     if text_in(form, "from").is_empty() {
         return
     }
-    fail xfg.error(.Refused, "${r.path} was removed by someone else meanwhile")
+    fail xfg.error(.Refused, "${r.path} was removed after you opened the page")
 }
 
 fn check_writable(t: xfg.Tree, r: xfg.Ref) -> () fails { xfg.Error } {
     if xfg.rule_at(t, r)?.readonly {
-        fail xfg.error(.Refused, "${r.path} is read-only; change its form-readonly rule first")
+        fail xfg.error(.Refused, "${r.path} is read-only. Change its form-readonly rule first")
     }
 }
 
@@ -73,7 +73,7 @@ fn set_checked(r: xfg.Ref, value: str) -> () needs { sql.Db, std.sys.Fs, xfg.Hom
 fn check_change(next: Option<xfg.Change>, form: Vec<(str, str)>) -> () fails { xfg.Error } {
     let id = if next is .Some(c) { "${c.id}" } else { "" }
     if id != text_in(form, "id") {
-        fail xfg.error(.Refused, "something else was changed meanwhile; look at the history first")
+        fail xfg.error(.Refused, "there is a new change. Look at the history first")
     }
 }
 
@@ -200,10 +200,10 @@ fn add_place(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.sys
     let parts = xfg.split_path(path)?
     let t = xfg.load_with_files()?
     if name.is_empty() {
-        fail xfg.error(.Refused, "a new place needs a name")
+        fail xfg.error(.Refused, "give the new place a name")
     }
     if !xfg.sources(t, parts).is_empty() {
-        fail xfg.error(.Refused, "'$path' is already there")
+        fail xfg.error(.Refused, "'$path' already exists")
     }
     check_name_there(t, path)?
     xfg.open_change("web: add $path $value")?
@@ -224,7 +224,7 @@ fn add_rule(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.sys.
     }
     let had = xfg.lookup(xfg.load_with_files()?, xfg.split_path(path)?, name)
     if had is .Some(f) {
-        fail xfg.error(.Refused, "$path has a $name already, '${f.value}'; change it on its page")
+        fail xfg.error(.Refused, "$path already has the rule $name, '${f.value}'. Change it on its page")
     }
     xfg.open_change("web: set $path#$name $value")?
     set_checked(xfg.Ref { path, attr: name }, value)?
@@ -236,12 +236,12 @@ fn write_note(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.sy
     let t = xfg.load_with_files()?
     let found: Option<u64> = if path.is_empty() { .Some(0) } else { node_at(t, path)? }
     let .Some(n) = found else {
-        fail xfg.error(.NotFound, "there is no '$path' to write about any more")
+        fail xfg.error(.NotFound, "'$path' does not exist any more")
     }
     let now = if t.nodes[n].attrs.get_view(xfg.NOTE) is .Some(v) { xfg.shown(v) } else { "" }
     let next = text_in(form, "value").trim().clone()
     if now.replace("\r\n", "\n") != text_in(form, "was") {
-        fail xfg.error(.Refused, "the note was changed by someone else meanwhile, to '$now'")
+        fail xfg.error(.Refused, "the note changed after you opened the page. It is now '$now'")
     }
     if next == now {
         return
@@ -280,7 +280,7 @@ fn remove_template(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock } 
 fn check_made() -> () needs { sql.Db, std.sys.Fs, xfg.Home } fails { sql.Error, xfg.Error } {
     let made = xfg.make_files(xfg.load_with_files()?, xfg.templates()?)
     if !made.wrong.is_empty() {
-        fail xfg.error(.Refused, "the files can't be made with that: ${made.wrong}")
+        fail xfg.error(.Refused, "xfg cannot make the files with this change: ${made.wrong}")
     }
 }
 
@@ -300,7 +300,7 @@ fn set_kind(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.sys.
     let base = text_in(form, "value").trim().clone()
     let was = text_in(form, "was")
     if own_kind(xfg.load_with_files()?, place)? != was {
-        fail xfg.error(.Refused, "the kind of $place was changed by someone else meanwhile")
+        fail xfg.error(.Refused, "the kind of $place changed after you opened the page")
     }
     if base == was {
         return
@@ -319,7 +319,7 @@ fn move_place(form: Vec<(str, str)>) -> () needs { sql.Db, std.sys.Clock, std.sy
         fail xfg.error(.NotFound, "'$place' is not stored here")
     }
     if order_of(t, node).next != was {
-        fail xfg.error(.Refused, "the order around $place was changed by someone else meanwhile")
+        fail xfg.error(.Refused, "the order near $place changed after you opened the page")
     }
     if before == was {
         return

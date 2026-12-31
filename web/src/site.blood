@@ -272,7 +272,7 @@ fn show_file(query: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Fs
             return http.Response.html(200, file_page(Scene { f: page, t, lib, files: made.files }, i, look)?)
         }
     }
-    fail xfg.error(.NotFound, if made.wrong.is_empty() { "file '$name'" } else { "file '$name'; the files can't be made: ${made.wrong}" })
+    fail xfg.error(.NotFound, if made.wrong.is_empty() { "file '$name'" } else { "file '$name'. xfg cannot make the files: ${made.wrong}" })
 }
 
 /// Where what is at `of` ends up in the files.
@@ -284,7 +284,7 @@ fn show_reach(of: str) -> http.Response needs { sql.Db, std.sys.Fs, xfg.Home } f
     }
     let lib = xfg.templates()?
     let made = xfg.trace_files(t, lib)
-    let f = frame("Where $of ends up", "", path)?
+    let f = frame("Where $of is used", "", path)?
     http.Response.html(200, reach_page(Scene { f, t, lib, files: made.files }, of, made.wrong)?)
 }
 
@@ -435,7 +435,7 @@ fn answer(way: Way, req: http.Request) -> http.Response needs { sql.Db, std.sys.
             let text = if kind == .Refused { what.clone() } else { xfg.describe(xfg.Error { kind, what: what.clone(), at: at.clone() }) }
             trouble(status, text, form)
         }
-        e => trouble(500, "The database said: $e", form)
+        e => trouble(500, "The database gave an error: $e", form)
     }
 }
 
@@ -450,7 +450,7 @@ pub layer Site(port: u16): http.App needs { sql.Db, std.sys.Clock, std.sys.Fs, x
 
     fn handle(mut req: http.Request) -> http.Response {
         if !is_ours(req, port) {
-            return http.Response.text(403, "This request didn't come from the editor's own page.\n")
+            return http.Response.text(403, "This request did not come from a page of the editor.\n")
         }
         if http.unmatched_response(req) is .Some(other) {
             return other

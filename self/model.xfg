@@ -20,15 +20,15 @@ enums {
     about = "Manage templates."
     before = "template "
     commands {
-      List { help = "List the templates; * marks the ones that gen runs" }
+      List { help = "Show the templates. A * shows the templates that gen runs" }
       Show { help = "Print a template" args { name { isa = "kinds.arg" } } }
       Put {
-        help = "Store a file as a template; one that is there already stays run by gen, or only included, as it was"
+        help = "Store a file as a template. If the template exists, it keeps its --entry or --part setting"
         args {
           name { isa = "kinds.arg" }
           file { isa = "kinds.arg" }
-          entry { isa = "kinds.flag" help = "gen runs it, rather than only including it" }
-          part { isa = "kinds.flag" help = "It is only included by others, as a new one is without --entry" }
+          entry { isa = "kinds.flag" help = "gen runs the template" }
+          part { isa = "kinds.flag" help = "The template runs only when a different template includes it. This is the default for a new template" }
         }
       }
       Edit { help = "Edit a template with $EDITOR" args { name { isa = "kinds.arg" } } }
@@ -37,39 +37,39 @@ enums {
   }
   Xfg {
     before = ""
-    about = "Configuration by topology and taxonomy, kept in SQLite. The database is $XFG_DB, or xfg.db. xfg card tells how to work with it, and xfg show what is in the database."
+    about = "Makes files from a model with topology and taxonomy, in SQLite. The database is $XFG_DB, or xfg.db. xfg card tells you how to use xfg. xfg show tells you what is in the database."
     commands {
       Init { help = "Make a new database" }
       Set {
-        help = "Set PATH or PATH#ATTR"
+        help = "Set the value of PATH, or the attribute PATH#ATTR"
         args {
           path { isa = "kinds.arg" }
           value { isa = "kinds.raw" }
-          type { isa = "kinds.option" help = "text, number, bool or list; without it, what the rule or the present value says" }
+          type { isa = "kinds.option" help = "text, number, bool or list. Without it, the rule or the current value gives the type" }
         }
       }
-      Unset { help = "Remove a stored value, so the inherited one shows" args { path { isa = "kinds.arg" } } }
+      Unset { help = "Remove a stored value. Then the inherited value applies" args { path { isa = "kinds.arg" } } }
       Isa {
-        help = "Make PATH a kind of BASE; without BASE, of nothing, and a new PATH is then an empty node"
+        help = "Set BASE as the kind of PATH. Without BASE, remove the kind. If PATH does not exist, make it"
         args { path { isa = "kinds.arg" } base { isa = "kinds.optional" } }
       }
-      Card { help = "Print what an agent, or anyone new, needs to know of xfg; it needs no database" }
+      Card { help = "Print a page that tells agents and new users how to use xfg. It does not need a database" }
       Show {
-        help = "Tell what the model is and makes; with PATH, what is known of one node"
+        help = "Tell you about the model and its files. With PATH, tell you about one node"
         args { path { isa = "kinds.optional" } }
       }
-      Uses { help = "Tell which lines of the files PATH ends up in" args { path { isa = "kinds.arg" } } }
-      From { help = "Tell what made a line of a generated file, such as lib/app.dart:56" args { line { isa = "kinds.arg" } } }
-      Get { help = "Print an expanded value" args { path { isa = "kinds.arg" } } }
-      Explain { help = "Say where a value comes from" args { path { isa = "kinds.arg" } } }
+      Uses { help = "Show the lines of the files that use PATH" args { path { isa = "kinds.arg" } } }
+      From { help = "Show what made a line of a file, such as lib/app.dart:56" args { line { isa = "kinds.arg" } } }
+      Get { help = "Print the calculated value" args { path { isa = "kinds.arg" } } }
+      Explain { help = "Show where a value comes from" args { path { isa = "kinds.arg" } } }
       Tree { help = "Show the stored nodes" args { path { isa = "kinds.optional" } } }
-      Rm { help = "Remove a node and everything below it" args { path { isa = "kinds.arg" } } }
+      Rm { help = "Remove a node and all the nodes in it" args { path { isa = "kinds.arg" } } }
       Rename {
-        help = "Give PATH another NAME, and change what refers to it"
+        help = "Give PATH the name NAME, and change all the references to it"
         args { path { isa = "kinds.arg" } name { isa = "kinds.arg" } }
       }
       Move {
-        help = "Move PATH before its sibling BEFORE; without BEFORE, last"
+        help = "Move PATH before the node BEFORE in the same place. Without BEFORE, move it to the end"
         args { path { isa = "kinds.arg" } before { isa = "kinds.optional" } }
       }
       Template {
@@ -77,20 +77,20 @@ enums {
         args { command { isa = "kinds.subcommand" type = "TemplateCommand" } }
       }
       Do {
-        help = "Run the commands in FILE, one on each line, or those piped in, as one change: all or none"
+        help = "Run the commands in FILE, or from a pipe, as one change. Write one command on each line. xfg does all of them or none"
         args { file { isa = "kinds.optional" } }
       }
       Try {
-        help = "Tell what COMMAND would do to the files, and save nothing: xfg try set PATH VALUE"
+        help = "Show the effect of COMMAND on the files, and save nothing: xfg try set PATH VALUE"
         args { command { isa = "kinds.rest" } }
       }
-      Undo { help = "Take back the latest change" }
-      Redo { help = "Make the change that was undone last again" }
-      Log { help = "List the changes, newest first; with PATH, those at or below it" args { path { isa = "kinds.optional" } } }
-      Check { help = "List the values that break their form- rules, and names that are perhaps wrong" }
-      Gen { help = "Generate files into DIR" args { dir { isa = "kinds.default" value = "out" } } }
+      Undo { help = "Remove the last change" }
+      Redo { help = "Make the change again that undo removed last" }
+      Log { help = "Show the changes, with the newest first. With PATH, show only the changes at PATH and below it" args { path { isa = "kinds.optional" } } }
+      Check { help = "Show the values that break their form- rules, and names that are possibly incorrect" }
+      Gen { help = "Write the files to DIR" args { dir { isa = "kinds.default" value = "out" } } }
       Export { help = "Write the database as text files" args { dir { isa = "kinds.arg" } } }
-      Import { help = "Fill an empty database from text files" args { dir { isa = "kinds.arg" } } }
+      Import { help = "Read text files into an empty database" args { dir { isa = "kinds.arg" } } }
     }
   }
 }

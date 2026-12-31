@@ -83,7 +83,7 @@ fn open_fold(mut b: html.Buffer, name: str, open: bool) -> () {
 fn files_side(mut b: html.Buffer, made: Vec<xfg.OutFile>, lib: Vec<xfg.Template>, file: str, template: str) -> () {
     open_side(mut b, "Files")
     if made.is_empty() {
-        b.element("p", [("class", "help")], "No files are made now.")
+        b.element("p", [("class", "help")], "There are no files now.")
     }
     folders(mut b, "files", [Item { path: x.path.clone(), link: file_link(x.path), chosen: x.path == file } for x in made])
     if !lib.is_empty() {

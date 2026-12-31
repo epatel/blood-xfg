@@ -714,7 +714,7 @@ Click text in a file to see what made it:
 - The line of the template
 
 Text with a line below it comes from the model. The editor also marks the other text that comes from the same location.
-"Where it ends up", on the page of a node, gives the opposite information. It shows each line, in all files, that comes
+"Where it is used", on the page of a node, gives the opposite information. It shows each line, in all files, that comes
 from the node or is there because of the node. For a kind, this includes the nodes that inherit from it.
 
 **Change the value.** You can do this adjacent to the file. The editor shows each line that changes, in all files, and
@@ -733,7 +733,7 @@ outermost first. Open one to change it. You can also remove it together with its
 shows what it removes from each file, and what refers to the node. You can remove the node although the files need it.
 Then "To fix" shows the errors. Each value there has a field, and you can save all the changed values together.
 
-**See the lines that are not in the file.** "Show lines that are left out" is above the file. It shows, in grey, the
+**See the lines that are not in the file.** "Show lines that are not in the file" is above the file. It shows, in grey, the
 lines that conditions and empty loops removed. Click a line to see what removed it, and to set the value that it needs.
 
 **Add a node to a loop.** Open the loop, give the name of the new node, and select its kind. The editor asks for the
@@ -937,7 +937,7 @@ With `--text`, "Generate" writes `model.xfg`, `entry/` and `include/` to that fo
 change. It does not change other files in the folder, such as pictures. You can use `--text` with or without `--out`.
 
 The database keeps a record of the text that it wrote. If a different person changed the text after that, the page shows
-those changes. This can occur after a `git pull`. "Take their changes" puts them in the database as one change, which
+those changes. This can occur after a `git pull`. "Take these changes" puts them in the database as one change, which
 you can undo. The editor compares each value, note, kind, position and template with the database. Thus it asks you only
 about the items that changed on the two sides. If a node has a new name in the text, the editor sees one removed node
 and one new node. If the text contains changes that are not in the database, the editor asks before it replaces the

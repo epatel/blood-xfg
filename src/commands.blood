@@ -4,22 +4,22 @@ namespace xfg
 /// Manage templates.
 @derive(cli.Command)
 pub enum TemplateCommand {
-    @cli.Command(help: "List the templates; * marks the ones that gen runs")
+    @cli.Command(help: "Show the templates. A * shows the templates that gen runs")
     List
     @cli.Command(help: "Print a template")
     Show {
         @cli.Command(positional: true)
         name: str
     }
-    @cli.Command(help: "Store a file as a template; one that is there already stays run by gen, or only included, as it was")
+    @cli.Command(help: "Store a file as a template. If the template exists, it keeps its --entry or --part setting")
     Put {
         @cli.Command(positional: true)
         name: str
         @cli.Command(positional: true)
         file: str
-        @cli.Command(help: "gen runs it, rather than only including it")
+        @cli.Command(help: "gen runs the template")
         entry: bool
-        @cli.Command(help: "It is only included by others, as a new one is without --entry")
+        @cli.Command(help: "The template runs only when a different template includes it. This is the default for a new template")
         part: bool
     }
     @cli.Command(help: "Edit a template with $$EDITOR")
@@ -34,55 +34,55 @@ pub enum TemplateCommand {
     }
 }
 
-/// Configuration by topology and taxonomy, kept in SQLite. The database is $XFG_DB, or xfg.db. xfg card tells how to work with it, and xfg show what is in the database.
+/// Makes files from a model with topology and taxonomy, in SQLite. The database is $XFG_DB, or xfg.db. xfg card tells you how to use xfg. xfg show tells you what is in the database.
 @derive(cli.Command)
 pub enum Xfg {
     @cli.Command(help: "Make a new database")
     Init
-    @cli.Command(help: "Set PATH or PATH#ATTR")
+    @cli.Command(help: "Set the value of PATH, or the attribute PATH#ATTR")
     Set {
         @cli.Command(positional: true)
         path: str
         @cli.Command(positional: true, allow_hyphen_values: true)
         value: str
-        @cli.Command(help: "text, number, bool or list; without it, what the rule or the present value says")
+        @cli.Command(help: "text, number, bool or list. Without it, the rule or the current value gives the type")
         type: Option<str>
     }
-    @cli.Command(help: "Remove a stored value, so the inherited one shows")
+    @cli.Command(help: "Remove a stored value. Then the inherited value applies")
     Unset {
         @cli.Command(positional: true)
         path: str
     }
-    @cli.Command(help: "Make PATH a kind of BASE; without BASE, of nothing, and a new PATH is then an empty node")
+    @cli.Command(help: "Set BASE as the kind of PATH. Without BASE, remove the kind. If PATH does not exist, make it")
     Isa {
         @cli.Command(positional: true)
         path: str
         @cli.Command(positional: true)
         base: Option<str>
     }
-    @cli.Command(help: "Print what an agent, or anyone new, needs to know of xfg; it needs no database")
+    @cli.Command(help: "Print a page that tells agents and new users how to use xfg. It does not need a database")
     Card
-    @cli.Command(help: "Tell what the model is and makes; with PATH, what is known of one node")
+    @cli.Command(help: "Tell you about the model and its files. With PATH, tell you about one node")
     Show {
         @cli.Command(positional: true)
         path: Option<str>
     }
-    @cli.Command(help: "Tell which lines of the files PATH ends up in")
+    @cli.Command(help: "Show the lines of the files that use PATH")
     Uses {
         @cli.Command(positional: true)
         path: str
     }
-    @cli.Command(help: "Tell what made a line of a generated file, such as lib/app.dart:56")
+    @cli.Command(help: "Show what made a line of a file, such as lib/app.dart:56")
     From {
         @cli.Command(positional: true)
         line: str
     }
-    @cli.Command(help: "Print an expanded value")
+    @cli.Command(help: "Print the calculated value")
     Get {
         @cli.Command(positional: true)
         path: str
     }
-    @cli.Command(help: "Say where a value comes from")
+    @cli.Command(help: "Show where a value comes from")
     Explain {
         @cli.Command(positional: true)
         path: str
@@ -92,19 +92,19 @@ pub enum Xfg {
         @cli.Command(positional: true)
         path: Option<str>
     }
-    @cli.Command(help: "Remove a node and everything below it")
+    @cli.Command(help: "Remove a node and all the nodes in it")
     Rm {
         @cli.Command(positional: true)
         path: str
     }
-    @cli.Command(help: "Give PATH another NAME, and change what refers to it")
+    @cli.Command(help: "Give PATH the name NAME, and change all the references to it")
     Rename {
         @cli.Command(positional: true)
         path: str
         @cli.Command(positional: true)
         name: str
     }
-    @cli.Command(help: "Move PATH before its sibling BEFORE; without BEFORE, last")
+    @cli.Command(help: "Move PATH before the node BEFORE in the same place. Without BEFORE, move it to the end")
     Move {
         @cli.Command(positional: true)
         path: str
@@ -115,28 +115,28 @@ pub enum Xfg {
     Template {
         command: TemplateCommand
     }
-    @cli.Command(help: "Run the commands in FILE, one on each line, or those piped in, as one change: all or none")
+    @cli.Command(help: "Run the commands in FILE, or from a pipe, as one change. Write one command on each line. xfg does all of them or none")
     Do {
         @cli.Command(positional: true)
         file: Option<str>
     }
-    @cli.Command(help: "Tell what COMMAND would do to the files, and save nothing: xfg try set PATH VALUE")
+    @cli.Command(help: "Show the effect of COMMAND on the files, and save nothing: xfg try set PATH VALUE")
     Try {
         @cli.Command(positional: true, trailing_var_arg: true)
         command: Vec<str>
     }
-    @cli.Command(help: "Take back the latest change")
+    @cli.Command(help: "Remove the last change")
     Undo
-    @cli.Command(help: "Make the change that was undone last again")
+    @cli.Command(help: "Make the change again that undo removed last")
     Redo
-    @cli.Command(help: "List the changes, newest first; with PATH, those at or below it")
+    @cli.Command(help: "Show the changes, with the newest first. With PATH, show only the changes at PATH and below it")
     Log {
         @cli.Command(positional: true)
         path: Option<str>
     }
-    @cli.Command(help: "List the values that break their form- rules, and names that are perhaps wrong")
+    @cli.Command(help: "Show the values that break their form- rules, and names that are possibly incorrect")
     Check
-    @cli.Command(help: "Generate files into DIR")
+    @cli.Command(help: "Write the files to DIR")
     Gen {
         @cli.Command(positional: true, default: "out")
         dir: str
@@ -146,7 +146,7 @@ pub enum Xfg {
         @cli.Command(positional: true)
         dir: str
     }
-    @cli.Command(help: "Fill an empty database from text files")
+    @cli.Command(help: "Read text files into an empty database")
     Import {
         @cli.Command(positional: true)
         dir: str
@@ -156,33 +156,33 @@ pub enum Xfg {
 /// The commands for the card: what comes before the name, the name, what comes after it, and what it does.
 fn card_commands() -> Vec<(str, str, str, str)> {
     [
-        ("template ", "List", "", "List the templates; * marks the ones that gen runs"),
+        ("template ", "List", "", "Show the templates. A * shows the templates that gen runs"),
         ("template ", "Show", " <name>", "Print a template"),
-        ("template ", "Put", " <name> <file> [--entry] [--part]", "Store a file as a template; one that is there already stays run by gen, or only included, as it was"),
+        ("template ", "Put", " <name> <file> [--entry] [--part]", "Store a file as a template. If the template exists, it keeps its --entry or --part setting"),
         ("template ", "Edit", " <name>", "Edit a template with $$EDITOR"),
         ("template ", "Rm", " <name>", "Remove a template"),
         ("", "Init", "", "Make a new database"),
-        ("", "Set", " <path> <value> [--type …]", "Set PATH or PATH#ATTR"),
-        ("", "Unset", " <path>", "Remove a stored value, so the inherited one shows"),
-        ("", "Isa", " <path> [base]", "Make PATH a kind of BASE; without BASE, of nothing, and a new PATH is then an empty node"),
-        ("", "Card", "", "Print what an agent, or anyone new, needs to know of xfg; it needs no database"),
-        ("", "Show", " [path]", "Tell what the model is and makes; with PATH, what is known of one node"),
-        ("", "Uses", " <path>", "Tell which lines of the files PATH ends up in"),
-        ("", "From", " <line>", "Tell what made a line of a generated file, such as lib/app.dart:56"),
-        ("", "Get", " <path>", "Print an expanded value"),
-        ("", "Explain", " <path>", "Say where a value comes from"),
+        ("", "Set", " <path> <value> [--type …]", "Set the value of PATH, or the attribute PATH#ATTR"),
+        ("", "Unset", " <path>", "Remove a stored value. Then the inherited value applies"),
+        ("", "Isa", " <path> [base]", "Set BASE as the kind of PATH. Without BASE, remove the kind. If PATH does not exist, make it"),
+        ("", "Card", "", "Print a page that tells agents and new users how to use xfg. It does not need a database"),
+        ("", "Show", " [path]", "Tell you about the model and its files. With PATH, tell you about one node"),
+        ("", "Uses", " <path>", "Show the lines of the files that use PATH"),
+        ("", "From", " <line>", "Show what made a line of a file, such as lib/app.dart:56"),
+        ("", "Get", " <path>", "Print the calculated value"),
+        ("", "Explain", " <path>", "Show where a value comes from"),
         ("", "Tree", " [path]", "Show the stored nodes"),
-        ("", "Rm", " <path>", "Remove a node and everything below it"),
-        ("", "Rename", " <path> <name>", "Give PATH another NAME, and change what refers to it"),
-        ("", "Move", " <path> [before]", "Move PATH before its sibling BEFORE; without BEFORE, last"),
-        ("", "Do", " [file]", "Run the commands in FILE, one on each line, or those piped in, as one change: all or none"),
-        ("", "Try", " <command…>", "Tell what COMMAND would do to the files, and save nothing: xfg try set PATH VALUE"),
-        ("", "Undo", "", "Take back the latest change"),
-        ("", "Redo", "", "Make the change that was undone last again"),
-        ("", "Log", " [path]", "List the changes, newest first; with PATH, those at or below it"),
-        ("", "Check", "", "List the values that break their form- rules, and names that are perhaps wrong"),
-        ("", "Gen", " [dir]", "Generate files into DIR"),
+        ("", "Rm", " <path>", "Remove a node and all the nodes in it"),
+        ("", "Rename", " <path> <name>", "Give PATH the name NAME, and change all the references to it"),
+        ("", "Move", " <path> [before]", "Move PATH before the node BEFORE in the same place. Without BEFORE, move it to the end"),
+        ("", "Do", " [file]", "Run the commands in FILE, or from a pipe, as one change. Write one command on each line. xfg does all of them or none"),
+        ("", "Try", " <command…>", "Show the effect of COMMAND on the files, and save nothing: xfg try set PATH VALUE"),
+        ("", "Undo", "", "Remove the last change"),
+        ("", "Redo", "", "Make the change again that undo removed last"),
+        ("", "Log", " [path]", "Show the changes, with the newest first. With PATH, show only the changes at PATH and below it"),
+        ("", "Check", "", "Show the values that break their form- rules, and names that are possibly incorrect"),
+        ("", "Gen", " [dir]", "Write the files to DIR"),
         ("", "Export", " <dir>", "Write the database as text files"),
-        ("", "Import", " <dir>", "Fill an empty database from text files"),
+        ("", "Import", " <dir>", "Read text files into an empty database"),
     ]
 }

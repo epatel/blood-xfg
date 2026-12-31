@@ -72,7 +72,7 @@ test "a value is overridden, put back and undone" {
         assert value("site.shop.port")? == "8080"
         let page = get("/node?path=site.shop&did=2")
         assert page.contains("<strong>Undone: reset site.shop.port</strong><ul><li>site.shop.port is back</li></ul>")
-        assert page.contains("Undo again would take back: set site.shop.port 8080")
+        assert page.contains("Undo again will remove: set site.shop.port 8080")
         assert !get("/node?path=site.shop").contains("Undone:")
         assert get("/node?path=site.shop&did=99").starts_with("200 ")
     }
@@ -182,13 +182,13 @@ test "a value's preview shows the files as saving makes them, and saves nothing"
         let form = [("place", "site.shop.port"), ("was", "80"), ("from", "kinds.web.port"), ("at", "site.shop"), ("value", "8080")]
         let page = send("/preview/set", form)
         assert page.starts_with("200 ")
-        assert page.contains("1 of 1 file would change")
+        assert page.contains("1 of 1 file will change")
         assert page.contains("<span class=\"removed\">- port 80\r\n</span><span class=\"added\">+ port 8080\r\n</span>")
         assert stored()? == was
         assert send("/set", form).starts_with("303 ")
         assert get("/file?name=hosts.txt").contains("port 8080")
         assert send("/preview/set", form).starts_with("409 ")
-        assert send("/preview/set", [("place", "site.host"), ("was", "sthlm"), ("from", "site.host"), ("at", "site"), ("value", "$$(nowhere)")]).contains("The files can&#39;t be made")
+        assert send("/preview/set", [("place", "site.host"), ("was", "sthlm"), ("from", "site.host"), ("at", "site"), ("value", "$$(nowhere)")]).contains("xfg cannot make the files")
     }
 }
 
@@ -210,17 +210,17 @@ test "a template is previewed, saved, undone and deleted" {
         assert send("/undo", [("id", undo_id()?), ("at", "/template?name=ports")]) == "303 /template?name=ports&did=1"
         assert get("/template?name=ports&did=1").contains("template ports is as it was before")
         assert xfg.template("ports")?.body == "port $$(site.shop.port)\r\n"
-        assert send("/preview/template", [("name", "hosts"), ("known", "entry"), ("was", xfg.template("hosts")?.body), ("value", "")]).contains("1 of 1 file would change")
+        assert send("/preview/template", [("name", "hosts"), ("known", "entry"), ("was", xfg.template("hosts")?.body), ("value", "")]).contains("1 of 1 file will change")
         assert send("/template/remove", form) == "303 /files"
         assert get("/files").contains("hosts:3: not found: template &#39;ports&#39;")
-        assert get("/").contains("but that fails now")
+        assert get("/").contains("but there is an error")
     }
 }
 
 test "a new template is written and shows up among the files" {
     provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("x.db"), NoTarget, Site(8391) } {
         sample()?
-        assert get("/").contains("there are none yet")
+        assert get("/").contains("there are no templates yet")
         assert get("/template?name=motd").contains("%file:motd%")
         assert send("/template", [("name", "motd"), ("entry", "yes"), ("at", "/template?name=motd"), ("value", "%file:motd%\nhi\n%endfile%\n")]).starts_with("303 ")
         assert get("/files").contains("<a href=\"/file?name=motd\">motd</a>") && get("/file?name=motd").contains("<span>from <a href=\"/template?name=motd\">motd</a>")
@@ -295,7 +295,7 @@ test "a node is deleted only after showing what goes away" {
         let page = send("/preview/remove", form)
         assert page.contains("Not deleted yet")
         assert page.contains("- site.old\n</span><span class=\"removed\">- port = 9\n")
-        assert page.contains("No file would change")
+        assert page.contains("No file will change")
         assert stored()? == was
         assert send("/remove", form) == "303 /node?path=site"
         assert get("/node?path=site.old").starts_with("404 ")
@@ -318,8 +318,8 @@ test "a node is renamed after showing what follows" {
         assert page.contains("+ kinds.web.listen")
         assert page.contains("+ kinds.web.url = http://$$(^.host):$$(listen)/")
         assert page.contains("+ template ports:1: port $$(site.shop.listen)")
-        assert page.contains("No file would change")
-        assert !page.contains("Look at these")
+        assert page.contains("No file will change")
+        assert !page.contains("Examine these")
         assert stored()? == was
         assert send("/rename", form) == "303 /node?path=kinds.web.listen"
         assert get("/file?name=hosts.txt").contains(">port </a>") && get("/file?name=hosts.txt").contains(">80</a>")
@@ -338,7 +338,7 @@ test "files and templates are listed in folders" {
         assert page.contains("<details data-folder=\"files:lib/\"><summary>lib/<span>3</span></summary><ul class=\"nodes\"><li class=\"folder\"><details data-folder=\"files:lib/a/\"><summary>a/<span>2</span></summary>")
         assert page.contains(">w.dart</a>") && page.contains(">b.dart</a>") && page.contains(">lib-2</a>")
         assert page.contains("<details data-folder=\"templates:screens/\"><summary>screens/<span>2</span></summary>")
-        assert page.contains("href=\"/template?name=screens%2Flist\">list</a><span>only included by others</span>")
+        assert page.contains("href=\"/template?name=screens%2Flist\">list</a><span>runs only when other templates include it</span>")
         let file = get("/file?name=lib%2Fa%2Fx.dart")
         assert file.contains("<pre class=\"code\" data-file=\"lib/a/x.dart\">\n<a ") && file.contains(">hi</a>\n</pre>")
         assert file.contains("src=\"/highlight.js\"") && !page.contains("/highlight.js")
@@ -351,7 +351,7 @@ test "files and templates are listed in folders" {
         assert send("/template", [("name", "screens"), ("known", ""), ("value", "x\n")]).contains("because &#39;screens/")
         // What a template says of itself is in the list, with its text and beside a line that it wrote.
         xfg.put_template(xfg.Template { name: "screens/list", entry: false, body: "%note% Says <hi>\n%note% twice.\nhi\n" })?
-        assert get("/files").contains("only included by others. Says &lt;hi&gt; twice.</span>")
+        assert get("/files").contains("runs only when other templates include it. Says &lt;hi&gt; twice.</span>")
         assert get("/template?name=screens%2Flist").contains("<p class=\"note\">Says &lt;hi&gt;\ntwice.</p>")
         let line = get("/file?name=lib%2Fa%2Fx.dart&part=0")
         assert line.contains("screens/list, line 3</a>") && line.contains("<p class=\"note\">Says &lt;hi&gt;\ntwice.</p>")
@@ -398,7 +398,7 @@ test "pages described in the model are drawn, and used without paths" {
         assert send("/ui/new", add) == "303 /ui?view=ui.shapes&item=shapes.squareB"
         assert send("/ui/new", [("view", "ui.shapes"), ("holder", ""), ("kind", "kinds.type")]).starts_with("409 ")
         let page = get("/ui?view=ui.shapes&item=shapes.squareA")
-        assert page.contains("There is nothing to choose from yet.") && page.contains("follows from the others")
+        assert page.contains("There is nothing to choose from yet.") && page.contains("other values control")
         assert page.contains(">Made of</label>") && page.contains("Any will do.") && !page.contains("Secret")
         // A list in a list.
         assert send("/ui/new", [("view", "ui.types"), ("holder", ""), ("kind", "kinds.type"), ("name", "wood")]) == "303 /ui?view=ui.types&item=types.wood"
@@ -412,7 +412,7 @@ test "pages described in the model are drawn, and used without paths" {
         assert value("shapes.squareA.color")? == "red"
         assert send("/ui/save", save) == "303 /ui?view=ui.shapes&item=shapes.squareA"
         assert value("shapes.squareA.of")? == "types.wood"
-        assert send("/ui/save", save).contains("changed by someone else meanwhile")
+        assert send("/ui/save", save).contains("changed after you opened the page")
         assert get("/ui?view=ui.shapes&item=shapes.squareA").contains("<option value=\"oak\">oak</option>")
         assert get("/").contains("<td>blue</td><td>wood</td>")
         assert send("/undo", [("id", undo_id()?), ("at", "/ui?view=ui.shapes&item=shapes.squareA")]).starts_with("303 /ui?view=ui.shapes&item=shapes.squareA&did=")
@@ -477,7 +477,7 @@ test "nodes and values are ticked in a list" {
         assert xfg.child_names(xfg.load()?, xfg.split_path("teams.x.one.tags")?) == ["old"]
         assert send("/ui/save", tags) == "303 $at"
         assert xfg.child_names(xfg.load()?, xfg.split_path("teams.x.one.tags")?) == ["old", "red", "blue"]
-        assert send("/ui/save", tags).contains("changed by someone else meanwhile")
+        assert send("/ui/save", tags).contains("changed after you opened the page")
         // Members are values, and the name of one that is taken away is free again.
         let who = [("view", "ui.all"), ("place", "teams.x.one"), ("at", at.clone()), ("had.ui.all.inside.members", "towns.x.ann"), ("pick.ui.all.inside.members", "towns.y.cid"), ("pick.ui.all.inside.members", "towns.x.bob"), ("pick.ui.all.inside.members", "kinds.team"), ("was.size", ""), ("from.size", ""), ("value.size", "3")]
         assert send("/ui/save", who) == "303 $at"
@@ -641,15 +641,15 @@ test "a file leads to what made it, and a place to where it ends up" {
         assert part.contains("class=\"from same\"")
         assert part.contains("<h2>Comes from</h2><p><a href=\"/node?path=site.shop.port\">site.shop.port</a> = <code>80</code></p>")
         assert part.contains("inherited from <a href=\"/node?path=kinds.web.port\">")
-        assert part.contains("It ends up in 2 places, in 1 file")
+        assert part.contains("It is used in 2 places, in 1 file")
         assert part.contains("<a href=\"/template?name=conf&amp;line=2\">conf, line 2</a>")
-        assert get("/file?name=conf&part=999").contains("Click anything")
+        assert get("/file?name=conf&part=999").contains("Click text in the file")
         // A kind reaches what inherits from it.
         let reach = get("/reach?of=kinds.web.port")
-        assert reach.contains("In 2 lines of 1 file.")
+        assert reach.contains("It is in 2 lines of 1 file.")
         assert reach.contains("<i>1</i>") && reach.contains("<i>2</i>")
         assert get("/reach?of=nowhere").starts_with("4")
-        assert get("/node?path=site.shop").contains("<a href=\"/reach?of=site.shop\">Where it ends up</a>")
+        assert get("/node?path=site.shop").contains("<a href=\"/reach?of=site.shop\">Where it is used</a>")
     }
 }
 
@@ -716,20 +716,20 @@ test "a line of a template is changed from a file that it writes" {
         let at = "/file?name=blog&part=1"
         let page = get(at)
         assert page.contains("data-preview=\"/preview/line\"") && page.contains(">\nport $$(port)</textarea>")
-        assert page.contains("It is written 2 times, in 2 files.")
+        assert page.contains("It occurs 2 times, in 2 files.")
         let form: Vec<(str, str)> = [("name", "conf"), ("line", "4"), ("scope", "site.blog"), ("body", body.clone()), ("was", "port $$(port)"), ("at", at.clone())]
         let good = form.clone()
         good.push(("value", "# $$(this#name)\nlisten $$(port)"))
         let shown = send("/preview/line", good)
-        assert shown.contains("2 of 2 files would change") && shown.contains("listen 80")
+        assert shown.contains("2 of 2 files will change") && shown.contains("listen 80")
         assert xfg.template("conf")?.body.contains("port $$(port)\r\n")
         let bad = form.clone()
         bad.push(("value", "port $$(nope)"))
-        assert send("/preview/line", bad).contains("the files can&#39;t be made with that: conf:4: not found: nope")
+        assert send("/preview/line", bad).contains("xfg cannot make the files with this change: conf:4: not found: nope")
         assert send("/line", bad).starts_with("409 ") && xfg.template("conf")?.body.contains("port $$(port)\r\n")
         assert send("/line", good) == "303 $at"
         assert xfg.template("conf")?.body == body.replace("port $$(port)", "# $$(this#name)\nlisten $$(port)").replace("\n", "\r\n")
-        assert send("/line", good).contains("changed by someone else")
+        assert send("/line", good).contains("changed after you opened the page")
         assert send("/undo", [("id", undo_id()?), ("at", at.clone())]).starts_with("303 $at&did=")
         assert xfg.template("conf")?.body == body.replace("\n", "\r\n")
     }
@@ -744,7 +744,7 @@ test "an empty line is removed from a file" {
         assert get("/file?name=f").contains("class=\"own blank\" data-part=\"1\" draggable=\"false\" tabindex=\"-1\"></a>\n")
         assert get(at).contains("An empty line")
         let form: Vec<(str, str)> = [("name", "t"), ("line", "3"), ("scope", ""), ("body", body.clone()), ("was", ""), ("value", ""), ("cut", "yes"), ("at", at.clone())]
-        assert send("/preview/line", form).contains("1 of 1 file would change")
+        assert send("/preview/line", form).contains("1 of 1 file will change")
         assert send("/line", form) == "303 $at"
         assert xfg.template("t")?.body == "%file:f%\na\n  b\n%endfile%\n"
         assert get(at).contains("  b</a>")
@@ -777,7 +777,7 @@ test "a loop and a condition are changed from a file" {
         let at = "/file?name=f&part=0"
         let page = get(at)
         assert page.contains("<summary>Once for each node in site</summary>") && page.contains("<summary>Only if there is site.shop.note</summary>")
-        assert page.contains("Remove this and line 6, where it ends") && page.contains(">\n%ifdef:this.note%</textarea>")
+        assert page.contains("Remove this line and line 6, which ends it") && page.contains(">\n%ifdef:this.note%</textarea>")
         let form: Vec<(str, str)> = [("name", "t"), ("line", "3"), ("near_name", "t"), ("near_line", "4"), ("scope", "site.shop"), ("body", body.clone()), ("was", "%ifdef:this.note%"), ("at", at.clone())]
         let changed = form.clone()
         changed.push(("value", "%ifdef:this.port%"))
@@ -863,12 +863,12 @@ test "the list that a loop goes through is changed from a line it wrote" {
         // The dash is the template's own, so the list is with the loop.
         let own = get("/file?name=f&part=0")
         assert own.contains("<summary>Once for each item of x.tags</summary><form method=\"post\" action=\"/set\"")
-        assert own.contains("In kinds.k.tags, for all that inherit it")
+        assert own.contains("In kinds.k.tags, for all the nodes that inherit it")
         // The item is made of the list, which is shown as its value already.
         let item = get("/file?name=f&part=1")
         assert item.contains("<summary>Once for each item of x.tags</summary><p>") && item.contains("action=\"/set\"")
         let form: Vec<(str, str)> = [("place", "x.tags"), ("was", "a\nb"), ("from", "kinds.k.tags"), ("at", "/file?name=f&part=0"), ("to", "x.tags"), ("value", "a\nb\nc")]
-        assert send("/preview/set", form).contains("1 of 1 file would change")
+        assert send("/preview/set", form).contains("1 of 1 file will change")
         assert send("/set", form) == "303 /file?name=f&part=0"
         assert get("/file?name=f").contains(">c</a>") && value("kinds.k.tags")? == "a,b"
     }
@@ -879,12 +879,12 @@ test "what is left out of a file is shown, and brought in" {
         sample()?
         xfg.put_template(xfg.Template { name: "t", body: "%file:f%\n%local:site.shop%\na\n%ifdef:this.pic%\npic $$(pic)\n%endif%\n%ifdef:this.pic#value%\n%else%\nb\n%endif%\n%endlocal%\n%endfile%\n", entry: true })?
         let page = get("/file?name=f")
-        assert page.contains(">Show 1 line that is left out</a>") && !page.contains("data-left")
+        assert page.contains(">Show 1 line that is not in the file</a>") && !page.contains("data-left")
         let shown = get("/file?name=f&left=all")
         assert shown.contains(">a</a>\n<a href=\"/file?name=f&amp;left=0\" class=\"left\" data-left=\"0\" draggable=\"false\" tabindex=\"-1\">pic $$(pic)</a>\n<a ")
-        assert shown.contains("href=\"/file?name=f&amp;part=0&amp;left=all\"") && shown.contains(">Hide what is left out</a>")
+        assert shown.contains("href=\"/file?name=f&amp;part=0&amp;left=all\"") && shown.contains(">Hide the lines that are not in the file</a>")
         let why = get("/file?name=f&left=0")
-        assert why.contains("Why it is left out") && why.contains("class=\"around stop\" open=\"\"") && why.contains("Sets site.shop.pic.")
+        assert why.contains("Why it is not here") && why.contains("class=\"around stop\" open=\"\"") && why.contains("Sets site.shop.pic.")
         let form: Vec<(str, str)> = [("place", "site.shop.pic"), ("was", ""), ("from", ""), ("at", "/file?name=f&left=0"), ("near_name", "t"), ("near_line", "5"), ("scope", "site.shop"), ("value", "p.png")]
         assert send("/preview/set", form).contains("pic p.png")
         assert send("/set", form) == "303 /file?name=f&part=1&left=all"
@@ -903,7 +903,7 @@ test "a node and a value are removed from a file" {
         xfg.set(xfg.parse_ref("main"), "site.blog")?
         xfg.set(xfg.parse_ref("site.blog.pic"), "p")?
         xfg.put_template(xfg.Template { name: "t", body: "%file:f%\n%block:site%\n%ifdef:this.port%\n$$(this#name) $$(port) $$(this#path)\n%ifdef:this.pic%\n$$(pic)\n%endif%\n%endif%\n%endblock%\n%endfile%\n", entry: true })?
-        assert get("/file?name=f&part=0").contains("Remove it, with all that is in it")
+        assert get("/file?name=f&part=0").contains("Remove it and all its contents")
         let id = undo_id()?
         let form: Vec<(str, str)> = [("place", "site.blog"), ("id", id), ("at", "/file?name=f&part=5"), ("cut", "yes")]
         let shown = send("/preview/remove", form)
@@ -912,7 +912,7 @@ test "a node and a value are removed from a file" {
         assert send("/undo", [("id", undo_id()?), ("at", "/file?name=f")]).starts_with("303 ")
         // Its own value hides the inherited one, which shows again.
         let port: Vec<(str, str)> = [("place", "site.shop.port"), ("was", "82"), ("from", "site.shop.port"), ("value", "82"), ("near_name", "t"), ("near_line", "4"), ("scope", "site.shop"), ("at", "/file?name=f&part=2"), ("cut", "yes")]
-        assert get("/file?name=f&part=2").contains("Use the one from kinds.web.port instead")
+        assert get("/file?name=f&part=2").contains("Use the value from kinds.web.port")
         assert send("/preview/set", port).contains("80 site.shop")
         assert send("/set", port) == "303 /file?name=f&part=2" && value("site.shop.port")? == "80"
         // Nothing is left of this line.
@@ -934,11 +934,11 @@ test "a node and a value are removed from a file" {
         // What no template reads stops nothing, but is told of.
         xfg.set(xfg.parse_ref("site.blog.odd"), "$$(gone)")?
         let page = get("/problems")
-        assert page.contains("Nothing to fix") && page.contains("Can&#39;t be worked out</h2>") && page.contains("not found: gone")
+        assert page.contains("Nothing to fix") && page.contains("Not possible to calculate</h2>") && page.contains("not found: gone")
     }
 }
 
-test "files are generated from the browser once nothing is left to fix" {
+test "files are generated from the browser when there is nothing to fix" {
     provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, std.sys.Process.Test, xfg.Beside("x.db"), Into(Setup { out: "out", script: "", text: "", db: "x.db", xfg: "", temp: "tmp" }), Site(8391) } {
         sample()?
         xfg.put_template(xfg.Template { name: "t", body: "%file:d/f%\nport $$(site.shop.port)\n%endfile%\n", entry: true })?
@@ -946,7 +946,7 @@ test "files are generated from the browser once nothing is left to fix" {
         let id = undo_id()?
         assert send("/generate", [("id", id), ("text", text_mark([]))]) == "303 /generate?done=1"
         assert std.sys.Fs.read_text("out/d/f")? == "port 80\n"
-        assert get("/generate").contains("The files there are what the model gives.")
+        assert get("/generate").contains("The files agree with the model.")
         xfg.set(xfg.parse_ref("kinds.web.port#form-type"), "int")?
         xfg.set(xfg.parse_ref("site.shop.port"), "many")?
         assert get("/generate").contains("There is 1 thing ") && send("/generate", [("id", undo_id()?), ("text", text_mark([]))]).starts_with("409 ")
@@ -974,9 +974,9 @@ test "what is wrong is fixed in the list" {
         let one: Vec<(str, str)> = [("at", "/problems"), ("also.0.place", "site.host"), ("also.0.was", "sthlm"), ("also.0.from", "site.host"), ("also.0.value", "oslo")]
         let then = send("/node/form", one)
         // It stays on the page while it is typed.
-        assert then.contains("id=\"v-site.host\"") && then.contains("Once this is saved, 1 is left to fix.") && value("site.host")? == "sthlm"
+        assert then.contains("id=\"v-site.host\"") && then.contains("After you save this, 1 is left to fix.") && value("site.host")? == "sthlm"
         let both: Vec<(str, str)> = [("place", "site.shop.port"), ("was", "many"), ("from", "site.shop.port"), ("value", "82"), ("at", "/problems"), ("also.0.place", "site.host"), ("also.0.was", "sthlm"), ("also.0.from", "site.host"), ("also.0.value", "oslo")]
-        assert send("/node/form", both).contains("Once this is saved, nothing is left to fix.")
+        assert send("/node/form", both).contains("After you save this, there is nothing to fix.")
         assert send("/set", both) == "303 /problems" && get("/problems").contains("Nothing to fix")
         assert value("site.host")? == "oslo" && value("site.shop.port")? == "82"
     }
@@ -1036,16 +1036,16 @@ test "the model is written as text, and what others wrote there isn't lost unask
         assert get("/generate").contains("model.xfg, a new file") && !get("/generate").contains("name=\"replace\"")
         assert replace_text("")? == "303 /generate?done=1"
         assert std.sys.Fs.read_text("text/model.xfg")? == xfg.to_text(xfg.load()?) && std.sys.Fs.read_text("text/entry/t")?.contains("%endfile%") && std.sys.Fs.read_text("out/f")? == "port 80\n"
-        assert get("/generate").contains("It is what is in the database.")
+        assert get("/generate").contains("The text is the same as the database.")
         // A change in the model is shown in both.
         xfg.set(xfg.parse_ref("kinds.web.port"), "81")?
         let page = get("/generate")
-        assert page.contains("+       value = &quot;81&quot;") && page.contains("+ port 81") && !page.contains("Someone else")
+        assert page.contains("+       value = &quot;81&quot;") && page.contains("+ port 81") && !page.contains("The text has changes")
         let old = text_mark(xfg.text_there("text")?)
         std.sys.write_text("text/entry/t", "theirs\n")?
-        assert get("/generate").contains("Someone else has changed the text") && get("/generate").contains("+ theirs") && get("/generate").contains("Take their changes")
-        assert send("/generate", [("id", undo_id()?), ("text", old), ("replace", "yes")]).contains("was changed meanwhile")
-        assert replace_text("")?.contains("that would be lost") && std.sys.Fs.read_text("text/entry/t")? == "theirs\n" && std.sys.Fs.read_text("out/f")? == "port 80\n"
+        assert get("/generate").contains("The text has changes that are not in the database") && get("/generate").contains("+ theirs") && get("/generate").contains("Take these changes")
+        assert send("/generate", [("id", undo_id()?), ("text", old), ("replace", "yes")]).contains("changed after you opened the page")
+        assert replace_text("")?.contains("you lose them") && std.sys.Fs.read_text("text/entry/t")? == "theirs\n" && std.sys.Fs.read_text("out/f")? == "port 80\n"
         assert replace_text("yes")? == "303 /generate?done=1" && std.sys.Fs.read_text("text/entry/t")?.contains("%endfile%")
         // Nothing is written with something to fix.
         xfg.set(xfg.parse_ref("kinds.web.port#form-type"), "int")?
@@ -1067,19 +1067,19 @@ test "what others changed in the text is taken into the database" {
         let was = std.sys.Fs.read_text("text/model.xfg")?
         // Another layout is nothing to ask about.
         std.sys.write_text("text/model.xfg", was.replace("\n", "\n\n"))?
-        assert !get("/generate").contains("Someone else") && !get("/generate").contains("name=\"replace\"")
+        assert !get("/generate").contains("The text has changes") && !get("/generate").contains("name=\"replace\"")
         std.sys.write_text("text/model.xfg", "${was.replace("sthlm", "oslo").replace("\"80\"", "\"90\"")}extra {\n  isa = \"site\"\n}\n")?
         xfg.set(xfg.parse_ref("kinds.web.port"), "81")?
         let page = get("/generate")
-        assert page.contains("- site.host = sthlm\n</span><span class=\"added\">+ site.host = oslo") && page.contains("+ extra is a site") && page.contains("kinds.web.port was changed here too") && page.contains("+ kinds.web.port = 90")
-        assert take([])?.contains("choose which to have") && value("site.host")? == "sthlm"
+        assert page.contains("- site.host = sthlm\n</span><span class=\"added\">+ site.host = oslo") && page.contains("+ extra is a site") && page.contains("kinds.web.port also changed in the database") && page.contains("+ kinds.web.port = 90")
+        assert take([])?.contains("Choose the version to keep") && value("site.host")? == "sthlm"
         assert take([("pick.attr kinds.web.port#value", "mine")])? == "303 /generate"
         assert value("site.host")? == "oslo" && value("kinds.web.port")? == "81" && value("extra.host")? == "oslo"
         // Then only what is from here is left to write.
         let after = get("/generate")
-        assert !after.contains("Someone else") && after.contains("+       value = &quot;81&quot;") && !after.contains("oslo") && !after.contains("name=\"replace\"")
+        assert !after.contains("The text has changes") && after.contains("+       value = &quot;81&quot;") && !after.contains("oslo") && !after.contains("name=\"replace\"")
         assert send("/undo", [("id", undo_id()?), ("at", "/generate")]).starts_with("303 ") && value("site.host")? == "sthlm" && xfg.load()?.nodes.len() == 9
         std.sys.write_text("text/model.xfg", "site {")?
-        assert get("/generate").contains("can&#39;t be taken into the database") && take([])?.starts_with("409 ")
+        assert get("/generate").contains("cannot read the text into the database") && take([])?.starts_with("409 ")
     }
 }

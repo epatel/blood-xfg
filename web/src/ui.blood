@@ -426,7 +426,7 @@ fn ticks_of(t: xfg.Tree, form: Vec<(str, str)>, view: str, had: str) -> Ticks fa
     check_holder(t, l, holder)?
     let list = picks_of(t, l, holder)?
     if ticked_in(list) != had {
-        fail xfg.error(.Refused, "${l.title} was changed by someone else meanwhile")
+        fail xfg.error(.Refused, "${l.title} changed after you opened the page")
     }
     let sent = [other.1.clone() for other in form if other.0 == "pick.$view"]
     let changed = [p.clone() for p in list if !p.fixed && sent.contains(p.what) == p.node.is_empty()]
@@ -531,7 +531,7 @@ fn ui_crumbs(mut b: html.Buffer, t: xfg.Tree, l: Level, item: str) -> () fails {
         at = level_at(t, up)?
     }
     let tab = tab_with(own_tabs(t), l.view)
-    b.open("nav", [("class", if outer(l.view).is_empty() { "crumbs" } else { "crumbs deep" }), ("aria-label", "Where this is")])
+    b.open("nav", [("class", if outer(l.view).is_empty() { "crumbs" } else { "crumbs deep" }), ("aria-label", "Location")])
     b.element("a", [("href", tab.link)], tab.name)
     for i in 0..links.len() {
         b.text(" / ")
@@ -595,7 +595,7 @@ fn level_form(mut b: html.Buffer, l: Level, holder: str) -> () {
     }
     if asks_name(l) {
         let hint = if l.name_help.is_empty() { "name" } else { "name, ${l.name_help}" }
-        b.void_element("input", [("name", "name"), ("placeholder", hint), ("aria-label", "Name of the new one in ${l.title}"), ("required", ""), ("autocomplete", "off"), ("spellcheck", "false")])
+        b.void_element("input", [("name", "name"), ("placeholder", hint), ("aria-label", "Name of the new node in ${l.title}"), ("required", ""), ("autocomplete", "off"), ("spellcheck", "false")])
     }
     b.element("button", [], "Add")
     b.close("form")
@@ -731,7 +731,7 @@ fn linked_title(mut b: html.Buffer, l: Level, item: str) -> () {
 fn files_state(mut b: html.Buffer, made: xfg.Made, to_fix: u64) -> () {
     b.open("p", [("class", "lead")])
     if !made.wrong.is_empty() {
-        b.element("span", [("class", "wrong")], if to_fix > 0 { "The files can't be made until everything is filled in." } else { "The files can't be made: ${made.wrong}" })
+        b.element("span", [("class", "wrong")], if to_fix > 0 { "xfg cannot make the files until you fill in all the values." } else { "xfg cannot make the files: ${made.wrong}" })
     } else {
         b.text("It makes ")
         b.element("a", [("href", "/files")], count_of(made.files.len(), "file", "files"))
@@ -743,7 +743,7 @@ fn files_state(mut b: html.Buffer, made: xfg.Made, to_fix: u64) -> () {
 fn level_page(t: xfg.Tree, f: Frame, view: str) -> html.Html fails { xfg.Error } {
     let l = level_at(t, view)?
     if l.one || !outer(view).is_empty() {
-        fail xfg.error(.NotFound, "the page '$view' without what it is about")
+        fail xfg.error(.NotFound, "the page '$view' without an item")
     }
     let b = html.Buffer.new()
     let tab = tab_with(own_tabs(t), view)
@@ -808,7 +808,7 @@ fn item_page(t: xfg.Tree, f: Frame, view: str, item: str) -> html.Html fails { x
     if !l.one && stored.is_some() {
         delete_form(mut b, f, view, item)
     }
-    b.element("a", [("href", reach_link(item))], "Where it ends up")
+    b.element("a", [("href", reach_link(item))], "Where it is used")
     b.element("a", [("href", link(item))], "Open in the model")
     b.close("div")
     end(move b)?
@@ -846,7 +846,7 @@ fn sheet_rows(mut b: html.Buffer, list: Vec<Row>) -> () {
         return
     }
     b.open("details", [])
-    b.element("summary", [], count_of(usual.len(), "value is as usual", "values are as usual"))
+    b.element("summary", [], count_of(usual.len(), "value is the default", "values are the default"))
     for r in usual {
         sheet_row(mut b, r)
     }
@@ -872,7 +872,7 @@ fn sheet_row(mut b: html.Buffer, r: Row) -> () {
     hidden(mut b, "from.${r.label}", r.from)
     sheet_field(mut b, r, id)
     if !r.complaint.is_empty() {
-        b.element("div", [("class", "wrong")], if r.raw.is_empty() { "To fill in" } else if r.rule.waits { "What it can be follows from the others. Choose those first." } else { r.complaint })
+        b.element("div", [("class", "wrong")], if r.raw.is_empty() { "To fill in" } else if r.rule.waits { "The other values control this value. Choose those first." } else { r.complaint })
     }
     let says_more = !r.broken && r.result != r.raw
     if says_more && !is_usual(r) {
@@ -890,7 +890,7 @@ fn sheet_field(mut b: html.Buffer, r: Row, id: str) -> () {
     let unset = r.raw.is_empty()
     let chooses = !r.rule.choices.is_empty() || !r.rule.of.is_empty() || r.rule.waits
     if r.rule.waits && unset {
-        b.element("div", [("class", "fixed")], "What there is to choose from follows from the others. Fill them in first.")
+        b.element("div", [("class", "fixed")], "The other values control the choices here. Fill them in first.")
     } else if r.rule.list {
         list_field(mut b, r, [("id", id.clone()), ("name", name)], true)
     } else if chooses && unset && r.rule.choices.is_empty() {
@@ -1055,7 +1055,7 @@ fn told_value(e: Edit) -> str {
     if !e.value.is_empty() {
         return plain(e.row.rule, e.value)
     }
-    if e.row.hides.is_some() { "as usual" } else { "empty" }
+    if e.row.hides.is_some() { "default" } else { "empty" }
 }
 
 /// Makes a node in a level, and gives its page.
@@ -1066,7 +1066,7 @@ fn add_item(t: xfg.Tree, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.C
     let kind = text_in(form, "kind")
     let fits = [n.clone() for n in l.news if n.kind == kind]
     if fits.is_empty() {
-        fail xfg.error(.Refused, "'$kind' can't be added to ${l.title}")
+        fail xfg.error(.Refused, "you cannot add '$kind' to ${l.title}")
     }
     let place = place_in(l, holder)
     let taken = xfg.child_names(t, xfg.split_path(place)?)
@@ -1079,7 +1079,7 @@ fn add_item(t: xfg.Tree, form: Vec<(str, str)>) -> str needs { sql.Db, std.sys.C
     xfg.check_name(name)?
     let path = join(place, name)
     if l.skip.contains(name) || !xfg.sources(t, xfg.split_path(path)?).is_empty() {
-        fail xfg.error(.Refused, "there is a '$name' in ${l.title} already")
+        fail xfg.error(.Refused, "${l.title} already has a '$name'")
     }
     check_name_there(t, path)?
     xfg.open_change(if kind.is_empty() { "web: add $path" } else { "web: isa $path $kind" })?
@@ -1102,5 +1102,5 @@ fn free_letter(taken: Vec<str>, name: str) -> str fails { xfg.Error } {
             return next
         }
     }
-    fail xfg.error(.Refused, "all names from ${name}A to ${name}ZZ are taken")
+    fail xfg.error(.Refused, "all names from ${name}A to ${name}ZZ are in use")
 }

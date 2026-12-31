@@ -1,6 +1,6 @@
 namespace xfg.web
 
-test "all files can be downloaded as a zip, once nothing is left to fix" {
+test "all files can be downloaded as a zip, when there is nothing to fix" {
     provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs, xfg.Beside("my shop.db"), NoTarget, Site(8391) } {
         sample()?
         assert get("/files.zip").starts_with("404 ") && !get("/files").contains("/files.zip")
@@ -17,7 +17,7 @@ test "all files can be downloaded as a zip, once nothing is left to fix" {
         assert all.entries().len() == 2
         assert std.text.from_utf8(all.bytes("conf/å b.txt", zip.Options.default())?)? == "sthlm å\n"
         xfg.set(xfg.parse_ref("site.shop.port#form-max"), "10")?
-        assert !get("/files").contains("href=\"/files.zip\"") && get("/files").contains("once nothing is left")
+        assert !get("/files").contains("href=\"/files.zip\"") && get("/files").contains("when there is nothing")
         assert !get("/files.zip").starts_with("200 ")
     }
 }

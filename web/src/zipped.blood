@@ -18,7 +18,7 @@ fn zip_of(files: Vec<xfg.OutFile>) -> Vec<u8> fails { xfg.Error } {
     let all = zip.Archive.new()
     for file in files {
         try { zip.Archive.put(mut all, file.path, std.bytes.of_str(file.text), .Deflated)? } catch {
-            e => fail xfg.error(.Refused, "'${file.path}' can't be in a zip: $e")
+            e => fail xfg.error(.Refused, "a zip cannot contain '${file.path}': $e")
         }
     }
     all.to_bytes()
@@ -27,7 +27,7 @@ fn zip_of(files: Vec<xfg.OutFile>) -> Vec<u8> fails { xfg.Error } {
 /// The files to save, once nothing is left to fix, which is when `xfg gen` writes them.
 fn download(x: ToFix, db: str) -> http.Response fails { xfg.Error } {
     if count_to_fix(x) > 0 {
-        fail xfg.error(.Refused, "there is something to fix first")
+        fail xfg.error(.Refused, "correct the problems in \"To fix\" first")
     }
     if x.made.is_empty() {
         fail xfg.error(.NotFound, "files; no template makes one")
@@ -41,7 +41,7 @@ fn zip_link(mut b: html.Buffer, f: Frame) -> () {
     if f.to_fix == 0 {
         b.element("a", [("href", "/files.zip"), ("download", "")], "Download all as a zip")
     } else {
-        b.text("They can be downloaded as a zip once nothing is left ")
+        b.text("You can download them as a zip when there is nothing ")
         b.element("a", [("href", "/problems")], "to fix")
         b.text(".")
     }

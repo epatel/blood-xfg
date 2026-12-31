@@ -201,14 +201,14 @@ fn where_to_set(mut b: html.Buffer, x: Row, attr: str) -> () {
     if x.own {
         let cut: Vec<(str, str)> = [("type", "checkbox"), ("name", "cut"), ("value", "yes")]
         if x.hides is .Some(base) {
-            labelled(mut b, cut, "Use the one from $base instead")
+            labelled(mut b, cut, "Use the value from $base")
         } else if !x.rule.required {
             labelled(mut b, cut, "Remove this value")
         }
     } else if !x.from.is_empty() {
         let source = if attr == "value" { x.from.clone() } else { "${x.from}#$attr" }
         labelled(mut b, [("type", "radio"), ("name", "to"), ("value", x.place.clone()), ("checked", "")], "Only here")
-        labelled(mut b, [("type", "radio"), ("name", "to"), ("value", source)], "In ${x.from}, for all that inherit it")
+        labelled(mut b, [("type", "radio"), ("name", "to"), ("value", source)], "In ${x.from}, for all the nodes that inherit it")
     }
 }
 
@@ -222,7 +222,7 @@ fn name_form(mut b: html.Buffer, f: Frame, o: xfg.Origin) -> () {
     hidden(mut b, "at", f.at)
     hidden(mut b, "id", latest(f))
     b.void_element("input", [("name", "value"), ("value", name), ("aria-label", "Name of ${o.stored}"), ("required", ""), ("autocomplete", "off"), ("spellcheck", "false")])
-    b.element("div", [("class", "help")], "The name of a node. What refers to it follows.")
+    b.element("div", [("class", "help")], "This is the name of a node. xfg also changes the references to it.")
     close_tweak(mut b, "Rename", "/preview/rename")
 }
 
@@ -299,20 +299,20 @@ fn cut_words(body: str, at: u64, line: str) -> str fails { xfg.Error } {
     let .Some(e) = xfg.tag_end(body, at)? else {
         return "Remove this line"
     }
-    if e.1.is_some() || line.trim().starts_with("%file") { "" } else { "Remove this and line ${e.0}, where it ends" }
+    if e.1.is_some() || line.trim().starts_with("%file") { "" } else { "Remove this line and line ${e.0}, which ends it" }
 }
 
 /// The template with the line in the form changed. Fails unless it is still as the page showed it.
 fn with_line(lib: Vec<xfg.Template>, form: Vec<(str, str)>) -> xfg.Template fails { xfg.Error } {
     let name = text_in(form, "name")
     let .Some(x) = find_one(lib, name) else {
-        fail xfg.error(.Refused, "the template $name was removed by someone else meanwhile")
+        fail xfg.error(.Refused, "the template $name was removed after you opened the page")
     }
     let body = x.body.replace("\r\n", "\n")
     let lines = body.split("\n")
     let line = std.num.parse_u64(text_in(form, "line")) ?? 0
     if body != text_in(form, "body") || line == 0 || line > lines.len() || lines[line - 1] != text_in(form, "was") {
-        fail xfg.error(.Refused, "the template $name was changed by someone else meanwhile")
+        fail xfg.error(.Refused, "the template $name changed after you opened the page")
     }
     let cut = !text_in(form, "cut").is_empty()
     let end = if cut { end_to_cut(body, line)? } else { 0 }
@@ -335,7 +335,7 @@ fn end_to_cut(body: str, line: u64) -> u64 fails { xfg.Error } {
         return 0
     }
     if e.1.is_some() {
-        fail xfg.error(.Refused, "it has an %else%, so take it out in the template editor")
+        fail xfg.error(.Refused, "it has an %else%. Remove it in the template editor")
     }
     e.0
 }
@@ -387,7 +387,7 @@ fn near_of(m: xfg.Span) -> Vec<(str, str)> {
 fn stop_note(mut b: html.Buffer, s: Scene, a: xfg.Around, m: xfg.Span) -> () fails { xfg.Error } {
     if a.word == "block" {
         b.open("p", [])
-        b.text("There is none. Add one on the page of ")
+        b.text("There is no node here. Add a node on the page of ")
         node_link(mut b, a.says, a.says)
         b.text(".")
         b.close("p")
@@ -397,7 +397,7 @@ fn stop_note(mut b: html.Buffer, s: Scene, a: xfg.Around, m: xfg.Span) -> () fai
         b.element("p", [], "It has no items.")
         return
     }
-    b.element("p", [], "That is not so now.")
+    b.element("p", [], "This condition is false now.")
     let asks: Vec<str> = ["ifdef", "ifndef", "ifreal", "ifnreal"]
     if !a.by.is_empty() {
         value_form(mut b, s, a.by[0], near_of(m))?
@@ -430,7 +430,7 @@ fn unset_form(mut b: html.Buffer, f: Frame, says: str, m: xfg.Span) -> () {
 /// A line that is left out: what it says, what left it out and where it is written.
 fn left_panel(mut b: html.Buffer, s: Scene, x: xfg.Left) -> () fails { xfg.Error } {
     chosen_text(mut b, x.text)
-    b.element("p", [("class", "help")], "Left out of the file. This is how the template has it.")
+    b.element("p", [("class", "help")], "This text is not in the file. The template contains it in this form.")
     let m = xfg.Span { from: x.at, to: x.at, by: [], template: x.template.clone(), line: x.line, scope: x.scope.clone(), because: [], around: x.around.clone() }
     made_for_node(mut b, s, m.scope)?
     around_it(mut b, s, m, .Some(x.stop))?
@@ -506,7 +506,7 @@ fn made_for_node(mut b: html.Buffer, s: Scene, of: str) -> () fails { xfg.Error 
     hidden(mut b, "place", scope)
     hidden(mut b, "at", s.f.at)
     hidden(mut b, "id", latest(s.f))
-    labelled(mut b, [("type", "checkbox"), ("name", "cut"), ("value", "yes"), ("required", "")], "Remove it, with all that is in it")
+    labelled(mut b, [("type", "checkbox"), ("name", "cut"), ("value", "yes"), ("required", "")], "Remove it and all its contents")
     close_tweak(mut b, "Remove", "/preview/remove")
 }
 
@@ -515,7 +515,7 @@ fn around_it(mut b: html.Buffer, s: Scene, m: xfg.Span, stop: Option<u64>) -> ()
     if m.around.is_empty() {
         return
     }
-    b.element("h2", [], if stop.is_some() { "Why it is left out" } else { "Why it is here" })
+    b.element("h2", [], if stop.is_some() { "Why it is not here" } else { "Why it is here" })
     for i in 0..m.around.len() {
         let a = m.around[i]
         let stopped = stop == .Some(i)
@@ -569,7 +569,7 @@ fn looks_at(mut b: html.Buffer, by: Vec<xfg.Origin>) -> () {
         return
     }
     b.open("p", [("class", "help")])
-    b.text("It looks at ")
+    b.text("It reads ")
     for k in 0..by.len() {
         if k > 0 {
             b.text(", ")
@@ -595,16 +595,16 @@ fn panel(mut b: html.Buffer, s: Scene, file: xfg.OutFile, look: Look) -> () fail
 
 fn how_to_choose(mut b: html.Buffer, of: str) -> () {
     if of.is_empty() {
-        b.element("p", [], "Click anything in the file to see what made it. What is underlined comes from the model, and the rest is written in a template.")
+        b.element("p", [], "Click text in the file to see its source. Underlined text comes from the model. The other text is in a template.")
         return
     }
     b.open("p", [])
-    b.text("Marked is what comes from ")
+    b.text("The marked text comes from ")
     node_link(mut b, xfg.parse_ref(of).path, of)
-    b.text(". Lines with a paler mark are there because of it.")
+    b.text(". Lines with a lighter mark are there because of it.")
     b.close("p")
     b.open("p", [])
-    b.element("a", [("href", reach_link(of))], "See it in all files")
+    b.element("a", [("href", reach_link(of))], "Show it in all files")
     b.close("p")
 }
 
@@ -631,7 +631,7 @@ fn part_panel(mut b: html.Buffer, s: Scene, file: xfg.OutFile, m: xfg.Span) -> (
     line_form(mut b, s, m, at)?
     let count = written(s.files, m)
     if count.0 > 1 {
-        b.element("p", [("class", "help")], "It is written ${count.0} times, in ${count_of(count.1, "file", "files")}.")
+        b.element("p", [("class", "help")], "It occurs ${count.0} times, in ${count_of(count.1, "file", "files")}.")
     }
 }
 
@@ -665,10 +665,10 @@ fn comes_from(mut b: html.Buffer, s: Scene, m: xfg.Span) -> () fails { xfg.Error
         parts += x.parts
     }
     b.open("p", [])
-    b.element("a", [("href", reach_link(first.place))], if parts < 2 { "It ends up only here" } else { "It ends up in $parts places, in ${count_of(all.len(), "file", "files")}" })
+    b.element("a", [("href", reach_link(first.place))], if parts < 2 { "It is used only here" } else { "It is used in $parts places, in ${count_of(all.len(), "file", "files")}" })
     b.close("p")
     if m.by.len() > 1 {
-        origins(mut b, "By way of", [m.by[i].clone() for i in 1..m.by.len()])
+        origins(mut b, "Through", [m.by[i].clone() for i in 1..m.by.len()])
     }
 }
 
@@ -702,9 +702,9 @@ fn switches(mut b: html.Buffer, file: xfg.OutFile, look: Look, formatted: bool) 
     b.open("p", [("class", "switch")])
     if !file.left.is_empty() {
         if look.left.is_empty() {
-            b.element("a", [("href", look_link(file.path, look.part, "all", both))], "Show ${count_of(file.left.len(), "line that is", "lines that are")} left out")
+            b.element("a", [("href", look_link(file.path, look.part, "all", both))], "Show ${count_of(file.left.len(), "line that is", "lines that are")} not in the file")
         } else {
-            b.element("a", [("href", look_link(file.path, look.part, "", both))], "Hide what is left out")
+            b.element("a", [("href", look_link(file.path, look.part, "", both))], "Hide the lines that are not in the file")
         }
     }
     if formatted {
@@ -726,7 +726,7 @@ fn draw_picture(mut b: html.Buffer, path: str) -> () {
     let from = ""
     std.url.push_with_query(mut from, "/picture", "name", path)
     b.open("p", [("class", "picture")])
-    b.void_element("img", [("src", from), ("alt", "$path can't be drawn. Is it right as SVG?")])
+    b.void_element("img", [("src", from), ("alt", "The browser cannot show $path. Make sure that it is correct SVG.")])
     b.close("p")
 }
 
@@ -789,18 +789,18 @@ fn reach_page(s: Scene, of: str, wrong: str) -> html.Html fails { xfg.Error } {
     model_side(mut b, s.t, path)?
     open_main(mut b, s.f)
     crumbs(mut b, path)
-    b.element("h1", [], "Where $of ends up")
+    b.element("h1", [], "Where $of is used")
     let all = xfg.endings(s.files, of)
     if !wrong.is_empty() {
-        b.element("p", [("class", "wrong")], "The files can't be made: $wrong")
+        b.element("p", [("class", "wrong")], "xfg cannot make the files: $wrong")
     } else if all.is_empty() {
-        b.element("p", [("class", "lead")], "In none of the files, as the model is now. It can still matter as a rule, or where a condition leaves something out.")
+        b.element("p", [("class", "lead")], "No file uses it now. It can have an effect as a rule, or in a condition.")
     } else {
         let lines: u64 = 0
         for x in all {
             lines += x.lines.len()
         }
-        b.element("p", [("class", "lead")], "In ${count_of(lines, "line", "lines")} of ${count_of(all.len(), "file", "files")}. What comes from it is marked, and a paler line is there because of it.")
+        b.element("p", [("class", "lead")], "It is in ${count_of(lines, "line", "lines")} of ${count_of(all.len(), "file", "files")}. The marked text comes from it. A line with a lighter mark is there because of it.")
     }
     for x in all {
         reached(mut b, s.files[x.file], x, of)
@@ -818,7 +818,7 @@ fn reached(mut b: html.Buffer, file: xfg.OutFile, x: xfg.Ending, of: str) -> () 
     b.element("a", [("href", to)], file.path)
     b.close("h3")
     if x.named {
-        b.element("p", [("class", "help")], "Its name comes from here too.")
+        b.element("p", [("class", "help")], "Its name also comes from here.")
     }
     if x.lines.is_empty() {
         return

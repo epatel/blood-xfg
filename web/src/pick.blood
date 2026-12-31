@@ -8,7 +8,7 @@ const MAX_PICKS: u64 = 500
 fn picks(folder: str) -> html.Html needs { std.sys.Fs, xfg.Home } fails { xfg.Error } {
     let home = xfg.Home.folder()
     if !folder.is_empty() && !xfg.is_inside(folder) {
-        fail xfg.error(.Refused, "'$folder' is not a folder below that of the database")
+        fail xfg.error(.Refused, "'$folder' is not in the folder of the database")
     }
     let read: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(if folder.is_empty() { home } else { std.path.join(home, folder) })
     let .Some(all) = read else {
@@ -40,12 +40,12 @@ fn picks(folder: str) -> html.Html needs { std.sys.Fs, xfg.Home } fails { xfg.Er
         }
     }
     if list.is_empty() {
-        b.element("p", [], "Nothing here.")
+        b.element("p", [], "There is nothing to choose here.")
     } else if list.len() > shown {
-        b.element("p", [], "and ${list.len() - shown} more, which can be typed")
+        b.element("p", [], "and ${list.len() - shown} more. You can type their names")
     }
     b.close("div")
-    try { b.finish_strict()? } catch { e => fail xfg.error(.Refused, "this list could not be written: $e") }
+    try { b.finish_strict()? } catch { e => fail xfg.error(.Refused, "the editor could not write this list: $e") }
 }
 
 fn is_database(name: str) -> bool {
@@ -81,7 +81,7 @@ const addFiles = field => {
     if (!next) {
       next = document.createElement('div');
       next.className = 'pick';
-      next.textContent = 'The files can\\'t be listed now.';
+      next.textContent = 'The editor cannot show the files now.';
     }
     list?.remove();
     list = next;

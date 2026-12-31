@@ -17,7 +17,7 @@ test "the model names its own tabs, and says what is in each" {
         for page in ["/ui?view=ui.types", "/ui?view=ui.types&item=types.wood", "/ui?view=ui.types.inside.fields&item=types.wood.fields.oak"] {
             assert get(page).contains("aria-current=\"page\">Bits &amp; more</a>") && get(page).split("aria-current=\"page\"").len() == 2
         }
-        assert get("/ui?view=ui.types.inside.fields&item=types.wood.fields.oak").contains("<nav class=\"crumbs deep\" aria-label=\"Where this is\"><a href=\"/?tab=Bits+%26+more\">")
+        assert get("/ui?view=ui.types.inside.fields&item=types.wood.fields.oak").contains("<nav class=\"crumbs deep\" aria-label=\"Location\"><a href=\"/?tab=Bits+%26+more\">")
         assert send("/undo", [("id", undo_id()?), ("at", "/?tab=Bits+%26+more")]).starts_with("303 /?tab=Bits+%26+more&did=")
         // With all of them in tabs that are named, there is no other. One called as the first is that.
         xfg.set(xfg.parse_ref("ui.groups.tab"), "Bits & more")?

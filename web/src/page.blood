@@ -83,7 +83,7 @@ fn notice(mut b: html.Buffer, f: Frame) -> () {
         b.element("li", [], line)
     }
     b.close("ul")
-    b.element("p", [], if f.undo is .Some(next) { "Undo again would take back: ${plain_command(next.what)}" } else { "There is nothing more to undo." })
+    b.element("p", [], if f.undo is .Some(next) { "Undo again will remove: ${plain_command(next.what)}" } else { "There is nothing more to undo." })
     b.close("div")
 }
 
@@ -134,11 +134,11 @@ fn end(move b: html.Buffer) -> html.Html fails { xfg.Error } {
     b.close("main")
     b.close("body")
     b.close("html")
-    try { b.finish_strict()? } catch { e => fail xfg.error(.Refused, "this page could not be written: $e") }
+    try { b.finish_strict()? } catch { e => fail xfg.error(.Refused, "the editor could not write this page: $e") }
 }
 
 fn crumbs(mut b: html.Buffer, path: str) -> () {
-    b.open("nav", [("class", "crumbs"), ("aria-label", "Where this is")])
+    b.open("nav", [("class", "crumbs"), ("aria-label", "Location")])
     node_link(mut b, "", "model")
     let at = ""
     for part in path.split(".") {
@@ -311,7 +311,7 @@ fn row_result(mut b: html.Buffer, r: Row) -> () {
         b.element("div", [("class", "wrong")], r.complaint)
     }
     if r.broken {
-        b.element("div", [("class", "result broken")], "Can't be worked out here: ${r.result}")
+        b.element("div", [("class", "result broken")], "xfg cannot calculate this here: ${r.result}")
     } else if r.result != r.raw {
         b.element("output", [("class", "result")], r.result)
     }
@@ -359,7 +359,7 @@ fn add_form(mut b: html.Buffer, at: str) -> () {
     b.void_element("input", [("name", "value"), ("placeholder", "value, or empty for a group"), ("aria-label", "Value of the new name"), ("autocomplete", "off"), ("spellcheck", "false")])
     b.element_with("select", { mut tag =>
         tag.attr("name", "type")
-        tag.attr("aria-label", "What the value is")
+        tag.attr("aria-label", "Type of the value")
     }, { mut b =>
         choice(mut b, "text", "text", true)
         choice(mut b, "number", "number", false)
@@ -417,7 +417,7 @@ fn change_forms(mut b: html.Buffer, t: xfg.Tree, f: Frame, path: str) -> () fail
     b.close("form")
     let here = node_at(t, path)?
     let .Some(id) = here else {
-        b.element("p", [], "It is only inherited here, so it can't be renamed, moved or deleted here.")
+        b.element("p", [], "This node is only inherited here. Thus you cannot rename, move or delete it here.")
         b.close("details")
         return
     }
@@ -428,7 +428,7 @@ fn change_forms(mut b: html.Buffer, t: xfg.Tree, f: Frame, path: str) -> () fail
     b.element("label", [("for", "called")], "Is called")
     b.void_element("input", [("id", "called"), ("name", "value"), ("value", t.nodes[id].name.clone()), ("required", ""), ("autocomplete", "off"), ("spellcheck", "false")])
     b.element("button", [], "Rename…")
-    b.element("span", [], "Shows what follows first.")
+    b.element("span", [], "First shows the effect.")
     b.close("form")
     move_form(mut b, order_of(t, id), path, path)
     b.open("form", [("method", "post"), ("action", "/preview/remove"), ("class", "add")])
@@ -436,7 +436,7 @@ fn change_forms(mut b: html.Buffer, t: xfg.Tree, f: Frame, path: str) -> () fail
     hidden(mut b, "at", path)
     hidden(mut b, "id", latest(f))
     b.element("button", [], "Delete…")
-    b.element("span", [], "Shows what goes away first.")
+    b.element("span", [], "First shows what it removes.")
     b.close("form")
     b.close("details")
 }
@@ -453,7 +453,7 @@ fn rule_form(mut b: html.Buffer, at: str) -> () {
             choice(mut b, name, name, false)
         }
     })
-    b.void_element("input", [("name", "value"), ("aria-label", "What the rule says"), ("required", ""), ("autocomplete", "off"), ("spellcheck", "false")])
+    b.void_element("input", [("name", "value"), ("aria-label", "Value of the rule"), ("required", ""), ("autocomplete", "off"), ("spellcheck", "false")])
     b.element("button", [], "Add rule")
     b.close("form")
 }
@@ -502,7 +502,7 @@ fn doubt_list(mut b: html.Buffer, list: Vec<xfg.Doubt>) -> () {
         return
     }
     b.element("h2", [], "Perhaps a mistake")
-    b.element("p", [("class", "help")], "These stop nothing. A name can be more than its kind has, but nothing reads these. A rule that is written wrong does nothing. What a choice refers to is only missed when that side is chosen.")
+    b.element("p", [("class", "help")], "These do not prevent the files. A node can have names that its kind does not have, but nothing reads these names. An incorrect rule has no effect. An incorrect reference in a choice has an effect only when xfg uses that side.")
     for i in 0..std.num.min(list.len(), MAX_HITS) {
         let d = list[i]
         b.open("p", [])
@@ -525,7 +525,7 @@ fn why_not_made(mut b: html.Buffer, x: ToFix) -> () {
     if x.wrong.is_empty() {
         return
     }
-    b.element("h2", [], "The files can't be made")
+    b.element("h2", [], "xfg cannot make the files")
     b.open("p", [])
     let parts = x.at.split(":")
     let line = if parts.len() == 2 { std.num.parse_u64(parts[1]) ?? 0 } else { 0 }
@@ -542,13 +542,13 @@ fn why_not_made(mut b: html.Buffer, x: ToFix) -> () {
     b.element("span", [("class", "wrong")], what)
     b.close("p")
     if !x.list.is_empty() {
-        b.element("p", [("class", "help")], "This may be because of a value above.")
+        b.element("p", [("class", "help")], "A value above can be the cause.")
     }
 }
 
 /// What is left to fix once the page is saved, for what is being changed on it.
 fn left_after(n: u64) -> str {
-    if n == 0 { "Once this is saved, nothing is left to fix." } else { "Once this is saved, $n ${if n == 1 { "is" } else { "are" }} left to fix." }
+    if n == 0 { "After you save this, there is nothing to fix." } else { "After you save this, $n ${if n == 1 { "is" } else { "are" }} left to fix." }
 }
 
 /// What is to be fixed, each with its field. `typed` are the places that are being changed on the page, which
@@ -559,9 +559,9 @@ fn problems_page(f: Frame, t: xfg.Tree, x: ToFix, typed: Vec<str>) -> html.Html 
     begin(mut b, f)
     b.element("h1", [], if n == 0 { "Nothing to fix" } else { "$n to fix" })
     if n == 0 {
-        b.element("p", [], "Every value that has rules follows them, and the files can be made.")
+        b.element("p", [], "All values obey their rules, and xfg can make the files.")
     } else {
-        b.element("p", [("class", "lead")], "Nothing can be generated until this is fixed.")
+        b.element("p", [("class", "lead")], "You cannot generate the files until you correct this.")
     }
     b.element("p", [("id", "after"), ("aria-live", "polite")], if typed.is_empty() { "" } else { left_after(n) })
     b.open("div", [("class", "fixes")])
@@ -574,10 +574,10 @@ fn problems_page(f: Frame, t: xfg.Tree, x: ToFix, typed: Vec<str>) -> html.Html 
         }
     }
     if x.list.len() > MAX_HITS {
-        b.element("p", [], "Only the first $MAX_HITS are shown.")
+        b.element("p", [], "This page shows only the first $MAX_HITS.")
     }
-    write_told(mut b, "Can't be worked out", "These stop nothing as long as no template reads them.", x.unworked)
-    write_told(mut b, "Only wrong in what others are of", "What is of these nodes is fine, so this stops nothing.", x.aside)
+    write_told(mut b, "Not possible to calculate", "These prevent the files only if a template reads them.", x.unworked)
+    write_told(mut b, "Incorrect only in a kind", "The nodes of these kinds are correct. Thus this does not prevent the files.", x.aside)
     doubt_list(mut b, x.doubts)
     why_not_made(mut b, x)
     end(move b)?
@@ -652,7 +652,7 @@ fn member_list(mut b: html.Buffer, users: Vec<str>) -> () {
     if users.is_empty() {
         return
     }
-    b.element("h2", [], "Of this kind")
+    b.element("h2", [], "Nodes of this kind")
     b.open("ul", [("class", "nodes")])
     for u in users {
         b.open("li", [])
@@ -692,7 +692,7 @@ fn node_page(t: xfg.Tree, f: Frame, path: str, lib: Vec<xfg.Template>) -> html.H
     member_list(mut b, xfg.members(t, path))
     if !parts.is_empty() {
         b.open("p", [])
-        b.element("a", [("href", reach_link(path))], "Where it ends up")
+        b.element("a", [("href", reach_link(path))], "Where it is used")
         b.text(" · ")
         b.element("a", [("href", with_path("/log", path))], "History of $path")
         b.close("p")
@@ -709,7 +709,7 @@ fn find_page(t: xfg.Tree, f: Frame) -> html.Html fails { xfg.Error } {
     let hits = if want.is_empty() { [] } else { search(t, want) }
     b.element("h1", [], if hits.len() == 1 { "1 place" } else { "${hits.len()} places" })
     if hits.is_empty() {
-        b.element("p", [], "Nothing stored has “$want” in its path or value. Inherited places are found where they are stored.")
+        b.element("p", [], "No stored path or value contains “$want”. To find an inherited place, look where it is stored.")
     }
     b.open("ul", [("class", "nodes")])
     for i in 0..std.num.min(hits.len(), MAX_HITS) {
@@ -720,7 +720,7 @@ fn find_page(t: xfg.Tree, f: Frame) -> html.Html fails { xfg.Error } {
     }
     b.close("ul")
     if hits.len() > MAX_HITS {
-        b.element("p", [], "Only the first $MAX_HITS are shown.")
+        b.element("p", [], "This page shows only the first $MAX_HITS.")
     }
     end(move b)?
 }
@@ -743,10 +743,10 @@ fn log_page(f: Frame, path: str, log: str) -> html.Html fails { xfg.Error } {
 fn trouble_page(f: Frame, what: str, typed: str) -> html.Html fails { xfg.Error } {
     let b = html.Buffer.new()
     begin(mut b, f)
-    b.element("h1", [], "That didn't work")
+    b.element("h1", [], "There was a problem")
     b.element("p", [], what)
     if !typed.is_empty() {
-        b.element("p", [], "You had written:")
+        b.element("p", [], "You wrote:")
         b.element("pre", [], "\n$typed")
     }
     b.open("p", [])

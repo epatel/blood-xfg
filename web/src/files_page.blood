@@ -18,23 +18,23 @@ fn intro(mut b: html.Buffer, made: xfg.Made, templates: u64, to_fix: u64) -> () 
     b.text("This is a tree of values. ")
     if templates == 0 {
         b.element("a", [("href", "/files")], "Templates")
-        b.text(" turn it into files, but there are none yet.")
+        b.text(" make files from it, but there are no templates yet.")
     } else if !made.wrong.is_empty() {
-        b.element("a", [("href", "/files")], count_of(templates, "template turns", "templates turn"))
-        b.text(" it into files, but that fails now: ")
+        b.element("a", [("href", "/files")], count_of(templates, "template makes", "templates make"))
+        b.text(" files from it, but there is an error: ")
         b.element("span", [("class", "wrong")], made.wrong)
     } else {
-        b.text("${count_of(templates, "template turns", "templates turn")} it into ")
+        b.text("${count_of(templates, "template makes", "templates make")} ")
         b.element("a", [("href", "/files")], count_of(made.files.len(), "file", "files"))
         b.text(".")
     }
     if to_fix > 0 {
         b.text(" ")
-        b.element("a", [("href", "/problems")], count_of(to_fix, "value needs fixing", "values need fixing"))
+        b.element("a", [("href", "/problems")], count_of(to_fix, "correction is necessary", "corrections are necessary"))
         b.text(".")
     }
     b.close("p")
-    b.element("p", [("class", "lead")], "Open a place below to see its values. A node that is a kind of another gets that one's values, until it sets its own.")
+    b.element("p", [("class", "lead")], "Open a place below to see its values. A node inherits the values of its kind, until it sets its own values.")
 }
 
 fn sources_of(mut b: html.Buffer, from: Vec<str>) -> () {
@@ -132,7 +132,7 @@ fn shelf_item(mut b: html.Buffer, x: Item, name: str) -> () {
 /// What the list says beside a template.
 fn about_template(x: xfg.Template) -> str {
     let note = xfg.note_start(xfg.template_note(x.body))
-    if x.entry { note } else if note.is_empty() { "only included by others" } else { "only included by others. $note" }
+    if x.entry { note } else if note.is_empty() { "runs only when other templates include it" } else { "runs only when other templates include it. $note" }
 }
 
 fn files_page(f: Frame, made: xfg.Made, lib: Vec<xfg.Template>) -> html.Html fails { xfg.Error } {
@@ -142,21 +142,21 @@ fn files_page(f: Frame, made: xfg.Made, lib: Vec<xfg.Template>) -> html.Html fai
     open_main(mut b, f)
     b.element("h1", [], "Files")
     if !made.wrong.is_empty() {
-        b.element("p", [("class", "wrong")], "They can't be made: ${made.wrong}")
+        b.element("p", [("class", "wrong")], "xfg cannot make them: ${made.wrong}")
         b.open("p", [])
-        b.element("a", [("href", "/problems")], "See what to fix")
+        b.element("a", [("href", "/problems")], "Show what to fix")
         b.close("p")
     } else if made.files.is_empty() {
-        b.element("p", [], "No files yet. A template makes one with a line %file:NAME% and, after the text, %endfile%.")
+        b.element("p", [], "There are no files yet. In a template, the line %file:NAME% starts a file, and the line %endfile% ends it.")
     } else {
-        b.element("p", [("class", "lead")], "The model makes ${count_of(made.files.len(), "file", "files")} as it is now. Open one to see what each part of it comes from, and to change that.")
+        b.element("p", [("class", "lead")], "The model makes ${count_of(made.files.len(), "file", "files")}. Open a file to see the source of each part, and to change it.")
         zip_link(mut b, f)
     }
     b.element("h2", [], "Templates")
     folders(mut b, "templates", [Item { path: x.name.clone(), link: template_link(x.name), note: about_template(x) } for x in lib])
     b.open("form", [("action", "/template"), ("class", "add")])
     b.void_element("input", [("name", "name"), ("placeholder", "new template, or folder/name"), ("aria-label", "Name of the new template"), ("required", ""), ("autocomplete", "off"), ("spellcheck", "false")])
-    b.element("button", [], "Write it")
+    b.element("button", [], "Write the template")
     b.close("form")
     end(move b)?
 }
@@ -187,8 +187,8 @@ fn saying(action: str) -> Saying {
     match action {
         "/remove" => Saying { title: "Not deleted yet", part: "In the model", keep: "Keep it" }
         "/rename" => Saying { title: "Not renamed yet", part: "In the model and the templates", keep: "Keep the old name" }
-        "/another" => Saying { title: "Not added yet", part: "In the model", keep: "Don't save" }
-        _ => Saying { title: "Not saved yet", part: "", keep: "Don't save" }
+        "/another" => Saying { title: "Not added yet", part: "In the model", keep: "Do not save" }
+        _ => Saying { title: "Not saved yet", part: "", keep: "Do not save" }
     }
 }
 
@@ -230,8 +230,8 @@ fn look_list(mut b: html.Buffer, look: Vec<str>) -> () {
         return
     }
     b.open("section", [("id", "look")])
-    b.element("h2", [], "Look at these yourself")
-    b.element("p", [], "They use the old name in a way that can't be followed, so they stay as they are.")
+    b.element("h2", [], "Examine these manually")
+    b.element("p", [], "They use the old name, but xfg cannot change them automatically. They stay the same.")
     b.open("ul", [("class", "nodes")])
     for l in look {
         b.open("li", [])
@@ -250,10 +250,10 @@ fn refer_list(mut b: html.Buffer, refer: Vec<xfg.Referrer>, breaks: bool) -> () 
     b.open("section", [("id", "look")])
     if breaks {
         b.element("h2", [], "The files need it")
-        b.element("p", [], if refer.is_empty() { "You can remove it, but nothing can be generated until what is then under \"To fix\" is fixed." } else { "You can remove it, but nothing can be generated until these use something else. What is wrong is then under \"To fix\"." })
+        b.element("p", [], if refer.is_empty() { "You can remove it. But then xfg cannot make the files until you correct the problems in \"To fix\"." } else { "You can remove it. But then xfg cannot make the files until you change these references. \"To fix\" will show the problems." })
     } else {
         b.element("h2", [], "These still refer to it")
-        b.element("p", [], "They stay as they are, so look at them too.")
+        b.element("p", [], "xfg does not change them. Thus examine them also.")
     }
     b.open("ul", [("class", "nodes")])
     for l in refer {
@@ -273,24 +273,24 @@ fn refer_list(mut b: html.Buffer, refer: Vec<xfg.Referrer>, breaks: bool) -> () 
 
 fn tag_help(mut b: html.Buffer) -> () {
     b.open("details", [])
-    b.element("summary", [], "What a template can say")
+    b.element("summary", [], "Tags for templates")
     b.open("dl", [])
     for (tag, what) in [
-        ("$$(site.host)", "the value at a path, tried from the current node and then from the top; $$(this#name) is the current node's name"),
+        ("$$(site.host)", "the value at a path. xfg looks from the current node first, then from the top. $$(this#name) is the name of the current node"),
         ("%file:NAME% … %endfile%", "writes a file"),
-        ("%note% TEXT", "says something to who reads the template, and writes nothing; at the top it is shown with the template"),
-        ("%block:PATH% … %endblock%", "repeats for each node inside PATH, which is the current node meanwhile"),
-        ("%include:TEMPLATE%", "runs another template here; with |NAME=VALUE after its name, that is set while it runs"),
-        ("%ifdef:PATH% … %else% … %endif%", "if there is such a place; also ifeq:PATH=VALUE, if:A<B for numbers, ifin:PATH=LIST, ifisa:NODE=KIND, iflast and ifreal, and with an n as in ifneq the opposite"),
-        ("%set:NAME=VALUE%", "a variable, read as $$(NAME)"),
-        ("%answers:NAME%", "at the top of a template that others include: of what it sets, only this is still set when it is done; %answers% if nothing is"),
+        ("%note% TEXT", "gives information to the reader of the template. It writes nothing. At the top, the list of templates also shows it"),
+        ("%block:PATH% … %endblock%", "repeats the lines for each node in PATH. That node is then the current node"),
+        ("%include:TEMPLATE%", "runs a different template here. |NAME=VALUE after its name sets a variable for that template"),
+        ("%ifdef:PATH% … %else% … %endif%", "true if the place exists. Also ifeq:PATH=VALUE, if:A<B for numbers, ifin:PATH=LIST, ifisa:NODE=KIND, iflast and ifreal. An n, as in ifneq, gives the opposite"),
+        ("%set:NAME=VALUE%", "sets a variable. $$(NAME) reads it"),
+        ("%answers:NAME%", "at the top of a template that others include: only this variable stays set after the template. Use %answers% if no variable must stay set"),
         ("%local:PATH% … %endlocal%", "makes PATH the current node"),
     ] {
         b.element("dt", [], tag)
         b.element("dd", [], what)
     }
     b.close("dl")
-    b.element("p", [], "Each % tag has a line to itself. A \\ at the end of a line joins it to the next.")
+    b.element("p", [], "Write each % tag on its own line. A \\ at the end of a line connects it to the next line.")
     b.close("details")
 }
 
@@ -327,7 +327,7 @@ fn template_form(mut b: html.Buffer, d: Draft, file: str) -> () {
         box.push(("checked", ""))
     }
     b.void_element("input", box)
-    b.text(" Run by xfg gen; otherwise only where another template includes it")
+    b.text(" xfg gen runs it. If not, it runs only when a different template includes it")
     b.close("label")
     b.close("p")
     b.element("button", [], "Save")

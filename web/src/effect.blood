@@ -41,7 +41,7 @@ fn cut_text(text: str) -> str {
 /// Each file that differs, with its lines.
 fn changed_files(mut b: html.Buffer, list: Vec<xfg.Difference>) -> () {
     for i in 0..std.num.min(list.len(), MAX_FILES) {
-        b.element("h3", [], if list[i].how == "changed" { list[i].path } else if list[i].how == "new" { "${list[i].path}, a new file" } else { "${list[i].path}, no longer made" })
+        b.element("h3", [], if list[i].how == "changed" { list[i].path } else if list[i].how == "new" { "${list[i].path}, a new file" } else { "${list[i].path}, not made any more" })
         show_lines(mut b, list[i].lines, list[i].path)
     }
     if list.len() > MAX_FILES {
@@ -62,21 +62,21 @@ fn effect(mut b: html.Buffer, turn: Turn, name: str, line: str) -> () {
     b.open("section", [("id", "effect"), ("aria-live", "polite")])
     let list = xfg.differences(turn.before.files, turn.after.files)
     if !turn.after.wrong.is_empty() {
-        b.element("h2", [], "The files can't be made")
+        b.element("h2", [], "xfg cannot make the files")
         b.element("p", [("class", "wrong")], turn.after.wrong)
         if !line.is_empty() {
             b.element("pre", [], line)
         }
         if turn.before.wrong == turn.after.wrong {
-            b.element("p", [], "It is the same without this change.")
+            b.element("p", [], "This problem is also there without this change.")
         }
     } else if !list.is_empty() {
         // Files that are no longer made count too.
         let total = turn.after.files.len() + [true for d in list if d.how == "gone"].len()
-        b.element("h2", [], if turn.before.wrong.is_empty() { "${list.len()} of ${count_of(total, "file", "files")} would change" } else { "The files can be made again" })
+        b.element("h2", [], if turn.before.wrong.is_empty() { "${list.len()} of ${count_of(total, "file", "files")} will change" } else { "xfg can make the files again" })
         changed_files(mut b, list)
     } else if name.is_empty() {
-        b.element("h2", [], "No file would change")
+        b.element("h2", [], "No file will change")
     } else {
         written_by(mut b, [x.clone() for x in turn.after.files if x.from.contains(name)])
     }
@@ -92,7 +92,7 @@ fn written_by(mut b: html.Buffer, mine: Vec<xfg.OutFile>) -> () {
     }
     if mine.len() > 3 {
         b.open("p", [])
-        b.element("a", [("href", "/files")], "See all files")
+        b.element("a", [("href", "/files")], "Show all files")
         b.close("p")
     }
 }
