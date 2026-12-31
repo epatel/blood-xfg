@@ -31,7 +31,8 @@ figure{margin:26px 0}img{display:block;width:100%;height:auto;border:1px solid v
 footer{padding-block:56px 40px;color:var(--soft);font-size:14px}
 .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin-top:20px}.cards h3{margin:12px 0 4px;font-size:18px}.cards p{margin:0;font-size:15.5px;color:var(--soft)}.cards img{aspect-ratio:5/6;object-fit:cover;object-position:top}
 tbody th{font-weight:600;padding-right:14px}.two td:first-child,.grid td:first-child{width:auto}.two td{width:42%}.grid{width:auto}.grid th,.grid td{border:1px solid var(--line);padding:9px 14px}
-@media(max-width:640px){.cards{grid-template-columns:1fr}.cards article{display:grid;grid-template-columns:110px 1fr;gap:0 16px;align-content:start}.cards article>a{grid-row:1/3}.cards h3{margin-top:0}header,main,nav div,footer{padding-inline:16px}h1{font-size:42px}.lead{font-size:19px}h2{font-size:25px}.pair{grid-template-columns:1fr}td:first-child{width:46%}}
+.demo{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr;gap:0 32px}.made{grid-area:1/2/3}.demo h3{margin-top:14px}.demo h4{margin:12px 0 0;font:600 14px/1.5 var(--mono)}.demo h4+pre{margin-top:4px}.demo label{display:grid;grid-template-columns:6em 1fr;align-items:center;margin:8px 0}.demo input{width:100%;padding:8px 10px;font:16px var(--mono);color:inherit;background:var(--raised);border:1px solid var(--accent);border-radius:6px}.demo del,.demo ins{display:block;text-decoration:none}.demo del{color:var(--soft)}.demo ins{background:var(--field);box-shadow:-4px 0 var(--accent);font-weight:600}.demo [role=status]{font-weight:600}
+@media(max-width:640px){.demo{grid-template-columns:1fr}.made{grid-area:auto}.cards{grid-template-columns:1fr}.cards article{display:grid;grid-template-columns:110px 1fr;gap:0 16px;align-content:start}.cards article>a{grid-row:1/3}.cards h3{margin-top:0}header,main,nav div,footer{padding-inline:16px}h1{font-size:42px}.lead{font-size:19px}h2{font-size:25px}.pair{grid-template-columns:1fr}td:first-child{width:46%}}
 @media print{nav{display:none}pre,figure,tr{break-inside:avoid}}
 </style>
 </head>
@@ -41,8 +42,38 @@ tbody th{font-weight:600;padding-right:14px}.two td:first-child,.grid td:first-c
 <p class="badges"><a href="https://github.com/epatel/ai-health"><img src="img/aihealth.svg" alt="Code health by aihealth"></a><a href="https://claude.com/claude-code"><img src="img/claude.svg" alt="Made with Claude"></a></p>
 <p class="lead">Describe a system one time, as a tree of values. xfg makes all the files from it. When you change a value, all the files that use it change too.</p>
 </header></div>
-<nav aria-label="Sections"><div><a href="#examples">Examples</a><a href="#idea">Places and kinds</a><a href="#both">Is-a and has-a</a><a href="#references">References</a><a href="#templates">Templates</a><a href="#rules">Rules</a><a href="#history">History</a><a href="#try">Try a change</a><a href="#browser">Browser</a><a href="#pages">Your own pages</a><a href="#storage">Storage</a><a href="#code">More examples</a><a href="#start">Start</a></div></nav>
+<nav aria-label="Sections"><div><a href="#minimal">The idea</a><a href="#examples">Examples</a><a href="#idea">Places and kinds</a><a href="#both">Is-a and has-a</a><a href="#references">References</a><a href="#templates">Templates</a><a href="#rules">Rules</a><a href="#history">History</a><a href="#try">Try a change</a><a href="#browser">Browser</a><a href="#pages">Your own pages</a><a href="#storage">Storage</a><a href="#code">More examples</a><a href="#start">Start</a></div></nav>
 <main>
+<section id="minimal"><h2>One fact, many files</h2><p>A program has a name and a port, and more than one file needs them. In xfg, you write each of them one time. A template makes the files.</p><p><strong>Change the port or the name here, and see which files change:</strong></p>
+<div class="demo"><div><h3>The facts</h3><form><label><code>app.name</code><input name="app.name" value="Shop" maxlength="30" autocomplete="off" spellcheck="false"></label><label><code>app.port</code><input name="app.port" value="8080" maxlength="30" inputmode="numeric" autocomplete="off"></label></form><p role="status">Each file has the values of the facts.</p></div>
+<div class="made"><h3>The files that xfg makes</h3><h4>server.py</h4><pre data-made="server.py"><code>NAME = "Shop"
+PORT = 8080</code></pre><h4>nginx.conf</h4><pre data-made="nginx.conf"><code>proxy_pass http://localhost:8080;</code></pre><h4>index.html</h4><pre data-made="index.html"><code>&lt;h1&gt;Welcome to Shop&lt;/h1&gt;</code></pre></div>
+<div><h3>The template between them</h3><pre data-file="app"><code>%file:server.py%
+NAME = "$(app.name)"
+PORT = $(app.port)
+%endfile%
+%file:nginx.conf%
+proxy_pass http://localhost:$(app.port);
+%endfile%
+%file:index.html%
+&lt;h1&gt;Welcome to $(app.name)&lt;/h1&gt;
+%endfile%</code></pre></div></div>
+<p>A script in this page imitates xfg. With xfg, you do the same with these commands. <code>try</code> shows the effect of a change before you save it:</p><pre class="term"><code><b>xfg init</b>
+<b>xfg set app.name Shop</b>
+<b>xfg set app.port 8080</b>
+<b>xfg template put app app --entry</b>
+<b>xfg try set app.port 9000</b>
+<i>This was only a test. xfg saved nothing.</i>
+<i>2 of 3 files will change.</i>
+<i></i>
+<i>server.py</i>
+<i>  NAME = "Shop"</i>
+<i>- PORT = 8080</i>
+<i>+ PORT = 9000</i>
+<i></i>
+<i>nginx.conf</i>
+<i>- proxy_pass http://localhost:8080;</i>
+<i>+ proxy_pass http://localhost:9000;</i></code></pre><p>That is the basic idea. A model of a full system also has kinds, places and rules. The parts below explain them.</p></section>
 <section id="examples"><h2>Try what xfg made</h2><p>xfg made the code of these three examples from a model. They operate in your browser.</p><div class="cards">
 <article><a href="demo/drums/index.html"><picture><source srcset="img/demo-drums-dark.png" media="(prefers-color-scheme: dark)"><img src="img/demo-drums-light.png" width="400" height="480" alt="A drum machine with a Play button and a grid of coloured steps."></picture></a><h3><a href="demo/drums/index.html">Play the drum machine</a></h3><p>One model makes this page, the same sound in C and Python, a database and a cover. <a href="https://github.com/epatel/blood-xfg/tree/main/examples/complete_demo">See the model</a></p></article>
 <article><a href="demo/recept/index.html"><picture><source srcset="img/demo-recept-dark.png" media="(prefers-color-scheme: dark)"><img src="img/demo-recept-light.png" width="400" height="480" alt="A recipe app in Swedish, with a drawing of cinnamon buns on a plate."></picture></a><h3><a href="demo/recept/index.html">Open the recipes</a></h3><p>A Flutter app in Swedish. The model contains the recipes, the kinds and a full design system. <a href="https://github.com/epatel/blood-xfg/tree/main/examples/recept">See the model</a></p></article>
@@ -222,5 +253,27 @@ make web          # ./xfg-web, the editor
 ./xfg-web         # http://localhost:8391/; give another port as an argument</code></pre><h3>All commands</h3><div class="scroll"><table><thead><tr><th>Command</th><th>Function</th></tr></thead><tbody><tr><td><code>init</code></td><td>Makes a new database</td></tr><tr><td><code>set</code> <code>unset</code></td><td>Sets a value or an attribute, or removes it. After you remove it, the inherited value applies</td></tr><tr><td><code>isa</code></td><td>Sets the kind of a node, or removes the kind</td></tr><tr><td><code>card</code></td><td>Prints a page that tells agents and new users how to use xfg</td></tr><tr><td><code>show</code></td><td>Tells you about the model and its files, or about one node. <code>xfg</code> without a command does the same</td></tr><tr><td><code>uses</code></td><td>Shows the lines of the files that use a node or a value</td></tr><tr><td><code>from</code></td><td>Shows the values and the template line that made a line of a file: <code>xfg from lib/app.dart:56</code></td></tr><tr><td><code>do</code></td><td>Runs the commands in a file as one change, one command on each line. It runs all of them or none</td></tr><tr><td><code>try</code></td><td>Shows the effect of a command on the files, and does not save it: <code>xfg try set site.blog.port 8081</code></td></tr><tr><td><code>get</code> <code>explain</code> <code>tree</code></td><td>Show a value, where it comes from, or the contents of the database</td></tr><tr><td><code>rm</code> <code>rename</code> <code>move</code></td><td>Remove a node and all the nodes in it, change its name and all the references to it, or change the sequence</td></tr><tr><td><code>template</code></td><td><code>list</code>, <code>show</code>, <code>put</code>, <code>edit</code> and <code>rm</code></td></tr><tr><td><code>check</code></td><td>Shows the values that break a rule</td></tr><tr><td><code>gen</code></td><td>Writes the files to a folder</td></tr><tr><td><code>undo</code> <code>redo</code> <code>log</code></td><td>Undo a change, do it again, or show the changes</td></tr><tr><td><code>export</code> <code>import</code></td><td>Write the database as text, or read the text into a database</td></tr></tbody></table></div><p><code>xfg COMMAND --help</code> tells you more about a command. The <a href="https://github.com/epatel/blood-xfg/blob/main/docs/reference.md">reference</a> gives all the details.</p><p>Blood is an early version, before 1.0.</p></section>
 </main>
 <footer>The results in this guide are from xfg in December 2026. The code is on <a href="https://github.com/epatel/blood-xfg">GitHub</a>.</footer>
+<script>
+// The demo at the top: fills the template as xfg does, and shows the lines that differ from the first values.
+const form = document.querySelector('.demo form');
+const template = document.querySelector('[data-file="app"]').textContent;
+const first = Object.fromEntries(new FormData(form));
+const fill = (line, facts) => line.replace(/\$\(([\w.]+)\)/g, (all, path) => facts[path] ?? all);
+const line = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
+form.addEventListener('submit', e => e.preventDefault());
+form.addEventListener('input', () => {
+  const facts = Object.fromEntries(new FormData(form));
+  const files = [...template.matchAll(/%file:(.+)%\n([^]*?)\n%endfile%/g)];
+  let changed = 0;
+  for (const [, name, text] of files) {
+    const lines = text.split('\n').map(l => [fill(l, first), fill(l, facts)]);
+    const differs = lines.some(([old, now]) => old !== now);
+    changed += differs;
+    document.querySelector(`[data-made="${name}"] code`).replaceChildren(...lines.flatMap(([old, now]) =>
+      old === now ? [line('span', (differs ? '  ' : '') + now + '\n')] : [line('del', '- ' + old), line('ins', '+ ' + now)]));
+  }
+  document.querySelector('.demo [role=status]').textContent = changed ? `${changed} of ${files.length} files will change.` : 'Each file has the values of the facts.';
+});
+</script>
 </body>
 </html>

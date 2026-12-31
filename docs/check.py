@@ -30,10 +30,10 @@ def place():
 readme = (root / "README.md").read_text()
 with place() as folder:
     blocks = re.findall(r"^```(\w*)\n(.*?)^```$", readme, re.S | re.M)
-    first = blocks[0][1].replace("blood build xfg.main -o xfg\n", "")
-    compare("README", "the first example", blocks[1][1].rstrip("\n").split("\n"), run(first, folder))
-    second = next(text for kind, text in blocks[2:] if kind == "sh")
-    for line in second.splitlines():
+    scripts = [at for at, (kind, _) in enumerate(blocks) if kind == "sh"][:3]
+    for name, at in zip(["the first example", "the example with kinds"], scripts):
+        compare("README", name, blocks[at + 1][1].rstrip("\n").split("\n"), run(blocks[at][1].replace("blood build xfg.main -o xfg\n", ""), folder))
+    for line in blocks[scripts[2]][1].splitlines():
         got = run(line, folder)
         says = re.search(r"# (http\S+)$", line)
         if says or "xfg set" in line or "xfg isa" in line:
@@ -42,10 +42,10 @@ with place() as folder:
 guide = (root / "docs/index.html").read_text()
 plain = lambda text: html.unescape(re.sub(r"<[^>]+>", "", text))
 templates = dict(re.findall(r'<pre data-file="(\w+)"><code>(.*?)</code>', guide, re.S))
-templates["sites"] = re.search(r"The template</h3><pre[^>]*><code>(.*?)</code>", guide, re.S)[1]
-# The part about is-a and has-a has a model of its own.
-own = re.search(r'<section id="both">.*?</section>', guide, re.S)[0]
-for part in [own, guide.replace(own, "")]:
+templates["sites"] = re.search(r">The template</h3><pre[^>]*><code>(.*?)</code>", guide, re.S)[1]
+# The first example, and the part about is-a and has-a, have models of their own.
+minimal, both = (re.search(rf'<section id="{name}">.*?</section>', guide, re.S)[0] for name in ["minimal", "both"])
+for part in [minimal, both, guide.replace(minimal, "").replace(both, "")]:
     folder = place()
     for name, text in templates.items():
         Path(folder.name, name).write_text(plain(text).rstrip("\n") + "\n")
@@ -58,6 +58,9 @@ for part in [own, guide.replace(own, "")]:
                 steps[-1][1].extend(plain(text).split("\n"))
         for command, shown in steps:
             compare("the guide", command, shown, run(command, folder.name))
+    # The files in the page have to be those that xfg makes from the template beside them.
+    for name, made in re.findall(r'<pre data-made="(.*?)"><code>(.*?)</code>', part, re.S):
+        compare("the guide", f"the file {name}", plain(made).split("\n"), run(f"xfg gen made > /dev/null && cat made/{name}", folder.name))
 for shown, given in re.findall(r"<tr><td><code>(\$\((?:calc|format|substr|index|item|if|join|min|max):.*?)</code>.*?</td><td><code>(.*?)</code>", guide):
     run(["xfg set answer '%s'" % plain(shown)][0], folder.name)
     compare("the guide", plain(shown), [plain(given)], run("xfg get answer", folder.name))

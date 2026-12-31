@@ -11,7 +11,60 @@ xfg keeps the description of a system in one SQLite file. It makes source code a
 description. You write each fact one time, although many files use it. When you change a fact, xfg shows each line that
 changes before you save.
 
-**Try what xfg made.** These three examples operate in your browser:
+## One fact, many files
+
+A program has a name and a port, and more than one file needs them. In xfg, you write each of them one time. A template
+makes the files. You must have Blood. Do these commands in this folder:
+
+```sh
+blood build xfg.main -o xfg
+./xfg init                                   # makes xfg.db, or $XFG_DB
+./xfg set app.name Shop
+./xfg set app.port 8080
+./xfg template put --entry app /dev/stdin <<'END'
+%file:server.py%
+NAME = "$(app.name)"
+PORT = $(app.port)
+%endfile%
+%file:nginx.conf%
+proxy_pass http://localhost:$(app.port);
+%endfile%
+%file:index.html%
+<h1>Welcome to $(app.name)</h1>
+%endfile%
+END
+./xfg try set app.port 9000                  # what would change?
+```
+
+```
+This was only a test. xfg saved nothing.
+2 of 3 files will change.
+
+server.py
+  NAME = "Shop"
+- PORT = 8080
++ PORT = 9000
+
+nginx.conf
+- proxy_pass http://localhost:8080;
++ proxy_pass http://localhost:9000;
+```
+
+```mermaid
+flowchart LR
+  name["app.name = Shop"] --> server["server.py"]
+  name --> index["index.html"]
+  port["app.port = 8080"] --> server
+  port --> nginx["nginx.conf"]
+```
+
+Without `try`, xfg saves the change. Then `./xfg gen` writes the files to `out`. You can
+[change the facts of this example in your browser](https://epatel.github.io/blood-xfg/#minimal), and see the files change.
+There is also an [editor for the browser](#in-the-browser).
+
+## Try what xfg made
+
+These three examples operate in your browser:
 
 | [Drum machine](https://epatel.github.io/blood-xfg/demo/drums/) | [Recipes, in Swedish](https://epatel.github.io/blood-xfg/demo/recept/) | [Who is in space](https://epatel.github.io/blood-xfg/demo/astros/) |
 |---|---|---|
@@ -19,12 +72,12 @@ changes before you save.
 
 The names of the people in space are from December 2026, and can be out of date.
 
-**Start with a small example.** It makes two sites of one kind, and a file for each site. You must have Blood. Do these
-commands in this folder:
+## Places and kinds
+
+Many things in a system are of the same type. Describe the type one time, as a kind. These commands use the same database.
+They make two sites of one kind, and a file for each site:
 
 ```sh
-blood build xfg.main -o xfg
-./xfg init                                   # makes xfg.db, or $XFG_DB
 ./xfg set kinds.web.port 80
 ./xfg isa sites.shop kinds.web
 ./xfg isa sites.blog kinds.web
@@ -35,12 +88,12 @@ server { listen $(port); server_name $(this#name).example.org; }
 %endfile%
 %endblock%
 END
-./xfg try set kinds.web.port 8080            # what would change?
+./xfg try set kinds.web.port 8080            # the two sites get the new port
 ```
 
 ```
 This was only a test. xfg saved nothing.
-2 of 2 files will change.
+2 of 5 files will change.
 
 shop.conf
 - server { listen 80; server_name shop.example.org; }
@@ -57,11 +110,6 @@ flowchart LR
   port --> blog["sites.blog"] --> blogfile["blog.conf"]
 ```
 
-Without `try`, xfg saves the change. Then `./xfg gen` writes the files to `out`. There is also an editor for the
-[browser](#in-the-browser).
-
-## Places and kinds
-
 A node in the tree can answer two questions at the same time:
 
 | | Is-a | Has-a |
@@ -70,7 +118,7 @@ A node in the tree can answer two questions at the same time:
 | Name | Taxonomy | Topology |
 | In xfg | **Explicit.** You write it with `isa` | **Implicit.** The position in the tree shows it |
 
-A node inherits values from its kind, and can refer to the nodes around it. These commands use the same database:
+A node inherits values from its kind, and can refer to the nodes around it:
 
 ```sh
 ./xfg set kinds.service.port 80
