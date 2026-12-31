@@ -40,7 +40,7 @@ if there dart; then dart run start/dart/song.dart | diff - start.name; fi
 echo "ok: each language gets the name right: $(cat start.name)"
 
 if there xmllint; then
-    xmllint --noout start/data/song.xml cowbell/art/cover.svg
+    xmllint --noout start/data/song.xml start/web/favicon.svg cowbell/art/cover.svg
     [ "$(xmllint --xpath 'string(/song/@name)' start/data/song.xml): 4 bars" = "$(cat start.name)" ]
     echo "ok: the cover and the XML can be read"
 fi

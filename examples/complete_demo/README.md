@@ -1,6 +1,6 @@
 # The complete demo: a drum machine
 
-One model of a small drum machine, and everything that xfg can do. Out of it come 16 files that all play, show or tell of the
+One model of a small drum machine, and everything that xfg can do. Out of it come 17 files that all play, show or tell of the
 same beat: a page that plays it, a C and a Python program that write it to a sound file, a database, a cover, and more.
 
 ```sh
