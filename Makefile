@@ -16,13 +16,14 @@ menu:
 	echo "9 make badges               - score the code with aihealth, and draw the badges of the README and the guide"
 	echo "10 make mac                 - build wrappers/macos/build/xfg.app, the editor as a Mac app"
 	echo "11 make mac_test            - build the Mac app, and test how it starts and stops the editor"
+	echo "12 make mac_notarize        - sign the Mac app, let Apple check it, and make a zip for other people"
 
 select:
 	read -p ">>> " P ; "$(MAKE)" --no-print-directory menu | grep "^$$P " | cut -d ' ' -f2-3 | bash
 
 .SILENT:
 
-.PHONY: info menu select check test build web commands tools tools_update update_phony badges mac mac_test
+.PHONY: info menu select check test build web commands tools tools_update update_phony badges mac mac_test mac_notarize
 
 # One build is shared by the scripts, which then run at the same time.
 check: test
@@ -75,3 +76,6 @@ mac:
 
 mac_test:
 	sh wrappers/macos/test.sh
+
+mac_notarize:
+	sh wrappers/macos/notarize.sh

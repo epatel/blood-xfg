@@ -23,8 +23,10 @@ plutil -lint -s "$app/Info.plist"
 cp "$here/AppIcon.icns" "$app/Resources/"
 cp "$root/LICENSE.md" "$app/Resources/"
 
-for part in Helpers/xfg Helpers/xfg-web; do codesign --force --sign "${SIGN:--}" "$app/$part"; done
-codesign --force --sign "${SIGN:--}" "$work/xfg.app"
+# Apple accepts only an app with the hardened runtime. The programs in it go first.
+for part in Contents/Helpers/xfg Contents/Helpers/xfg-web ""; do
+    codesign --force --options runtime --sign "${SIGN:--}" "$work/xfg.app/$part"
+done
 codesign --verify --deep --strict "$work/xfg.app"
 
 mkdir -p "$here/build"

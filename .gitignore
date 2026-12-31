@@ -7,3 +7,4 @@
 .DS_Store
 
 /wrappers/macos/build/
+/wrappers/macos/.env

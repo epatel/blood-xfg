@@ -153,8 +153,8 @@ details.
 
 The editor accepts connections only from this computer, and has no login.
 
-On a Mac, you can also have the editor as an app with its own windows. `make mac` builds it. See
-[`wrappers/macos`](wrappers/macos/README.md).
+On a Mac, you can also have the editor as an app with its own windows. [Download the app](https://github.com/epatel/blood-xfg/releases/latest), or build
+it with `make mac`. You must have Apple silicon and macOS 15 or later. See [`wrappers/macos`](wrappers/macos/README.md).
 
 ## Work on xfg
 
