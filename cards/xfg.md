@@ -121,7 +121,7 @@ This makes `out/shop/port.conf` with `listen 80;`, and a file for the blog with 
 
 xfg reads a reference in a rule from the value. Thus the path of an adjacent value starts with `^.`: `#form-max` can be `$(^.memory)`.
 
-`xfg set` saves a value that breaks a rule, and tells you. `xfg check` shows all such values, at the place where they are written. It does not show a value that is only missing in a kind, because the nodes of the kind must set it. If the kind does not have a name, and nothing reads it, xfg shows "perhaps a mistake". It shows the same for an incorrect rule name, such as `form-mni`, which has no effect. These messages do not cause an error in `check`. Thus read the output.
+`xfg set` saves a value that breaks a rule, and tells you. `xfg check` shows all such values, at the place where they are written. It does not show a value that is only missing in a kind, because the nodes of the kind must set it. If the kind does not have a name, and nothing reads it, xfg shows "possibly incorrect". It shows the same for an incorrect rule name, such as `form-mni`, which has no effect. These messages do not cause an error in `check`. Thus read the output.
 
 ## References
 

@@ -41,7 +41,7 @@ pub fn named_kind(name: str) -> Kind fails { Error } {
     if name == "list" {
         return .List
     }
-    fail error(.Refused, "'$name' is not a type; use text, number, bool or list")
+    fail error(.Refused, "'$name' is not a type. Use text, number, bool or list")
 }
 
 fn digits(text: str, from: u64) -> u64 {

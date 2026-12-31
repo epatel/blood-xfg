@@ -176,7 +176,7 @@ fn describe_node(known: Map<i64, NodeState>, e: Edit, at: str) -> str needs { sq
     }
     if before.name != after.name {
         let above = above_of(at)
-        return "${if above.is_empty() { "" } else { "$above." }}${before.name} is now called ${after.name}"
+        return "${if above.is_empty() { "" } else { "$above." }}${before.name} now has the name ${after.name}"
     }
     "$at moved"
 }
@@ -204,7 +204,7 @@ fn turn(e: Edit, from: Option<str>, to: Option<str>) -> () needs { sql.Db } fail
         clash = clash || sql"SELECT (SELECT count(*) FROM node WHERE parent = $node) + (SELECT count(*) FROM attr WHERE node = $node)".scalar<i64>()? > 0
     }
     if clash {
-        fail error(.Refused, "the database was changed outside xfg since then")
+        fail error(.Refused, "a different program changed the database after that")
     }
     let .Some(json) = to else {
         let _ = if e.tab == "node" {
@@ -361,7 +361,7 @@ fn describe_back(e: Told) -> str needs { sql.Db } fails { sql.Error } {
             let what = if name == "value" { e.place.clone() } else { "${e.place}#$name" }
             if e.old is .Some(old) { "$what is ${brief(old)?} again" } else { "$what is no longer set here" }
         }
-        "template" => "template $name ${if e.old.is_none() { "is gone again" } else if e.new.is_none() { "is back" } else { "is as it was before" }}"
+        "template" => "template $name ${if e.old.is_none() { "is removed again" } else if e.new.is_none() { "is back" } else { "has its previous contents" }}"
         _ => describe_node_back(e)
     }
 }
@@ -375,7 +375,7 @@ fn describe_node_back(e: Told) -> str needs { sql.Db } {
         return "${e.place} is back"
     }
     let was = node_name(e.old)
-    if was != node_name(e.new) { "${e.place} is called $was again" } else { "no longer: ${e.note}" }
+    if was != node_name(e.new) { "${e.place} has the name $was again" } else { "no longer: ${e.note}" }
 }
 
 @derive(sql.Row)

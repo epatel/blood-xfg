@@ -280,14 +280,14 @@ value. Then `xfg check` shows the values that cause the problem:
 
 ```
 hosts.web2.needed: '1100' is above 1024: services.api.memory 600 and services.www.memory 500
-hosts.web2.ports: '8080' is there twice: services.api.port and services.www.port
+hosts.web2.ports: '8080' occurs two times: services.api.port and services.www.port
 ```
 
 If there are more than five values, the message shows the largest ones. If xfg calculated the limit, the message also
 explains the limit: `'100' is below 101: 101 is from …`.
 
 If each node must have a different value, you do not need a list. Put `form-unique-in = "services"` on the `domain` of a
-kind. The message is then `services.api.domain: 'www.example.org' is also what services.www has`. For other conditions,
+kind. The message is then `services.api.domain: 'www.example.org' is also the value of services.www`. For other conditions,
 a template can stop with `%fail`. `xfg check` also shows that message.
 
 The nodes are the nodes in a place, or the nodes in a list. The value to read is a path from each node, or an attribute
@@ -562,15 +562,15 @@ $ xfg template put stop /dev/stdin --entry <<'END'
 %block:site%
 %ifdef:port%
 %ifeq:port=22%
-%fail:$(this#name) can't use the port of ssh%
+%fail:$(this#name) cannot use the port of ssh%
 %endif%
 %endif%
 %endblock%
 END
 $ xfg try set site.shop.port 22
-Only tried: nothing is saved.
-The files can't be made then: stop:4: refused: shop can't use the port of ssh (for site.shop)
-xfg: with this there is something to fix
+This was only a test. xfg saved nothing.
+Then xfg cannot make the files: stop:4: refused: shop cannot use the port of ssh (for site.shop)
+xfg: this change gives errors
 ```
 
 ### Commands for templates
@@ -647,13 +647,13 @@ A node can contain more nodes than its kind. A template can look for them with `
 the name, and nothing reads it, the name is possibly incorrect. `xfg check`, `xfg gen` and "To fix" show these names:
 
 ```
-site.shop.prot: perhaps a mistake: kinds.web has no 'prot', and nothing reads it. Did you mean 'port'?
+site.shop.prot: possibly incorrect: kinds.web has no 'prot', and nothing reads it. Did you mean 'port'?
 ```
 
 The same applies to a rule with an incorrect name, because that rule has no effect:
 
 ```
-kinds.web.port#form-mni: perhaps a mistake: there is no rule 'form-mni', and nothing reads it. Did you mean 'form-min'?
+kinds.web.port#form-mni: possibly incorrect: there is no rule 'form-mni', and nothing reads it. Did you mean 'form-min'?
 ```
 
 `xfg unset 'kinds.web.port#form-mni'` removes it. xfg also tells you about an attribute with the name `min`. It does not

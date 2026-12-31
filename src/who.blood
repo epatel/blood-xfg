@@ -255,7 +255,7 @@ fn shared_with(t: Tree, r: Ref, rule: Rule, value: Value, mut known: Known) -> O
             }
         }
         if !who.is_empty() {
-            return .Some("'${x.text}' is also what ${some_of(who)} ${if who.len() == 1 { "has" } else { "have" }}")
+            return .Some("'${x.text}' is also the value of ${some_of(who)}")
         }
     }
     .None

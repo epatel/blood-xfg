@@ -21,7 +21,7 @@ struct Fault {
     fits_not: bool = false
 }
 
-const NOT_SET: str = "it has to be set"
+const NOT_SET: str = "it must have a value"
 
 fn told_fault(f: Fault) -> str {
     if f.from.is_empty() { f.what.clone() } else { "${f.what}: ${f.from}" }
@@ -49,7 +49,7 @@ fn complaint_in(t: Tree, r: Ref, rule: Rule, base: Base, mut known: Known) -> Op
     if found is .Some(f) {
         let why = wrong_list(f)
         if !why.is_empty() {
-            return fault("it can't be read as a list: $why")
+            return fault("it is not a correct list: $why")
         }
     }
     try {
@@ -57,7 +57,7 @@ fn complaint_in(t: Tree, r: Ref, rule: Rule, base: Base, mut known: Known) -> Op
     } catch {
         e => {
             // What isn't found may be set by a template. The others are wrong whatever a template does.
-            if e.kind == .Cycle || e.kind == .Refused { fault("it can't be worked out: ${describe(e)}") } else { .None }
+            if e.kind == .Cycle || e.kind == .Refused { fault("it cannot be calculated: ${describe(e)}") } else { .None }
         }
     }
 }
@@ -68,7 +68,7 @@ fn without(rule: Rule, there: bool) -> Option<Fault> {
         return fault(NOT_SET)
     }
     let suits = !there || rule.list || rule.pattern.is_empty() || looks_like(rule.pattern, "")
-    if suits { .None } else { fault("it is empty, which is not of the form ${rule.pattern}") }
+    if suits { .None } else { fault("it is empty, which does not match the form ${rule.pattern}") }
 }
 
 /// Why a list can't be read, or empty.
@@ -90,7 +90,7 @@ fn fault_of(t: Tree, r: Ref, rule: Rule, base: Base, mut known: Known) -> Option
             return .None
         }
         if rule.required {
-            return fault("it has to be set, and what it is worked out from gives nothing")
+            return fault("it must have a value, but the calculation gives nothing")
         }
     }
     if unfit(t, rule, value)? is .Some(bad) {
@@ -141,7 +141,7 @@ fn said_again(items: Vec<Value>) -> Option<(str, str)> {
             }
         }
         if count > 1 {
-            return .Some((x.text.clone(), "'${x.text}' is there ${if count == 2 { "twice" } else { "$count times" }}"))
+            return .Some((x.text.clone(), "'${x.text}' occurs ${if count == 2 { "two times" } else { "$count times" }}"))
         }
     }
     .None
@@ -165,7 +165,7 @@ fn misfit(t: Tree, rule: Rule, value: str) -> Option<str> {
         }
     }
     if fits && !rule.pattern.is_empty() && !looks_like(rule.pattern, value) {
-        return .Some("'$value' is not of the form ${rule.pattern}")
+        return .Some("'$value' does not match the form ${rule.pattern}")
     }
     if fits { .None } else { .Some("'$value' is not ${expects(rule)}") }
 }
@@ -220,7 +220,7 @@ fn is_above(value: str, most: Option<str>) -> bool {
 fn wrong_number(rule: Rule, value: str) -> Option<str> {
     if !is_number_of(rule.kind, value) {
         if parse_int(value) is .Some(n) {
-            return .Some("'$value' isn't how most languages write a number; use $n")
+            return .Some("'$value' is not the usual form of a number. Use $n")
         }
         return .Some("'$value' is not ${expects(rule)}")
     }
@@ -261,7 +261,7 @@ pub fn wrong_place(t: Tree, r: Ref, rule: Rule) -> Option<str> fails { Error } {
     }
     for i in at + 1..from.len() {
         if !(text_at(t, from[i], r.attr) ?? "").is_empty() {
-            return .Some("it is read-only, and takes the place of what ${path_of(t, from[i])} has")
+            return .Some("it is read-only, but it replaces the value of ${path_of(t, from[i])}")
         }
     }
     .None

@@ -131,13 +131,13 @@ fn choice_in(arg: str) -> Choice fails { Error } {
 /// Why something isn't a number: `written` is how it is in the text, and `made` what that gives.
 fn no_number(written: str, made: str) -> Error {
     if made.is_empty() {
-        return error(.Refused, "'$written' is empty, and not a number")
+        return error(.Refused, "'$written' is empty. It must be a number")
     }
     if written == made && !written.contains(" ") && !is_sum_of(made) {
-        return error(.Refused, "'$made' is not a number. What is at a path is $$($made)")
+        return error(.Refused, "'$made' is not a number. To get the value at a path, use $$($made)")
     }
     let said = if written == made { "'$made' is not a number" } else { "'$written' is '$made', which is not a number" }
-    error(.Refused, if is_sum_of(made) { "$said. A sum needs calc: $$(calc:$written)" } else { said })
+    error(.Refused, if is_sum_of(made) { "$said. A calculation needs calc: $$(calc:$written)" } else { said })
 }
 
 fn is_sum_of(text: str) -> bool {
@@ -182,7 +182,7 @@ fn is_so(env: Env, c: Choice) -> bool fails { Error } {
 fn is_true(written: str, made: str) -> bool fails { Error } {
     if made != "true" && made != "false" {
         let what = if made.is_empty() { "empty" } else { "'$made'" }
-        fail error(.Refused, "'$written' is $what, and not true or false. Compare it with something, as in $written=yes")
+        fail error(.Refused, "'$written' is $what, not true or false. Compare it with a value, as in $written=yes")
     }
     made == "true"
 }
@@ -246,7 +246,7 @@ fn extreme(env: Env, name: str, arg: str) -> Value fails { Error } {
         }
     }
     let .Some(n) = best else {
-        fail error(.Refused, "'$arg' has no numbers in it. One in front of it is used then, as in $$($name:0,$arg)")
+        fail error(.Refused, "'$arg' contains no numbers. Put a number before it, as in $$($name:0,$arg)")
     }
     Value { text: n.clone(), kind: .Number }
 }
@@ -269,7 +269,7 @@ fn joined_path(env: Env, written: str) -> Option<str> fails { Error } {
 
 fn list_path(written: str, made: Value) -> str fails { Error } {
     if made.text.trim().is_empty() {
-        fail error(.Refused, "'$written' is empty, and not a list")
+        fail error(.Refused, "'$written' is empty. It must be a list")
     }
     made.text.trim().clone()
 }

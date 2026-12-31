@@ -201,7 +201,7 @@ pub struct Faults {
 }
 
 pub fn find_faults(t: Tree, lib: Vec<Template>) -> Faults fails { Error } {
-    let told = ["${p.path}: ${p.what}. What is of ${p.role} is fine, so this stops nothing" for p in only_in_roles(t)?]
+    let told = ["${p.path}: ${p.what}. The nodes of ${p.role} are correct. Thus this does not prevent the files" for p in only_in_roles(t)?]
     for d in doubts(t, lib)? {
         told.push("${d.path}: ${d.what}")
     }
@@ -215,7 +215,7 @@ pub fn fault_lines(f: Faults) -> Vec<str> {
         out.push(line.clone())
     }
     if !f.made.wrong.is_empty() {
-        out.push("the files can't be made: ${f.made.wrong}")
+        out.push("xfg cannot make the files: ${f.made.wrong}")
     }
     for line in f.told {
         out.push(line.clone())
@@ -251,29 +251,29 @@ pub fn does_well(after: Made, wrong_before: Vec<str>, wrong_after: Vec<str>) -> 
 pub fn tell_effect(before: Made, after: Made, wrong_before: Vec<str>, wrong_after: Vec<str>) -> str {
     let out = ""
     if !after.wrong.is_empty() {
-        out.push("The files can't be made${if before.wrong == after.wrong { ", with or without this" } else { " then" }}: ${after.wrong}\n")
+        out.push("${if before.wrong == after.wrong { "With or without this change, " } else { "Then " }}xfg cannot make the files: ${after.wrong}\n")
     } else if !before.wrong.is_empty() {
-        out.push("The files can be made again: ${number_of(after.files.len(), "file", "files")}. Without this they can't: ${before.wrong}\n")
+        out.push("xfg can make the files again: ${number_of(after.files.len(), "file", "files")}. Without this change it cannot: ${before.wrong}\n")
     } else {
         tell_differences(differences(before.files, after.files), after.files.len(), mut out)
     }
-    tell_values("This would then be wrong", [w.clone() for w in wrong_after if !wrong_before.contains(w)], mut out)
-    tell_values("This would no longer be wrong", [w.clone() for w in wrong_before if !wrong_after.contains(w)], mut out)
+    tell_values("With this change, these values are incorrect", [w.clone() for w in wrong_after if !wrong_before.contains(w)], mut out)
+    tell_values("With this change, these values are correct", [w.clone() for w in wrong_before if !wrong_after.contains(w)], mut out)
     out
 }
 
 /// The files that differ, with their lines. There are `count` after the change.
 fn tell_differences(list: Vec<Difference>, count: u64, mut out: str) -> () {
     if list.is_empty() {
-        out.push("No file would change.\n")
+        out.push("No file will change.\n")
         return
     }
     // Files that are no longer made count too.
     let gone = [true for d in list if d.how == "gone"].len()
-    out.push("${list.len()} of ${number_of(count + gone, "file", "files")} would change.\n")
+    out.push("${list.len()} of ${number_of(count + gone, "file", "files")} will change.\n")
     for i in 0..std.num.min(list.len(), TRY_FILES) {
         let d = list[i]
-        out.push("\n${d.path}${if d.how == "new" { ", a new file" } else if d.how == "gone" { ", no longer made" } else { "" }}\n")
+        out.push("\n${d.path}${if d.how == "new" { ", a new file" } else if d.how == "gone" { ", not made any more" } else { "" }}\n")
         for k in 0..std.num.min(d.lines.len(), TRY_LINES) {
             out.push("${"${d.lines[k].mark} ${d.lines[k].text}".trim_end()}\n")
         }
@@ -320,7 +320,7 @@ pub fn wrong_with(t: Tree, lib: Vec<Template>, r: Ref) -> Option<str> fails { Er
     }
     if complaint(t, r, rule_at(t, r)?)? is .Some(what) {
         let list = found.kind == .Text && found.value.starts_with("[")
-        return .Some(if list { "$what; this is text, and only a list with --type list" } else { what.clone() })
+        return .Some(if list { "$what. This is text. To make a list, use --type list" } else { what.clone() })
     }
     if base_at(t, path) != .Free || r.attr.starts_with("form-") {
         return .None

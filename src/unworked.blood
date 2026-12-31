@@ -70,7 +70,7 @@ fn why_unworked(t: Tree, lib: Vec<Template>, r: Ref) -> Option<Problem> fails { 
             let sets = names_set(lib)
             let let_through = if sets is .Some(names) { may_be_set(t, r, e, names)? } else { true }
             let missing = if e.kind == .NotFound { missing_name(e) } else { "" }
-            if let_through { .None } else { .Some(Problem { path: r.path.clone(), what: "it can't be worked out: ${describe(e)}", missing }) }
+            if let_through { .None } else { .Some(Problem { path: r.path.clone(), what: "it cannot be calculated: ${describe(e)}", missing }) }
         }
     }
 }

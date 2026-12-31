@@ -39,8 +39,8 @@ END
 ```
 
 ```
-Only tried: nothing is saved.
-2 of 2 files would change.
+This was only a test. xfg saved nothing.
+2 of 2 files will change.
 
 shop.conf
 - server { listen 80; server_name shop.example.org; }

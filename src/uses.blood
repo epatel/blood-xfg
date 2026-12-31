@@ -84,7 +84,7 @@ fn hidden_by(t: Tree, r: Ref) -> str fails { Error } {
         return ""
     }
     let some = [own[i].clone() for i in 0..std.num.min(own.len(), 3)]
-    "It is in a kind, and what is of the kind can have its own: xfg uses ${std.text.join(some, ", or ")}\n"
+    "It is in a kind, and the nodes of the kind can have their own values: xfg uses ${std.text.join(some, ", or ")}\n"
 }
 
 /// The lines of the files that a place ends up in, each with the line of the template that wrote it.
@@ -94,7 +94,7 @@ pub fn show_uses(t: Tree, lib: Vec<Template>, text: str) -> str fails { Error } 
     let files = generate_traced(t, lib)?
     let all = endings(files, text)
     if all.is_empty() {
-        return "$text ends up in none of the files, as the model is now.\nIt can still matter as a rule, or where a condition leaves something out.\n${hidden_by(t, r)?}"
+        return "$text is used in none of the files now.\nIt can have an effect as a rule, or in a condition.\n${hidden_by(t, r)?}"
     }
     let count: u64 = 0
     let around: u64 = 0
@@ -103,24 +103,24 @@ pub fn show_uses(t: Tree, lib: Vec<Template>, text: str) -> str fails { Error } 
         count += direct
         around += x.lines.len() - direct
     }
-    let out = "$text ends up in ${number_of(count, "line", "lines")} of ${number_of(all.len(), "file", "files")}"
+    let out = "$text is used in ${number_of(count, "line", "lines")} of ${number_of(all.len(), "file", "files")}"
     out.push(if around == 0 { ".\n" } else { ", and ${number_of(around, "line marked ~ is", "lines marked ~ are")} there because of it.\n" })
     // Too much to read says less than where to look.
     if count + around > USES_MAX {
-        out.push("That is too much to list. In each file, with the first line of it:\n\n")
+        out.push("There are too many lines to show. These are the files, with the first line in each:\n\n")
         table([(files[x.file].path.clone(), "${number_of(x.lines.len(), "line", "lines")}${if x.lines.is_empty() { "" } else { ", from ${x.lines[0].line}" }}") for x in all], mut out)
-        out.push("\nxfg uses with a path deeper inside of it lists the lines: xfg show $text\n")
+        out.push("\nxfg uses with a path in this node shows the lines: xfg show $text\n")
         return out
     }
     for x in all {
         tell_ending(files[x.file], x, mut out)
     }
-    out.push("\nWhat follows <- is the template and its line: xfg template show NAME\n")
+    out.push("\nThe text after <- is the template and its line: xfg template show NAME\n")
     out
 }
 
 fn tell_ending(f: OutFile, x: Ending, mut out: str) -> () {
-    out.push("\n${f.path}${if x.named { "  (its name too)" } else { "" }}\n")
+    out.push("\n${f.path}${if x.named { "  (also its name)" } else { "" }}\n")
     for i in 0..std.num.min(x.lines.len(), SHOW_MAX) {
         let l = x.lines[i]
         out.push("${if l.direct { " " } else { "~" }} ${l.line}: ${on_a_line(f.text[l.from..l.to].clone())}  <- ${l.by}\n")

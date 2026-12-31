@@ -94,7 +94,7 @@ test "text that can't be taken changes nothing" {
         assert merge_refused(MERGE_BASE.replace("k {\n", "k {\n  isa = \"s.two\"\n"), MERGE_BASE.replace("  two {\n", "  two {\n    isa = \"k\"\n")) == "isa of k"
         provide { sql.sqlite.Memory } {
             create()?
-            assert try { "${merge_text([], as_files("", ""))?.takings.len()}" } catch { Error { what, .. } => what.clone(), e => "$e" }.contains("never written")
+            assert try { "${merge_text([], as_files("", ""))?.takings.len()}" } catch { Error { what, .. } => what.clone(), e => "$e" }.contains("did not come from this database")
         }
     }
 }

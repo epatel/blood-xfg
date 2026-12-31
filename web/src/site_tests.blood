@@ -135,9 +135,9 @@ test "a form follows the rules in the model" {
         for target in ["/", "/find?q=web", "/find?q=", "/log", "/log?path=site"] {
             assert get(target).starts_with("200 ")
         }
-        assert page.contains("it has to be set")
+        assert page.contains("it must have a value")
         assert page.contains("from <a href=\"/node?path=kinds.web.url\">kinds.web.url</a>, read-only")
-        assert !get("/node?path=kinds.web").contains("it has to be set")
+        assert !get("/node?path=kinds.web").contains("it must have a value")
         assert get("/problems").contains("id=\"v-site.shop.level\"")
         let port = [("place", "site.shop.port"), ("was", "80"), ("from", "kinds.web.port"), ("at", "site.shop"), ("value", "70000")]
         assert send("/set", port).contains("&#39;70000&#39; is above 65535")
@@ -150,7 +150,7 @@ test "a form follows the rules in the model" {
         xfg.set(xfg.parse_ref("kinds.web.fixed#form-readonly"), "yes")?
         assert send("/reset", [("place", "kinds.web.fixed"), ("was", "a"), ("from", "kinds.web.fixed"), ("at", "/problems")]).starts_with("409 ")
         xfg.set(xfg.parse_ref("site.shop.fixed"), "b")?
-        assert get("/problems").contains("it is read-only, and takes the place of what kinds.web.fixed has")
+        assert get("/problems").contains("it is read-only, but it replaces the value of kinds.web.fixed")
         assert send("/reset", [("place", "site.shop.fixed"), ("was", "b"), ("from", "site.shop.fixed"), ("at", "/problems")]).starts_with("303 ")
         assert value("site.shop.fixed")? == "a"
         assert send("/rule", [("at", "kinds.web.port"), ("name", "value"), ("value", "1")]).starts_with("409 ")
@@ -208,7 +208,7 @@ test "a template is previewed, saved, undone and deleted" {
         assert xfg.template("ports")?.body == "PORT $$(site.shop.port)\r\n"
         assert send("/template", form).starts_with("409 ")
         assert send("/undo", [("id", undo_id()?), ("at", "/template?name=ports")]) == "303 /template?name=ports&did=1"
-        assert get("/template?name=ports&did=1").contains("template ports is as it was before")
+        assert get("/template?name=ports&did=1").contains("template ports has its previous contents")
         assert xfg.template("ports")?.body == "port $$(site.shop.port)\r\n"
         assert send("/preview/template", [("name", "hosts"), ("known", "entry"), ("was", xfg.template("hosts")?.body), ("value", "")]).contains("1 of 1 file will change")
         assert send("/template/remove", form) == "303 /files"
@@ -325,7 +325,7 @@ test "a node is renamed after showing what follows" {
         assert get("/file?name=hosts.txt").contains(">port </a>") && get("/file?name=hosts.txt").contains(">80</a>")
         assert xfg.template("ports")?.body == "port $$(site.shop.listen)\r\n"
         assert send("/rename", form).starts_with("409 ")
-        assert send("/preview/rename", [("place", "site.shop"), ("at", "site.shop"), ("id", "2"), ("value", "host")]).contains("there is a &#39;site.host&#39; already")
+        assert send("/preview/rename", [("place", "site.shop"), ("at", "site.shop"), ("id", "2"), ("value", "host")]).contains("&#39;site.host&#39; already exists")
     }
 }
 
@@ -611,7 +611,7 @@ test "a list is written with an item on each line" {
         let page = get("/node?path=site")
         assert page.contains(">\na &lt;b&gt;\n80\n\"80\"</textarea>") || page.contains(">\na &lt;b&gt;\n80\n&quot;80&quot;</textarea>")
         let was = "a <b>\r\n80\r\n\"80\""
-        assert send("/set", [("place", "site.hosts"), ("was", was.clone()), ("from", "site.hosts"), ("at", "site"), ("value", "[\"a\"")]).contains("a list never ends")
+        assert send("/set", [("place", "site.hosts"), ("was", was.clone()), ("from", "site.hosts"), ("at", "site"), ("value", "[\"a\"")]).contains("a list has no closing ]")
         assert send("/set", [("place", "site.hosts"), ("was", was), ("from", "site.hosts"), ("at", "site"), ("value", "$$(site.shop.port)")]).starts_with("303 ")
         assert xfg.to_text(xfg.load()?).contains("value = [\"$$(site.shop.port)\"]\n")
         assert send("/set", [("place", "site.hosts"), ("was", "$$(site.shop.port)"), ("from", "site.hosts"), ("at", "site"), ("value", "")]).starts_with("303 ")
@@ -958,7 +958,7 @@ test "files are generated from the browser when there is nothing to fix" {
         std.sys.Fs.make_dir_all("mine")?
         std.sys.write_text("mine/x", "1")?
         provide { Into(Setup { out: "mine", script: "", text: "", db: "x.db", xfg: "", temp: "tmp" }), Site(8391) } {
-            assert send("/generate", [("id", undo_id()?), ("text", text_mark([]))]).contains("xfg didn&#39;t make it") && std.sys.Fs.read_text("mine/x")? == "1"
+            assert send("/generate", [("id", undo_id()?), ("text", text_mark([]))]).contains("xfg did not make it") && std.sys.Fs.read_text("mine/x")? == "1"
         }
     }
 }
@@ -992,8 +992,8 @@ test "a node can only be called what its place allows" {
         assert get("/problems").contains("Nothing to fix")
         xfg.set(xfg.parse_ref("steps.9"), "y")?
         let page = get("/problems")
-        assert page.contains("<h1>1 to fix</h1>") && page.contains("<a href=\"/node?path=steps.9\">steps.9</a>: <span class=\"wrong\">it can&#39;t be called") && !page.contains("id=\"v-steps.9\"")
-        assert get("/node?path=steps.9").contains("it can&#39;t be called") && !get("/node?path=steps.1").contains("it can&#39;t be called")
+        assert page.contains("<h1>1 to fix</h1>") && page.contains("<a href=\"/node?path=steps.9\">steps.9</a>: <span class=\"wrong\">it cannot have the name") && !page.contains("id=\"v-steps.9\"")
+        assert get("/node?path=steps.9").contains("it cannot have the name") && !get("/node?path=steps.1").contains("it cannot have the name")
     }
 }
 

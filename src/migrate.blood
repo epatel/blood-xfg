@@ -34,7 +34,7 @@ fn upgrade_from(from: i64) -> () needs { sql.Db } fails { sql.Error, Error } {
         3 => {}
         // The text as it was last written, to see if someone else has changed it since.
         4 => run_all(["CREATE TABLE written(path TEXT PRIMARY KEY, body TEXT NOT NULL)"])?
-        _ => fail error(.Refused, "no way to upgrade a database of version $from")
+        _ => fail error(.Refused, "xfg cannot upgrade a database of version $from")
     }
     let to = from + 1
     let _ = sql.unsafe_raw("PRAGMA user_version = $to").exec()?
@@ -107,7 +107,7 @@ pub fn upgrade() -> i64 needs { sql.Db } fails { sql.Error, Error } {
     }
     let found = version()?
     if found > VERSION {
-        fail error(.Refused, "the database has version $found, and this xfg only knows $VERSION; use a newer xfg")
+        fail error(.Refused, "the database has version $found, but this xfg knows only $VERSION. Use a newer xfg")
     }
     if found == VERSION {
         return found

@@ -17,9 +17,9 @@ test "a limit that a role lacks what it needs for is left to the hosts of it" {
         assert found_wrong([])? == ["hosts.w1.needed: '101' is above 100: services.a.memory 101"]
         // A host has to have it, and a name that nothing has is wrong in the role too.
         unset(parse_ref("hosts.w1.memory"))?
-        assert found_wrong([])? == ["hosts.w1.needed: its form-max can't be worked out: not found: ^.memory, in the value of kinds.host.needed#form-max"]
+        assert found_wrong([])? == ["hosts.w1.needed: its form-max cannot be calculated: not found: ^.memory, in the value of kinds.host.needed#form-max"]
         set(parse_ref("kinds.host.needed#form-max"), "$$(^.momery)")?
-        assert found_wrong([])?[0].starts_with("roles.web.needed: its form-max can't be worked out")
+        assert found_wrong([])?[0].starts_with("roles.web.needed: its form-max cannot be calculated")
     }
 }
 
@@ -27,7 +27,7 @@ test "what can't be worked out is told of, unless a template sets what it needs"
     provide { std.sys.Clock.Live, sql.sqlite.Memory } {
         create()?
         read_texts(["kinds { web { url { value = \"http://$$(host)/\" } } } site { shop { isa = \"kinds.web\" } } b { value = \"$$(site.shop.url)x\" }"])?
-        let both = ["site.shop.url: it can't be worked out: not found: host, in the value of kinds.web.url", "b: it can't be worked out: not found: host, in the value of kinds.web.url"]
+        let both = ["site.shop.url: it cannot be calculated: not found: host, in the value of kinds.web.url", "b: it cannot be calculated: not found: host, in the value of kinds.web.url"]
         assert found_wrong([])? == both
         assert found_wrong(one_template("%note% %set:host=a%\n%set:hosts=a%\nhost\n"))? == both
         for body in ["%set:host=a%\n", "%set:site.shop#$$(x)=a%\n", "%include:t|host=a%\n"] {
@@ -48,7 +48,7 @@ test "what has to be set can't be worked out to nothing, except in a kind" {
         read_texts(["kinds { db { at { value = \"$$(where:hosts,runs=this)\" form-required = \"yes\" } name { value = \"$$(label)\" form-required = \"yes\" } label { value = \"\" } } } roles { main { isa = \"kinds.db\" } } dbs { a { isa = \"roles.main\" label { value = \"x\" } } } hosts { h { runs { value = [\"dbs.a\"] } } }"])?
         assert found_wrong([])?.is_empty()
         set(parse_ref("hosts.h.runs"), "[]")?
-        assert found_wrong([])? == ["dbs.a.at: it has to be set, and what it is worked out from gives nothing"]
+        assert found_wrong([])? == ["dbs.a.at: it must have a value, but the calculation gives nothing"]
     }
 }
 
@@ -74,13 +74,13 @@ test "all faults are found at once, and what stops the files is told apart" {
         let fine = find_faults(load()?, templates()?)?
         assert !stops(fine) && to_fix_count(fine) == 1 && fine.made.files.len() == 1
         let lines = fault_lines(fine)
-        assert lines.len() == 2 && lines[0].starts_with("other: it can't be worked out") && lines[1].starts_with("k.port#form-mni: perhaps a mistake")
+        assert lines.len() == 2 && lines[0].starts_with("other: it cannot be calculated") && lines[1].starts_with("k.port#form-mni: possibly incorrect")
         // A broken rule doesn't hide why the files can't be made.
         set(parse_ref("s.port"), "x")?
         put_template(Template { name: "t", body: "%file:f%\n$$(other)\n%endfile%\n", entry: true })?
         let bad = find_faults(load()?, templates()?)?
         let all = fault_lines(bad)
         assert stops(bad) && to_fix_count(bad) == 3 && all.len() == 4
-        assert all[0] == "s.port: 'x' is not a whole number" && all[2].starts_with("the files can't be made: ")
+        assert all[0] == "s.port: 'x' is not a whole number" && all[2].starts_with("xfg cannot make the files: ")
     }
 }

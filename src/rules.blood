@@ -100,7 +100,7 @@ pub fn rule_of(t: Tree, path: str) -> Rule fails { Error } {
             e => {
                 let missing = if e.kind == .NotFound { missing_name(e) } else { "" }
                 let lacks = !missing.is_empty() && (rule.lacks || rule.broken.is_empty()) && is_known(t, missing)
-                breaks(mut rule, "its $name can't be worked out: ${describe(e)}${beside(t, parts, name, e)}")
+                breaks(mut rule, "its $name cannot be calculated: ${describe(e)}${beside(t, parts, name, e)}")
                 rule.lacks = lacks
                 rule.missing = missing
                 rule.waits = rule.waits || name == "form-choices"
@@ -203,7 +203,7 @@ fn wrong_pattern(pattern: str) -> str {
         let _ = regex.Matcher.compile(pattern, regex.CompileOptions {})?
         ""
     } catch {
-        e => "its form-pattern '$pattern' can't be read: ${e.why}"
+        e => "its form-pattern '$pattern' cannot be read: ${e.why}"
     }
 }
 
@@ -297,7 +297,7 @@ pub fn expects_items(r: Rule) -> str {
 /// What is expected, in words; empty when anything goes.
 pub fn expects(r: Rule) -> str {
     if !r.of.is_empty() && r.choices.is_empty() {
-        return "a ${r.of}, and there are none yet"
+        return "a ${r.of}, but there are none"
     }
     if !r.choices.is_empty() {
         return one_of(r.choices)

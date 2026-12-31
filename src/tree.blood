@@ -53,7 +53,7 @@ pub fn check_name(name: str) -> () fails { Error } {
         }
     }
     if !ok {
-        fail error(.Refused, "'$name' can't be used as a name")
+        fail error(.Refused, "'$name' is not a permitted name")
     }
 }
 

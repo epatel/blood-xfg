@@ -89,13 +89,13 @@ test "rules are about each item, and a list stays one" {
         model("k { ports { value = [80] form-type = \"int\" form-max = 100 } on { value = [] form-choices = [\"a,b\", \"c\"] form-required = true } } s { isa = \"k\" } one { value = \"a\" form-choices = [\"a\", \"b, c\"] }")?
         assert assign_text("s.ports", "1\n2") == "list"
         assert value_of(load()?, parse_ref("s.ports"))? == "1,2"
-        assert problems(load()?)?[0].what == "it has to be set"
+        assert problems(load()?)?[0].what == "it must have a value"
         assert assign_text("s.on", "[\"a,b\"]") == "list"
         assert problems(load()?)?.is_empty()
         assert assign_text("s.on", "c\nd") == "list"
         assert assign_text("s.ports", "$$(k.ports)\n101") == "list"
         assert [p.what.clone() for p in problems(load()?)?] == ["'101' is above 100", "'d' is not one of a,b, c"]
-        assert assign_text("s.ports", "[1") == "syntax error: line 1: a list never ends"
+        assert assign_text("s.ports", "[1") == "syntax error: line 1: a list has no closing ]"
         assert assign_text("s.ports", "") == "list"
         assert rule_of(load()?, "one")?.choices == ["a", "b, c"]
     }

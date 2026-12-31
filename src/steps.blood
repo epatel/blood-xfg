@@ -16,7 +16,7 @@ fn as_step(s: Said) -> Step fails { Error } {
         u => fail Error { kind: .Syntax, what: if u.code == 0 { "'$said' changes nothing" } else { (u.message.lines())[0].replace("error: ", "") }, at: at.clone() }
     }
     if !writes(c) || c is .Do { .. } {
-        fail Error { kind: .Refused, what: "'$said' can't be one of several; only commands that change something can, such as set, isa, rm or template put", at }
+        fail Error { kind: .Refused, what: "'$said' cannot be in a file of commands. Use only commands that change something, such as set, isa, rm or template put", at }
     }
     Step { at, command: move c }
 }
@@ -30,7 +30,7 @@ fn read_steps(file: Option<str>) -> Vec<Step> needs { std.sys.Fs, std.sys.Stdio 
         out.push(as_step(s)?)
     }
     if out.is_empty() {
-        fail error(.Refused, "there are no commands in ${if name == "-" { "what was given" } else { "'$name'" }}")
+        fail error(.Refused, "there are no commands in ${if name == "-" { "the input" } else { "'$name'" }}")
     }
     out
 }
@@ -129,7 +129,7 @@ fn tell_saved(said: Vec<str>) -> () needs { std.sys.Stdio } {
         std.sys.Stdio.eprintln("xfg: saved, but ${said[i]}")
     }
     if said.len() > WARN_MAX {
-        std.sys.Stdio.eprintln("xfg: and ${said.len() - WARN_MAX} more; xfg check lists them all")
+        std.sys.Stdio.eprintln("xfg: and ${said.len() - WARN_MAX} more. xfg check shows all of them")
     }
 }
 
@@ -149,6 +149,6 @@ fn warn(c: Xfg, steps: Vec<Step>, before: Made, was: Vec<str>) -> () needs { Hom
     }
     let stopped = stops_files(before, make_files(load_with_files()?, templates()?))
     if !stopped.is_empty() {
-        std.sys.Stdio.eprintln("xfg: saved, but now the files can't be made: $stopped")
+        std.sys.Stdio.eprintln("xfg: saved, but now xfg cannot make the files: $stopped")
     }
 }

@@ -55,18 +55,18 @@ fn section(title: str, rows: Vec<(str, str)>, mut out: str) -> () {
 
 /// What the whole model is, in short.
 pub fn show_model(t: Tree, lib: Vec<Template>) -> str fails { Error } {
-    let out = if note_of(t, []) is .Some(n) { "${n.1}\n" } else { "Nothing says what this model is for. If you know: xfg set '#note' 'It is for …'\n" }
+    let out = if note_of(t, []) is .Some(n) { "${n.1}\n" } else { "This model has no note about its purpose. To add a note: xfg set '#note' 'It is for …'\n" }
     if t.nodes.len() == 1 && lib.is_empty() {
         out.push("\nIt is empty. xfg set PATH VALUE adds to it, and xfg import DIR reads a model from text.\n")
         return out
     }
-    out.push("\nIn it (xfg show PATH tells more of one):\n")
+    out.push("\nContents (xfg show PATH gives more data about a node):\n")
     table(told_top(t), mut out)
-    section("Kinds that nodes are of, with what they inherit:", told_kinds(t)?, mut out)
+    section("Kinds of the nodes, with the inherited data:", told_kinds(t)?, mut out)
     tell_files(t, lib, mut out)
     let wrong = problems(t)?
     if !wrong.is_empty() {
-        out.push("\n${number_of(wrong.len(), "value breaks its rule", "values break their rules")} (xfg check): ${wrong[0].path}: ${wrong[0].what}\nxfg gen writes nothing until that is put right.\n")
+        out.push("\n${number_of(wrong.len(), "value breaks its rule", "values break their rules")} (xfg check): ${wrong[0].path}: ${wrong[0].what}\nxfg gen writes no files until you correct this.\n")
     }
     section("To change it:", ways_to_change(), mut out)
     out
@@ -106,26 +106,26 @@ fn tell_files(t: Tree, lib: Vec<Template>, mut out: str) -> () {
         [(f.path.clone(), "by ${std.text.join(f.from, ", ")}") for f in generate(t, lib)?]
     } catch {
         Error { kind, what, at } => {
-            out.push("\nThe files can't be made: ${describe(Error { kind, what: what.clone(), at: at.clone() })}\n")
+            out.push("\nxfg cannot make the files: ${describe(Error { kind, what: what.clone(), at: at.clone() })}\n")
             return
         }
     }
-    section("Files that xfg gen DIR makes of it, and the templates that write them (xfg template show NAME):", files, mut out)
+    section("Files that xfg gen DIR makes, and their templates (xfg template show NAME):", files, mut out)
     let told = [(x.name.clone(), note_start(template_note(x.body))) for x in lib if !template_note(x.body).is_empty()]
-    section("What is good to know of the templates:", told, mut out)
+    section("Notes about the templates:", told, mut out)
 }
 
 fn ways_to_change() -> Vec<(str, str)> {
     [
-        ("xfg uses PATH", "first, to see which lines of the files a value ends up in"),
-        ("xfg from FILE:LINE", "the other way: what made a line of a generated file"),
-        ("xfg try COMMAND", "what a command here would do to the files, without saving: xfg try set PATH VALUE"),
-        ("xfg set PATH VALUE", "a value, or with PATH#note why something is as it is"),
-        ("xfg do FILE", "several such commands as one change; try do FILE first"),
-        ("xfg isa NEW.PATH KIND", "another of a kind; xfg show KIND tells what to set in it"),
-        ("xfg template put NAME FILE", "what the files are written by; xfg template show NAME prints one"),
-        ("xfg gen DIR", "makes the files, and xfg undo takes back the last change"),
-        ("xfg card", "how references, rules and templates are written, and all commands"),
+        ("xfg uses PATH", "first, to see the lines of the files that use a value"),
+        ("xfg from FILE:LINE", "the opposite: what made a line of a file"),
+        ("xfg try COMMAND", "the effect of a command on the files. It saves nothing: xfg try set PATH VALUE"),
+        ("xfg set PATH VALUE", "to set a value, or a note with PATH#note"),
+        ("xfg do FILE", "many commands as one change. Use try do FILE first"),
+        ("xfg isa NEW.PATH KIND", "a new node of a kind. xfg show KIND shows the values to set"),
+        ("xfg template put NAME FILE", "to change the contents of the files. xfg template show NAME prints a template"),
+        ("xfg gen DIR", "to make the files. xfg undo removes the last change"),
+        ("xfg card", "all the commands, and how to write references, rules and templates"),
     ]
 }
 
@@ -143,7 +143,7 @@ fn must_be(t: Tree, path: str) -> Vec<str> fails { Error } {
     let there = child_names(t, up)
     let near = if up.is_empty() { "the model" } else { "'${std.text.join(up, ".")}'" }
     let some = [there[i].clone() for i in 0..std.num.min(there.len(), SHOW_MAX)]
-    fail error(.NotFound, "there is no '$missing' in $near${if there.is_empty() { ", which has nothing inside" } else { "; it has ${std.text.join(some, ", ")}${if there.len() > SHOW_MAX { " and more" } else { "" }}" }}")
+    fail error(.NotFound, "there is no '$missing' in $near${if there.is_empty() { ", which is empty" } else { ". It has ${std.text.join(some, ", ")}${if there.len() > SHOW_MAX { " and more" } else { "" }}" }}")
 }
 
 /// As `must_be`, and there has to be a value too.
@@ -153,6 +153,6 @@ pub fn must_have(t: Tree, r: Ref) -> () fails { Error } {
     }
     let parts = must_be(t, r.path)?
     if lookup(t, parts, r.attr).is_none() {
-        fail error(.NotFound, "'${r.path}' is there, but has no ${if r.attr == "value" { "value of its own" } else { "#${r.attr}" }}; xfg show ${r.path} tells what it has")
+        fail error(.NotFound, "'${r.path}' exists, but has no ${if r.attr == "value" { "value of its own" } else { "#${r.attr}" }}. xfg show ${r.path} shows its contents")
     }
 }

@@ -117,7 +117,7 @@ pub fn wrong_kind(t: Tree, path: str) -> Option<str> fails { Error } {
             break
         }
     }
-    .Some("it is not a $kind, as all in ${std.text.join(up, ".")} has to be")
+    .Some("it is not a $kind, but all the nodes in ${std.text.join(up, ".")} must be of that kind")
 }
 
 /// What is wrong with the rule itself.
@@ -125,5 +125,5 @@ fn wrong_each(t: Tree, path: Vec<str>) -> Option<str> {
     let .Some(kind) = each_kind(t, path) else {
         return .None
     }
-    if stored_at(t, kind).is_some() { .None } else { .Some("its $EACH '$kind' is not there") }
+    if stored_at(t, kind).is_some() { .None } else { .Some("its $EACH '$kind' does not exist") }
 }

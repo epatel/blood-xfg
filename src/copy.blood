@@ -30,7 +30,7 @@ fn no_other_model(dir: str, top: bool) -> () needs { std.sys.Fs } fails { std.sy
                 no_other_model(path, false)?
             }
         } else if e.name.ends_with(".xfg") && !(top && e.name == "model.xfg") {
-            fail error(.Refused, "'$path' is a part of the model there too; xfg only writes model.xfg")
+            fail error(.Refused, "'$path' is also a part of the model there, but xfg writes only model.xfg")
         }
     }
 }

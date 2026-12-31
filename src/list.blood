@@ -20,7 +20,7 @@ fn read_quoted(text: str, at: u64) -> (str, u64) fails { Error } {
         }
     }
     if i >= text.len() {
-        fail bad(text, at, "a value in quotes never ends")
+        fail bad(text, at, "a value has no closing quote")
     }
     out.push(text[from..i])
     (out, i + 1)
@@ -41,13 +41,13 @@ fn read_list(text: str, at: u64) -> (Vec<Value>, u64) fails { Error } {
     let i = skip(text, at + 1)
     loop {
         if i == text.len() {
-            fail bad(text, at, "a list never ends")
+            fail bad(text, at, "a list has no closing ]")
         }
         if text.byte(i) == ']' {
             return (out, i + 1)
         }
         if text.byte(i) == '[' {
-            fail bad(text, i, "a list can't have a list in it")
+            fail bad(text, i, "a list cannot contain a list")
         }
         if text.byte(i) == '"' {
             let read = read_quoted(text, i)?
@@ -88,7 +88,7 @@ fn read_lines(text: str) -> Vec<Value> fails { Error } {
             i = read.1
             while i < text.len() && text.byte(i) != '\n' {
                 if text.byte(i) > ' ' {
-                    fail bad(text, i, "there is more after the quotes")
+                    fail bad(text, i, "there is text after the quotes")
                 }
                 i += 1
             }
@@ -119,7 +119,7 @@ fn parse_list(text: str) -> Vec<Value> fails { Error } {
     }
     let read = read_list(text, from)?
     if skip(text, read.1) != text.len() {
-        fail bad(text, read.1, "there is more after the list")
+        fail bad(text, read.1, "there is text after the list")
     }
     read.0.clone()
 }

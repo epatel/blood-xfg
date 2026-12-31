@@ -33,7 +33,7 @@ test "a template can use the text of a file that a value points at" {
         for bad in ["../b.txt", "/etc/hosts", "parts", "gone.txt", "parts//a.txt"] {
             set(parse_ref("home.body"), bad)?
             assert problems(load_with_files()?)?.len() == 1
-            assert refusal("$$(home.body#content)\n")?.contains("'$bad' is not")
+            assert refusal("$$(home.body#content)\n")?.contains(if bad == "gone.txt" { "'$bad' does not exist" } else { "'$bad' is not" })
         }
     }
 }

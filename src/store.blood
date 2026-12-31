@@ -34,7 +34,7 @@ struct Sibling {
 pub fn move_node(path: str, before: Option<str>) -> () needs { sql.Db } fails { sql.Error, Error } {
     let node = stored_id(path)?
     if node == 0 {
-        fail error(.Refused, "the root can't be moved")
+        fail error(.Refused, "you cannot move the root")
     }
     let name = if before is .Some(b) { sibling_name(path, b) } else { "" }
     let rows = sql"SELECT id, parent, name FROM node WHERE parent = (SELECT parent FROM node WHERE id = $node) ORDER BY pos, id".query_as<Sibling>()?
@@ -53,7 +53,7 @@ pub fn move_node(path: str, before: Option<str>) -> () needs { sql.Db } fails { 
     }
     if before.is_some() {
         if !placed {
-            fail error(.NotFound, "there is no '$name' stored beside '$path'")
+            fail error(.NotFound, "there is no '$name' stored in the same place as '$path'")
         }
     } else {
         order.push(node)
@@ -155,7 +155,7 @@ pub fn set_attr(node: i64, name: str, value: str) -> () needs { sql.Db } fails {
 pub fn set_value(node: i64, name: str, value: Value) -> () needs { sql.Db } fails { sql.Error, Error } {
     check_name(name)?
     if is_builtin(name) {
-        fail error(.Refused, "#$name is worked out, not set")
+        fail error(.Refused, "#$name is calculated. You cannot set it")
     }
     let text = value.text.clone()
     let type = kind_name(value.kind)
@@ -213,11 +213,11 @@ pub fn clear_isa(path: str) -> () needs { sql.Db } fails { sql.Error, Error } {
 /// Removes a node and everything below it, unless something outside is a kind of it.
 pub fn remove(path: str) -> () needs { sql.Db } fails { sql.Error, Error } {
     if path.contains("#") {
-        fail error(.Refused, "rm is for nodes; use xfg unset '$path'")
+        fail error(.Refused, "rm is for nodes. Use xfg unset '$path'")
     }
     let node = stored_id(path)?
     if node == 0 {
-        fail error(.Refused, "the root can't be removed")
+        fail error(.Refused, "you cannot remove the root")
     }
     let t = load()?
     for i in 0..t.nodes.len() {
@@ -225,7 +225,7 @@ pub fn remove(path: str) -> () needs { sql.Db } fails { sql.Error, Error } {
             let user = path_of(t, i)
             let used = path_of(t, base)
             if within(used, path) && !within(user, path) {
-                fail error(.Refused, "'$path' can't be removed: '$user' is a kind of '$used'")
+                fail error(.Refused, "you cannot remove '$path': '$user' is a kind of '$used'")
             }
         }
     }
@@ -253,7 +253,7 @@ pub fn check_template_name(name: str) -> () fails { Error } {
         }
     }
     if !ok {
-        fail error(.Refused, "'$name' can't be used as a template name")
+        fail error(.Refused, "'$name' is not a permitted template name")
     }
 }
 
@@ -277,7 +277,7 @@ pub fn put_template(x: Template) -> () needs { sql.Db } fails { sql.Error, Error
     // An export couldn't have a file and a folder with the same name.
     let clash = sql"SELECT name, body, entry FROM template WHERE substr(name, 1, length($name) + 1) = $name || '/' OR substr($name, 1, length(name) + 1) = name || '/' LIMIT 1".query_opt<TemplateRow>()?
     if clash is .Some(other) {
-        fail error(.Refused, "'$name' can't be a template, because '${other.name}' is one")
+        fail error(.Refused, "'$name' cannot be a template, because '${other.name}' is one")
     }
     let body = x.body.clone()
     let entry = x.entry

@@ -86,7 +86,7 @@ test "what can't be decided is left and listed" {
         put_template(Template { name: "d", entry: true, body: "%file:d%\n%block:site%\n%ifdef:port%\n$$(port)\n%endif%\n%endblock%\n%endfile%\n" })?
         let r = rename(load()?, "kinds.web.port", "listen")?
         // Among the sites is one whose port is its own.
-        assert std.text.join(r.look, "|") == "template a:3: %ifdef:port%|template a:4: $$(this#name) port $$(port) $$(url) $$(calc:$$(port)+1) $$(dbs.$$(db).port)|template c:1: $$(port)|template c:2: %ifeq:this#name=port%|template d:3: %ifdef:port%|template d:4: $$(port)|more than the name changes in the files, first at out:1. Not renamed, but also called port: dbs.main.port, dbs.spare.port, site.other.port"
+        assert std.text.join(r.look, "|") == "template a:3: %ifdef:port%|template a:4: $$(this#name) port $$(port) $$(url) $$(calc:$$(port)+1) $$(dbs.$$(db).port)|template c:1: $$(port)|template c:2: %ifeq:this#name=port%|template d:3: %ifdef:port%|template d:4: $$(port)|the files change in more than the name, first at out:1. Not renamed, but with the name port: dbs.main.port, dbs.spare.port, site.other.port"
         assert template("d")?.body.contains("$$(port)")
     }
 }
@@ -113,18 +113,18 @@ test "a name that picks a template is pointed out" {
         set(parse_ref("parts.one.x"), "1")?
         put_template(Template { name: "all", entry: true, body: "%file:out%\n%block:parts%\n%include:$$(this#name)%\n%endblock%\n%endfile%\n" })?
         put_template(Template { name: "one", entry: false, body: "$$(x)\n" })?
-        assert std.text.join(rename(load()?, "parts.one", "two")?.look, "") == "the files can't be made with the new name: all:3: not found: template 'two' (for parts.two)"
+        assert std.text.join(rename(load()?, "parts.one", "two")?.look, "") == "xfg cannot make the files with the new name: all:3: not found: template 'two' (for parts.two)"
     }
 }
 
 test "a name that would clash or come apart is refused" {
     provide { std.sys.Clock.Live, sql.sqlite.Memory } {
         shop()?
-        assert refused("site.blog.port", "listen")? == "'site.blog.port' sets the inherited 'kinds.web.port'; rename that one, and this follows"
-        assert refused("kinds.web.port", "next")? == "there is a 'site.shop.next' already"
-        assert refused("site.blog", "shop")? == "there is a 'site.shop' already"
+        assert refused("site.blog.port", "listen")? == "'site.blog.port' sets the inherited 'kinds.web.port'. Rename that node, and this name also changes"
+        assert refused("kinds.web.port", "next")? == "'site.shop.next' already exists"
+        assert refused("site.blog", "shop")? == "'site.shop' already exists"
         assert refused("site.shop.port", "x")? == "no stored node 'site.shop.port'"
-        assert refused("site", "site")? == "'site' is called that already"
+        assert refused("site", "site")? == "'site' already has that name"
         assert refused("site", "a.b")? != "renamed"
     }
 }
@@ -139,8 +139,8 @@ test "a rename is one change" {
         let now = to_text(load()?)
         let back = outcome(undo()?)?
         assert to_text(load()?) == was
-        assert std.text.join(back, "; ") == "site.shop.db is \"main\" again; dbs.primary is called main again"
-        assert std.text.join(outcome(redo()?)?, "; ") == "site.shop.db: \"main\" -> \"primary\"; dbs.main is now called primary"
+        assert std.text.join(back, "; ") == "site.shop.db is \"main\" again; dbs.primary has the name main again"
+        assert std.text.join(outcome(redo()?)?, "; ") == "site.shop.db: \"main\" -> \"primary\"; dbs.main now has the name primary"
         assert to_text(load()?) == now
     }
 }
@@ -150,7 +150,7 @@ test "renaming says when more than the name changes in the files" {
         create()?
         read_texts(["drums { kick { label { value = \"Kick\" } } }\ntracks { kick { steps { value = 4 } } }"])?
         put_template(Template { name: "t", body: "%file:f%\n%block:drums%\n$$(this#name)\n%ifdef:tracks.$$(this#name)%\n$$(tracks.$$(this#name).steps)\n%endif%\n%endblock%\n%endfile%\n", entry: true })?
-        assert std.text.join(rename(load()?, "drums.kick", "kick2")?.look, "; ").ends_with("more than the name changes in the files, first at f:2. Not renamed, but also called kick: tracks.kick")
+        assert std.text.join(rename(load()?, "drums.kick", "kick2")?.look, "; ").ends_with("the files change in more than the name, first at f:2. Not renamed, but with the name kick: tracks.kick")
         assert !std.text.join(rename(load()?, "tracks.kick", "kick2")?.look, "; ").contains("Not renamed")
     }
 }

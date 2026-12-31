@@ -12,7 +12,7 @@ test "a name that the kind doesn't have and nothing reads is doubted" {
         let body = "%file:a%\n%block:site%\n$(port)\n%endblock%\n%endfile%"
         // In a kind, new names are made.
         assert doubted(body)? == "site.shop.prot>port site.shop.tls.cret>cert"
-        assert doubts(load()?, [])?[0].what == "perhaps a mistake: kinds.web has no 'prot', and nothing reads it. Did you mean 'port'?"
+        assert doubts(load()?, [])?[0].what == "possibly incorrect: kinds.web has no 'prot', and nothing reads it. Did you mean 'port'?"
         assert problems(load()?)?.is_empty()
         // One that a template asks for is no mistake, and a note about it doesn't count.
         assert doubted("%note% prot\n%file:a%\n%block:site%\n%ifdef:prot%\n$(prot)\n%endif%\n%endblock%\n%endfile%")? == "site.shop.tls.cret>cert"
@@ -57,7 +57,7 @@ test "a rule that is written wrong is doubted" {
         read_texts(["kinds { web { port { value = 80 form-mni = 1 form-max = 99 } } } site { form-name = \"shop\" shop { isa = \"kinds.web\" port { from-type = \"int\" required = \"yes\" unit = \"tcp\" form-foo = 1 } } }"])?
         let said = doubted("%file:a%\nx\n%endfile%")?
         assert said == "kinds.web.port#form-mni>form-min site.shop.port#form-foo> site.shop.port#from-type>form-type site.shop.port#required>form-required site#form-name>form-names"
-        assert doubts(load()?, [])?[0].what == "perhaps a mistake: there is no rule 'form-mni', and nothing reads it. Did you mean 'form-min'?"
+        assert doubts(load()?, [])?[0].what == "possibly incorrect: there is no rule 'form-mni', and nothing reads it. Did you mean 'form-min'?"
         assert problems(load()?)?.is_empty()
         // What a template or a value reads is an attribute of one's own.
         assert !doubted("%file:a%\n$(site.shop.port#form-foo) $(site.shop.port#required)\n%endfile%")?.contains("shop.port#form-foo") && !doubted("%file:a%\n$(site.shop.port#required)\n%endfile%")?.contains("#required")
@@ -65,7 +65,7 @@ test "a rule that is written wrong is doubted" {
             Error { kind, what, at } => what.clone()
             e => fail e
         }
-        assert refused == "rm is for nodes; use xfg unset 'kinds.web.port#form-mni'"
+        assert refused == "rm is for nodes. Use xfg unset 'kinds.web.port#form-mni'"
         unset(parse_ref("kinds.web.port#form-mni"))?
         assert !doubted("")?.contains("mni")
         // It is told right away, but only of what was set.

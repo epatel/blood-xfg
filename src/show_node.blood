@@ -12,7 +12,7 @@ pub fn show_node(t: Tree, path: str) -> str fails { Error } {
     if says_value(t, path)? {
         out.push("\n$path ${told_value(t, path, "value", false)?}\n")
     }
-    section("Its rules, which are set as xfg set '$path#NAME' VALUE:", told_rules(t, path)?, mut out)
+    section("Its rules. To set a rule, use xfg set '$path#NAME' VALUE:", told_rules(t, path)?, mut out)
     let values = told_attrs(t, path)?
     let nodes: Vec<(str, str)> = []
     for name in child_names(t, parts) {
@@ -28,13 +28,13 @@ pub fn show_node(t: Tree, path: str) -> str fails { Error } {
     }
     section("Values:", values, mut out)
     section("Inside:", nodes, mut out)
-    section("Of this kind:", [(u.clone(), "") for u in users], mut out)
-    let next: Vec<(str, str)> = [("xfg uses $path", "the lines of the files it ends up in")]
+    section("Nodes of this kind:", [(u.clone(), "") for u in users], mut out)
+    let next: Vec<(str, str)> = [("xfg uses $path", "the lines of the files that use it")]
     if !values.is_empty() || !nodes.is_empty() {
-        next.push(("xfg show $path.NAME", "one of the above"))
+        next.push(("xfg show $path.NAME", "one of these nodes"))
     }
     next.append_cloned(ways_to_more(t, path, !users.is_empty() || is_new_kind(t, parts))?)
-    section("Go on with:", next, mut out)
+    section("Next commands:", next, mut out)
     out
 }
 
@@ -46,7 +46,7 @@ fn ways_to_more(t: Tree, path: str, is_kind: bool) -> Vec<(str, str)> fails { Er
     }
     [
         another_of(t, path)?,
-        ("xfg isa ${join_path(above_of(path), "NEW")} $path", "makes a new sort of it; then set what those of it have in common, a #note, and #form- rules for what is new"),
+        ("xfg isa ${join_path(above_of(path), "NEW")} $path", "makes a new type of it. Then set the values that all its nodes have, a #note, and #form- rules for the new values"),
     ]
 }
 
@@ -64,7 +64,7 @@ fn tell_note(t: Tree, path: str, is_kind: bool, mut out: str) -> () fails { Erro
             out.push("  (written on ${n.0})\n")
         }
     } else if is_kind {
-        out.push("  Nothing says what this kind is for. If you know: xfg set '$path#note' 'It is for …'\n")
+        out.push("  This kind has no note about its purpose. To add a note: xfg set '$path#note' 'It is for …'\n")
     }
 }
 
@@ -108,8 +108,8 @@ fn told_node(t: Tree, parts: Vec<str>, count: u64) -> str {
 fn another_of(t: Tree, kind: str) -> (str, str) fails { Error } {
     let needs = asked_for(t, kind, true)?
     let more = asked_for(t, kind, false)?
-    let then = if needs.is_empty() { "" } else { "; then set its ${std.text.join(needs, ", ")}" }
-    let can = if more.is_empty() { "" } else { "; it can also have ${std.text.join(more, ", ")}" }
+    let then = if needs.is_empty() { "" } else { ". Then set its ${std.text.join(needs, ", ")}" }
+    let can = if more.is_empty() { "" } else { ". It can also have ${std.text.join(more, ", ")}" }
     ("xfg isa ${join_path(usual_place(t, kind)?, "NEW")} $kind", "makes another of this kind$then$can")
 }
 
@@ -122,10 +122,10 @@ fn told_value(t: Tree, path: str, attr: str, noted: bool = true) -> str fails { 
     if lookup(t, split_path(path)?, attr) is .Some(f) {
         out = told_found(t, r, f, mut about)?
         if complaint(t, r, rule)? is .Some(what) {
-            about.push("WRONG: $what")
+            about.push("INCORRECT: $what")
         }
     } else if rule.required {
-        about.push("has to be set")
+        about.push("must have a value")
     }
     let can = expects(rule)
     let note = if attr == "value" && noted { note_line(t, split_path(path)?) } else { "" }
@@ -142,13 +142,13 @@ fn told_found(t: Tree, r: Ref, f: Found, mut about: Vec<str>) -> str fails { Err
         Error { kind, what, at } => {
             // In a kind that is as it should be: it is worked out where the kind is used.
             if !in_kind(t, r.path)? && !is_new_kind(t, split_path(r.path)?) {
-                about.push("WRONG: can't be worked out, ${describe(Error { kind, what: what.clone(), at: at.clone() })}")
+                about.push("INCORRECT: cannot be calculated, ${describe(Error { kind, what: what.clone(), at: at.clone() })}")
             }
             raw.clone()
         }
     }
     if now != raw {
-        about.push("worked out from ${on_a_line(raw)}")
+        about.push("calculated from ${on_a_line(raw)}")
     }
     let from = path_of(t, f.node)
     if from != r.path {

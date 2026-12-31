@@ -17,7 +17,7 @@ fn edit(name: str) -> () needs { sql.Db, std.sys.Clock, std.sys.Env, std.sys.Fs,
     let how = std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true }
     let exit = std.sys.run_raw_inherit(std.sys.RawCommand.new(move argv), how)?
     if exit != std.sys.Exit.Code(0) {
-        fail error(.Refused, "the editor failed, so '$name' is unchanged")
+        fail error(.Refused, "the editor had an error. '$name' did not change")
     }
     let made = Template { name: x.name.clone(), body: std.sys.Fs.read_text(path)?, entry: x.entry }
     sql.tx_write { mut tx =>
@@ -32,7 +32,7 @@ fn edit(name: str) -> () needs { sql.Db, std.sys.Clock, std.sys.Env, std.sys.Fs,
 /// Says what followed the new name, and what may still have to.
 fn tell_renaming(r: Renaming) -> () needs { std.sys.Stdio } fails { std.sys.IoError } {
     for i in 1..r.nodes.len() {
-        std.sys.Stdio.write_out("renamed too: ${r.nodes[i]}\n")?
+        std.sys.Stdio.write_out("also renamed: ${r.nodes[i]}\n")?
     }
     for e in r.values {
         std.sys.Stdio.write_out("changed: ${e.path}${if e.attr == "value" { "" } else { "#${e.attr}" }}\n")?
@@ -41,7 +41,7 @@ fn tell_renaming(r: Renaming) -> () needs { std.sys.Stdio } fails { std.sys.IoEr
         std.sys.Stdio.write_out("changed: template ${e.name}:${e.line}\n")?
     }
     for l in r.look {
-        std.sys.Stdio.write_out("look at: $l\n")?
+        std.sys.Stdio.write_out("examine: $l\n")?
     }
 }
 
@@ -62,7 +62,7 @@ fn list_templates() -> () needs { sql.Db, std.sys.Stdio } fails { sql.Error, std
 
 priv fn put_from(name: str, file: str, entry: bool, part: bool) -> () needs { sql.Db, std.sys.Fs } fails { sql.Error, std.sys.IoError, std.Malformed, Error } {
     if entry && part {
-        fail error(.Refused, "a template is either --entry or --part")
+        fail error(.Refused, "use --entry or --part, not the two together")
     }
     let had = ![x.name.clone() for x in templates()? if x.entry && x.name == name].is_empty()
     put_template(Template { name: name.clone(), body: std.sys.Fs.read_text(file)?, entry: entry || (had && !part) })?
@@ -86,7 +86,7 @@ fn found_value(path: str) -> str needs { Home, sql.Db, std.sys.Fs } fails { sql.
         value_of(t, r)?
     } catch {
         Error { kind, what, at } => {
-            let more = if in_kind(t, r.path)? || is_new_kind(t, split_path(r.path)?) { "; in a kind it may only be possible to work out for what is of the kind, but xfg show ${r.path} tells how it is written" } else { "" }
+            let more = if in_kind(t, r.path)? || is_new_kind(t, split_path(r.path)?) { ". In a kind, xfg can possibly calculate it only for the nodes of the kind. xfg show ${r.path} shows its text" } else { "" }
             fail Error { kind, what: "$what$more", at: at.clone() }
         }
     }
@@ -167,7 +167,7 @@ fn make_into(dir: str) -> () needs { Home, sql.Db, std.sys.Fs, std.sys.Stdio } f
     }
     let n = to_fix_count(found)
     if stops(found) {
-        fail error(.Wrong, "$n to fix, so nothing was written")
+        fail error(.Wrong, "$n to fix. xfg wrote no files")
     }
     if n > 0 {
         std.sys.Stdio.eprintln("$n to fix, but no file needs it")
@@ -179,12 +179,12 @@ fn make_into(dir: str) -> () needs { Home, sql.Db, std.sys.Fs, std.sys.Stdio } f
 /// Makes the change, sees what it did, and always fails.
 fn try_command(c: Xfg, steps: Vec<Step>) -> () needs { Home, sql.Db, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { sql.Error, std.sys.IoError, std.Malformed, Error, Tried } {
     if !(writes(c) || c is .Undo || c is .Redo) {
-        fail error(.Refused, "only a command that changes the database can be tried, such as set, isa, rm or template put")
+        fail error(.Refused, "try accepts only a command that changes the database, such as set, isa, rm or template put")
     }
     let t = load_with_files()?
     let before = make_files(t, templates()?)
     let was = all_wrong(t, templates()?)?
-    std.sys.Stdio.write_out("Only tried: nothing is saved.\n")?
+    std.sys.Stdio.write_out("This was only a test. xfg saved nothing.\n")?
     run_steps(c, steps)?
     let next = load_with_files()?
     let now = all_wrong(next, templates()?)?
@@ -226,7 +226,7 @@ fn check_database(db: str, making: bool) -> () needs { std.sys.Fs } fails { std.
         fail error(.Refused, "'$db' already exists")
     }
     if !making && !there {
-        fail error(.NotFound, "database '$db'; make one with 'xfg init'")
+        fail error(.NotFound, "database '$db'. Make one with 'xfg init'")
     }
 }
 
@@ -246,7 +246,7 @@ fn run_tried(c: Xfg, steps: Vec<Step>) -> () needs { Home, sql.Db, std.sys.Clock
         Tried { told, good } => {
             std.sys.Stdio.write_out(told)?
             if !good {
-                fail error(.Wrong, "with this there is something to fix")
+                fail error(.Wrong, "this change gives errors")
             }
         }
         e => fail e

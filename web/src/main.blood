@@ -2,7 +2,7 @@ namespace xfg.web
 
 fn serve(db: str, port: u16, setup: Setup) -> () needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio } fails { sql.Error, xfg.Error, std.sys.IoError } {
     if !std.sys.Fs.exists(db)? {
-        fail xfg.error(.NotFound, "database '$db'; make one with 'xfg init'")
+        fail xfg.error(.NotFound, "database '$db'. Make one with 'xfg init'")
     }
     provide { sql.sqlite.Open(db, .{}), xfg.Beside(db), Into(setup), Site(port) } {
         let had = xfg.upgrade()?

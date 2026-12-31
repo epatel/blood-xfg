@@ -14,7 +14,7 @@ pub fn parse_spot(text: str) -> Spot fails { Error } {
     let last = parts.pop() ?? ""
     let line: Option<u64> = try std.num.parse_u64(last)
     if parts.is_empty() || line.is_none() || line == .Some(0) {
-        fail error(.Refused, "say which line, as in app.txt:12")
+        fail error(.Refused, "give a line number, as in app.txt:12")
     }
     Spot { file: std.text.join(parts, ":"), line: line ?? 1 }
 }
@@ -51,7 +51,7 @@ fn meant_file(files: Vec<OutFile>, name: str) -> u64 fails { Error } {
         fail error(.Refused, "'$name' can be ${std.text.join([files[i].path.clone() for i in ends], " or ")}")
     }
     let some = [files[i].path.clone() for i in 0..std.num.min(files.len(), SHOW_MAX)]
-    fail error(.NotFound, "xfg makes no file '$name'; it makes ${if some.is_empty() { "none" } else { std.text.join(some, ", ") }}")
+    fail error(.NotFound, "xfg makes no file '$name'. It makes ${if some.is_empty() { "none" } else { std.text.join(some, ", ") }}")
 }
 
 /// A text without its blanks.
@@ -174,7 +174,7 @@ pub fn tag_words(a: Around) -> str {
         "file" => "In the file ${a.says}"
         "file+" => "Added to the file ${a.says}"
         "ifdef" | "ifndef" => "Only if there is ${if yes { "" } else { "no " }}${a.says}"
-        "ifreal" | "ifnreal" => "Only if ${a.says} $is set right there"
+        "ifreal" | "ifnreal" => "Only if ${a.says} $is stored at that place"
         "ifeq" | "ifneq" => "Only if $left $is $right"
         "if" => "Only if ${if a.other { "not " } else { "" }}${a.says}"
         "ifin" | "ifnin" => "Only if $left $is in $right"
@@ -196,7 +196,7 @@ fn told_origin(t: Tree, by: Vec<Origin>) -> str fails { Error } {
         more.push("from ${first.stored}")
     }
     if by.len() > 1 {
-        more.push("by way of ${std.text.join([by[i].place.clone() for i in 1..by.len()], ", ")}")
+        more.push("through ${std.text.join([by[i].place.clone() for i in 1..by.len()], ", ")}")
     }
     if more.is_empty() { out } else { "$out  (${std.text.join(more, "; ")})" }
 }
@@ -253,17 +253,17 @@ fn ways_on(m: Makers) -> Vec<(str, str)> {
         let place = m.places[i]
         let r = parse_ref(place)
         if r.attr == "name" {
-            out.push(("xfg try rename ${r.path} NAME", "what another name would do"))
+            out.push(("xfg try rename ${r.path} NAME", "the effect of a different name"))
         } else if !is_builtin(r.attr) {
-            out.push(("xfg try set ${if place.contains("#") { "'$place'" } else { place }} VALUE", "what another value would do; without try it is saved"))
+            out.push(("xfg try set ${if place.contains("#") { "'$place'" } else { place }} VALUE", "the effect of a different value. Without try, xfg saves it"))
         } else {
             continue
         }
-        out.push(("xfg show ${r.path}", "what is known of it"))
+        out.push(("xfg show ${r.path}", "all the data about it"))
     }
     for i in 0..std.num.min(m.wrote.len(), 2) {
         let name = m.wrote[i].0.split(":")[0].clone()
-        add_once(mut out, "xfg template show $name", "the template, to change what isn't from the model")
+        add_once(mut out, "xfg template show $name", "the template, to change text that is not from the model")
     }
     out
 }
@@ -272,16 +272,16 @@ fn ways_on(m: Makers) -> Vec<(str, str)> {
 fn tell_match(m: Match, at: u64, made: Vec<str>, mut out: str) -> bool {
     if m.sure {
         if m.from != at || m.to != at + 1 {
-            out.push("  ${if m.to == m.from + 1 { "line ${m.to}" } else { "lines ${m.from + 1} to ${m.to}" }} of what xfg makes, before it was formatted\n")
+            out.push("  ${if m.to == m.from + 1 { "line ${m.to}" } else { "lines ${m.from + 1} to ${m.to}" }} of the xfg output, before the formatter changed it\n")
         }
         return true
     }
-    out.push("\nThis is not what xfg makes now, so the file was changed by hand or is older than the model.\n")
+    out.push("\nThis is different from the xfg output now. Thus the file has manual changes, or is older than the model.\n")
     if m.from == m.to {
-        out.push("There is nothing in its place${if m.from > 0 { "; the line before it is line ${m.from} of what xfg makes" } else { "" }}.\n")
+        out.push("xfg makes no line at this place${if m.from > 0 { ". The line before it is line ${m.from} of the xfg output" } else { "" }}.\n")
         return false
     }
-    out.push("In its place xfg makes:\n")
+    out.push("At this place, xfg makes:\n")
     for k in m.from..std.num.min(m.to, m.from + SHOW_MAX) {
         out.push("  ${k + 1}: ${on_a_line(made[k])}\n")
     }
@@ -321,13 +321,13 @@ pub fn show_from(t: Tree, lib: Vec<Template>, spot: Spot, there: Option<str>) ->
     let from = length_of(made, 0, m.from)
     let by = makers_of(t, lib, f, from, from + length_of(made, m.from, m.to))?
     if by.values.is_empty() {
-        out.push("\nIt is the template's own text, and has no value from the model in it.\n")
+        out.push("\nThis text is in the template. It contains no value from the model.\n")
     }
     section("Made of:", by.values, mut out)
-    out.push("\nWritten by this line of a template:\n")
+    out.push("\nThis line of a template writes it:\n")
     table(by.wrote, mut out)
     section("It is there because of:", by.why, mut out)
-    out.push("\nGo on with:\n")
+    out.push("\nNext commands:\n")
     table(ways_on(by), mut out)
     out
 }

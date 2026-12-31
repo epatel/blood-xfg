@@ -39,6 +39,6 @@ test "the text is written beside other files, and what others changed is told" {
         assert text_lost(last_text()?, text_there("d")?, text_files(load()?, templates()?)).is_empty()
         // Everything that is read as the model has to be in one file.
         std.sys.write_text("d/assets/more.xfg", "b { }")?
-        assert try { "${text_there("d")?.len()}" } catch { Error { what, .. } => what.clone(), e => "$e" } == "'d/assets/more.xfg' is a part of the model there too; xfg only writes model.xfg"
+        assert try { "${text_there("d")?.len()}" } catch { Error { what, .. } => what.clone(), e => "$e" } == "'d/assets/more.xfg' is also a part of the model there, but xfg writes only model.xfg"
     }
 }

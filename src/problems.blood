@@ -226,7 +226,7 @@ fn look_at_names(t: Tree, s: Looked, inside: Inside, mut seen: Seen) -> () fails
             }
         }
     } catch {
-        e => if s.base != .Only { seen.problems.push(Problem { path: s.path.clone(), what: "its $NAMES can't be worked out: ${describe(e)}", name: true }) }
+        e => if s.base != .Only { seen.problems.push(Problem { path: s.path.clone(), what: "its $NAMES cannot be calculated: ${describe(e)}", name: true }) }
     }
 }
 
@@ -289,5 +289,5 @@ pub fn wrong_name(t: Tree, path: str) -> Option<str> fails { Error } {
 }
 
 fn not_called(name: str, names: Vec<str>) -> str {
-    "it can't be called '$name' there, only ${one_of(names)}"
+    "it cannot have the name '$name' there, only ${one_of(names)}"
 }

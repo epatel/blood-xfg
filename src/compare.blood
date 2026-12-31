@@ -46,7 +46,7 @@ fn order_in(arg: str) -> Order fails { Error } {
     let left = arg[0..at].trim().clone()
     let right = arg[after..arg.len()].trim().clone()
     if left.is_empty() || right.is_empty() {
-        fail error(.Syntax, "expected %if:a<b%, with <, >, <= or >=; %ifeq:path=value% asks if two are the same")
+        fail error(.Syntax, "expected %if:a<b%, with <, >, <= or >=. To compare text, use %ifeq:path=value%")
     }
     Order { left, left_at: after_blanks(arg, 0), sign: arg[at..after].clone(), right, right_at: after_blanks(arg, after) }
 }
@@ -76,7 +76,7 @@ fn compared(r: Render, p: Place, side: str) -> str fails { Error } {
     }
     let n = expand(seen(r, p), "$($side)")?.trim().clone()
     if !is_number(n) {
-        fail error(.Refused, if n.is_empty() { "'$side' is empty, and not a number" } else { "'$side' is '$n', which is not a number" })
+        fail error(.Refused, if n.is_empty() { "'$side' is empty. It must be a number" } else { "'$side' is '$n', which is not a number" })
     }
     n
 }

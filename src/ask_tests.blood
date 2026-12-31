@@ -58,7 +58,7 @@ test "something is looked up in a list, or among nodes, by its place or by itsel
         assert written_by("$$(item:0,c.all) $$(item:$$(calc:3-1),c.all) $$(index:red,c.all) $$(index:a, b,c.all) $$(index:7,c.all)\n")? == "red 7 0 1 2\n"
         assert written_by("%block:n%\n$$(this#name) $$(index:$$(this#name),n)\n%endblock%\n$$(item:1,n)\n")? == "p 0\nq 1\nr 2\nq\n"
         assert written_by("%set:L=$$(c.all)%\n$$(item:0,L)\n")? == "red\n"
-        for (body, want) in [("$$(item:3,c.all)", "item 3 of 'c.all', which has 3"), ("$$(item:-1,c.all)", "item -1"), ("$$(index:blue,c.all)", "'blue' among those in 'c.all'"), ("$$(item:0,c.text)", "'c.text' is not a list"), ("$$(item:0,c.no)", "NotFound: c.no"), ("$$(item:0)", "expected $$(item:number,list)"), ("$$(item:0,n.p)", "item 0 of 'n.p', which has 0")] {
+        for (body, want) in [("$$(item:3,c.all)", "item 3 of 'c.all', which has 3"), ("$$(item:-1,c.all)", "item -1"), ("$$(index:blue,c.all)", "'blue' in 'c.all'"), ("$$(item:0,c.text)", "'c.text' is not a list"), ("$$(item:0,c.no)", "NotFound: c.no"), ("$$(item:0)", "expected $$(item:number,list)"), ("$$(item:0,n.p)", "item 0 of 'n.p', which has 0")] {
             assert written_by("$body\n")?.contains(want)
         }
         // A number stays one.
@@ -99,7 +99,7 @@ test "a template keeps what it sets to itself, but for its answers" {
         // It holds for what is included in it too.
         put_template(Template { name: "outer", body: "%answers%\n%set:MORE=o%\n%include:sum|A=5%\n$$(SUM)$$(MORE)\n", entry: false })?
         assert written_by("%set:MORE=m%\n%include:outer%\n$$(MORE)\n%ifndef:SUM%\nnone\n%endif%\n")? == "5xo!\nm\nnone\n"
-        for (body, wrong) in [("%answers:NO%\n", "template 'bad' says that it answers with 'NO', but doesn't set it"), ("%set:X=1%\n%answers:X%\n", "has to be at the top"), ("%answers:X,%\n", "expected %answers:name,name%"), ("%answers:s#x%\n", "expected %answers:name,name%")] {
+        for (body, wrong) in [("%answers:NO%\n", "template 'bad' has 'NO' in %answers%, but does not set it"), ("%set:X=1%\n%answers:X%\n", "must be at the top"), ("%answers:X,%\n", "expected %answers:name,name%"), ("%answers:s#x%\n", "expected %answers:name,name%")] {
             put_template(Template { name: "bad", body: body.clone(), entry: false })?
             assert written_by("%include:bad%\n")?.contains(wrong)
         }
@@ -120,7 +120,7 @@ test "a tag can say % and has nothing after it" {
         put_template(Template { name: "p", body: "$$(A)\n", entry: false })?
         assert written_by("%include:p|A=7\\% of $$(s.tag)%\n100% \\%\n%post% x\n")? == "7% of y\n100% \\%\n%post% x\n"
         for line in ["%set:S=50%%", "%set:N=a%x%", "%ifdef:s% y\n%endif%", "%ifdef:s%\n%endif% s", "%answers% x"] {
-            assert written_by("$line\n")?.contains("which would be lost; a % inside a tag is written as \\%")
+            assert written_by("$line\n")?.contains("which is not permitted. In a tag, write % as \\%")
         }
         // The line is told that it is on, also when the end of what is around it is looked for.
         let told = make_files(load()?, [Template { name: "t", body: "%file:f%\n%include:p%\n%endfile%\n", entry: true }, Template { name: "p", body: "%note% x\n%answers% y\n", entry: false }]).wrong
@@ -147,7 +147,7 @@ test "a template can ask which number is the lower one" {
             }
             assert written_by("$body\n")? == "$want\n"
         }
-        for (asked, want) in [("s.day<5", "Refused: 's.day' is '2026-12-29', which is not a number"), ("5>s.none", "Refused: 's.none' is empty, and not a number"), ("s.x<1", "NotFound: s.x"), ("s.port=1", "Syntax: expected %if:a<b%"), ("s.port<", "Syntax: expected %if:a<b%"), ("<=1", "Syntax: expected %if:a<b%"), ("s.port<1<2", "NotFound: 1<2")] {
+        for (asked, want) in [("s.day<5", "Refused: 's.day' is '2026-12-29', which is not a number"), ("5>s.none", "Refused: 's.none' is empty. It must be a number"), ("s.x<1", "NotFound: s.x"), ("s.port=1", "Syntax: expected %if:a<b%"), ("s.port<", "Syntax: expected %if:a<b%"), ("<=1", "Syntax: expected %if:a<b%"), ("s.port<1<2", "NotFound: 1<2")] {
             assert written_by("%if:$asked%\n%endif%\n")?.contains(want)
         }
         put_template(Template { name: "t", body: "%file:f%\n%if: s.port <= s.big%\nlow\n%endif%\n%if:$$(s.port)>$$(s.big)%\n%else%\nyes\n%endif%\n%endfile%\n", entry: true })?

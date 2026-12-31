@@ -23,11 +23,11 @@ test "what follows from a value that has to be set isn't listed besides" {
         hosts_model()?
         set_isa("hosts.w2", "kinds.host")?
         set(parse_ref("other"), "$$(hosts.w2.room)")?
-        assert all_wrong(load()?, [])? == ["hosts.w2.address: it has to be set", "hosts.w2.memory: it has to be set", "other: it can't be worked out: not found: memory, in the value of kinds.host.room"]
+        assert all_wrong(load()?, [])? == ["hosts.w2.address: it must have a value", "hosts.w2.memory: it must have a value", "other: it cannot be calculated: not found: memory, in the value of kinds.host.room"]
         // Without a rule that says so, what follows is all that tells of it.
         set(parse_ref("kinds.host.memory#form-required"), "no")?
         let said = all_wrong(load()?, [])?
-        assert said.len() == 4 && said[1] == "hosts.w2.needed: its form-max can't be worked out: not found: memory, in the value of kinds.host.room"
+        assert said.len() == 4 && said[1] == "hosts.w2.needed: its form-max cannot be calculated: not found: memory, in the value of kinds.host.room"
         // The hint is for a rule that is written so itself.
         set(parse_ref("hosts.w2.memory"), "9")?
         set(parse_ref("kinds.host.needed#form-max"), "$$(memory)")?

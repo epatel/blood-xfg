@@ -33,7 +33,7 @@ test "a list can be written with something between its items" {
         assert kind_of("$(join:none)")? == " text"
         assert gives("", "$(join:env)")? == "'env' is not a list, and has no nodes in it"
         assert gives("", "$(join:gone)")? == "gone"
-        assert gives("", "$(join:$(empty))")? == "'$(empty)' is empty, and not a list"
+        assert gives("", "$(join:$(empty))")? == "'$(empty)' is empty. It must be a list"
         assert gives("", "$(join:)")?.starts_with("expected $(join:list)")
     }
 }
@@ -45,12 +45,12 @@ test "the smallest and the largest number" {
         assert typed_value_of(load()?, parse_ref("hosts.a.room"))?.kind == .Number
         assert gives("", "$(min:3,-2, 0.5) $(max:$(half),0.25) $(max:$(all:memory,hosts)) $(min:7,$(all:memory,hosts))")? == "-2 0.5 4096 7"
         assert gives("", "$(max:0,$(none)) $(min:$(calc:2*(1+2)),7)")? == "0 6"
-        assert gives("", "$(max:$(none))")? == "'$(none)' has no numbers in it. One in front of it is used then, as in $(max:0,$(none))"
-        assert gives("", "$(max:half,0)")? == "'half' is not a number. What is at a path is $(half)"
+        assert gives("", "$(max:$(none))")? == "'$(none)' contains no numbers. Put a number before it, as in $(max:0,$(none))"
+        assert gives("", "$(max:half,0)")? == "'half' is not a number. To get the value at a path, use $(half)"
         assert gives("", "$(max:0,$(half)x)")? == "'$(half)x' is '0.5x', which is not a number"
-        assert gives("", "$(max:0,$(hosts.a.memory)-1)")? == "'$(hosts.a.memory)-1' is '4096-1', which is not a number. A sum needs calc: $(calc:$(hosts.a.memory)-1)"
+        assert gives("", "$(max:0,$(hosts.a.memory)-1)")? == "'$(hosts.a.memory)-1' is '4096-1', which is not a number. A calculation needs calc: $(calc:$(hosts.a.memory)-1)"
         assert gives("", "$(max:$(l))")? == "'a, b' in '$(l)' is not a number"
-        assert gives("", "$(max:0,$(empty))")? == "'$(empty)' is empty, and not a number"
+        assert gives("", "$(max:0,$(empty))")? == "'$(empty)' is empty. It must be a number"
         assert gives("", "$(min:1,)")?.starts_with("expected $(min:number,number)")
     }
 }
@@ -81,11 +81,11 @@ test "what is wrong with a choice" {
         for text in ["$(if:$(env)=prod,a)", "$(if:,a,b)", "$(if:)"] {
             assert gives("", text)?.starts_with("expected $(if:condition,this,that)")
         }
-        assert gives("", "$(if:$(env),a,b)")? == "'$(env)' is 'prod', and not true or false. Compare it with something, as in $(env)=yes"
+        assert gives("", "$(if:$(env),a,b)")? == "'$(env)' is 'prod', not true or false. Compare it with a value, as in $(env)=yes"
         assert gives("", "$(if:$(env)<3,a,b)")? == "'$(env)' is 'prod', which is not a number"
-        assert gives("", "$(if:$(hosts.a.memory)!2=0,even,odd)")? == "'$(hosts.a.memory)!2' is '4096!2', which is not a number. A sum needs calc: $(calc:$(hosts.a.memory)!2)"
+        assert gives("", "$(if:$(hosts.a.memory)!2=0,even,odd)")? == "'$(hosts.a.memory)!2' is '4096!2', which is not a number. A calculation needs calc: $(calc:$(hosts.a.memory)!2)"
         assert gives("", "$(if:$(calc:$(hosts.a.memory)!2)=0,even,odd)$(if:1+1=$(env),a,b)")? == "evenb"
-        assert gives("", "$($(if:$(half)>0,if,max):1,2)")?.contains("has to be written as it is")
+        assert gives("", "$($(if:$(half)>0,if,max):1,2)")?.contains("must be plain text")
         assert gives("", "$(iff:1,2,3)")?.starts_with("'iff:' is not one of")
     }
 }
@@ -143,7 +143,7 @@ test "a name that nothing has is told of in what isn't chosen too" {
         read_texts(["memory { value = 4 } on { value = true } a { value = \"$(if:$(on),$(memory),$(memry))\" } b { value = \"$(if:$(on),$(memory),$(json:SET))\" } c { value = \"$(if:$(on),1,$(sum:memry,on))\" }"])?
         put_template(Template { name: "t", entry: true, body: "%set:SET=1%\n%note% $(if:x,$(gone),b)\n%set:X=$(if:$(on),$(SET),$(goner))%\n" })?
         let said = ["${d.path}: ${d.what}" for d in doubts(load()?, templates()?)?]
-        assert said == ["a: perhaps a mistake: nothing is called 'memry', which a choice in it refers to. Did you mean 'memory'?", "c: perhaps a mistake: nothing is called 'memry', which a choice in it refers to. Did you mean 'memory'?", "template t:3: perhaps a mistake: nothing is called 'goner', which a choice in it refers to"]
+        assert said == ["a: possibly incorrect: a choice in it refers to 'memry', which does not exist. Did you mean 'memory'?", "c: possibly incorrect: a choice in it refers to 'memry', which does not exist. Did you mean 'memory'?", "template t:3: possibly incorrect: a choice in it refers to 'goner', which does not exist"]
         assert doubts_about(load()?, templates()?, ["a"])?.len() == 1
     }
 }

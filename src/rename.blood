@@ -166,7 +166,7 @@ fn to_rename(t: Tree, path: str, new: str) -> u64 fails { Error } {
     check_name(new)?
     let from = sources(t, split_path(path)?)
     if !from.is_empty() && t.nodes[from[0]].given {
-        fail error(.Refused, "'$path' is not stored; it is there because $NAMES names it")
+        fail error(.Refused, "'$path' is not stored. It exists because $NAMES contains its name")
     }
     if from.is_empty() || path_of(t, from[0]) != path {
         fail error(.NotFound, "no stored node '$path'")
@@ -176,12 +176,12 @@ fn to_rename(t: Tree, path: str, new: str) -> u64 fails { Error } {
         fail error(.Refused, "the root has no name")
     }
     if t.nodes[id].name == new {
-        fail error(.Refused, "'$path' is called that already")
+        fail error(.Refused, "'$path' already has that name")
     }
     let parent = t.nodes[id].parent
     for s in sources(t, split_path(path_of(t, parent))?) {
         if s != parent && own_child(t, s, t.nodes[id].name) is .Some(first) {
-            fail error(.Refused, "'$path' sets the inherited '${path_of(t, first)}'; rename that one, and this follows")
+            fail error(.Refused, "'$path' sets the inherited '${path_of(t, first)}'. Rename that node, and this name also changes")
         }
     }
     id
@@ -197,7 +197,7 @@ fn check_free(t: Tree, nodes: Set<u64>, names: (str, str)) -> () fails { Error }
             if own_child(t, s, names.1) is .Some(c) { taken = .Some(c) }
         }
         if has && taken is .Some(c) {
-            fail error(.Refused, "there is a '${path_of(t, c)}' already")
+            fail error(.Refused, "'${path_of(t, c)}' already exists")
         }
     }
 }
@@ -265,11 +265,11 @@ fn look_at_files(t: Tree, next: Tree, lib: Vec<Template>, nodes: Set<u64>, names
         let after = generate(next, [with_lines(x, out.lines) for x in lib])?
         if more_than_name(before, after, names) is .Some(place) {
             let same: Vec<str> = [path_of(t, i) for i in 0..t.nodes.len() if t.nodes[i].name == names.0 && !nodes.contains(i)]
-            let others = if same.is_empty() { "" } else { ". Not renamed, but also called ${names.0}: ${std.text.join(same, ", ")}" }
-            out.look.push("more than the name changes in the files, first at $place$others")
+            let others = if same.is_empty() { "" } else { ". Not renamed, but with the name ${names.0}: ${std.text.join(same, ", ")}" }
+            out.look.push("the files change in more than the name, first at $place$others")
         }
     } catch {
-        Error { kind, what, at } => out.look.push("the files can't be made with the new name: ${describe(Error { kind, what: what.clone(), at: at.clone() })}")
+        Error { kind, what, at } => out.look.push("xfg cannot make the files with the new name: ${describe(Error { kind, what: what.clone(), at: at.clone() })}")
     }
 }
 

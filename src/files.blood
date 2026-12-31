@@ -16,7 +16,7 @@ fn clear(dir: str) -> () needs { std.sys.Fs } fails { std.sys.IoError, Error } {
         return
     }
     if !std.sys.Fs.exists(std.path.join(dir, MARKER))? {
-        fail error(.Refused, "'$dir' exists and xfg didn't make it")
+        fail error(.Refused, "'$dir' exists, but xfg did not make it")
     }
     std.sys.Fs.remove_tree(dir)?
 }
@@ -36,7 +36,7 @@ pub fn write_out(files: Vec<OutFile>, target: str) -> () needs { std.sys.Fs } fa
     let fresh = "$dir.new"
     let old = "$dir.old"
     if std.sys.Fs.exists(dir)? && !std.sys.Fs.exists(std.path.join(dir, MARKER))? {
-        fail error(.Refused, "'$dir' exists and xfg didn't make it")
+        fail error(.Refused, "'$dir' exists, but xfg did not make it")
     }
     clear(fresh)?
     std.sys.Fs.make_dir_all(fresh)?

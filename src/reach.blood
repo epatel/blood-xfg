@@ -80,7 +80,7 @@ fn read_reached(folder: str, path: str) -> Reached needs { std.sys.Fs } {
     let full = std.path.join(folder, path)
     let known: Option<std.sys.Stat> = try std.sys.Fs.stat(full)
     let .Some(s) = known else {
-        return Reached { there: false, text: "", wrong: "is not there" }
+        return Reached { there: false, text: "", wrong: "does not exist" }
     }
     if s.kind != .File {
         return Reached { there: false, text: "", wrong: "is not a file" }
@@ -95,7 +95,7 @@ fn read_reached(folder: str, path: str) -> Reached needs { std.sys.Fs } {
         Reached { there: true, text: text[0..end].clone(), wrong: "" }
     } catch {
         std.Malformed => Reached { there: true, text: "", wrong: "is not text" }
-        e => Reached { there: true, text: "", wrong: "can't be read: $e" }
+        e => Reached { there: true, text: "", wrong: "cannot be read: $e" }
     }
 }
 

@@ -12,27 +12,27 @@ test "all in a node are of the kind that it says" {
         assert child_names(load()?, ["b", "notes"]) == ["1", "2", "3"]
         assert "${text_of_path("b.notes.1")?} ${text_of_path("b.notes.2")?} ${text_of_path("b.notes.3")?} ${text_of_path("b.notes.2.loud")?}" == "- - C yes"
         set(parse_ref("a.notes.1"), "H")?
-        assert listed()? == "a.notes.1: 'H' is not of the form -|[A-G]"
+        assert listed()? == "a.notes.1: 'H' does not match the form -|[A-G]"
         set(parse_ref("a.notes.1"), "D")?
         set(parse_ref("a.notes.4"), "D")?
-        assert listed()?.starts_with("a.notes.4: it can't be called '4' there") && kind_at(load()?, ["a", "notes", "4"]) == "kinds.note"
+        assert listed()?.starts_with("a.notes.4: it cannot have the name '4' there") && kind_at(load()?, ["a", "notes", "4"]) == "kinds.note"
         remove("a.notes.4")?
         set_isa("a.notes.2", "kinds.high")?
         assert listed()? == ""
         set_isa("a.notes.2", "kinds.line")?
-        assert listed()? == "a.notes.2: it is not a kinds.note, as all in a.notes has to be"
+        assert listed()? == "a.notes.2: it is not a kinds.note, but all the nodes in a.notes must be of that kind"
         clear_isa("a.notes.2")?
         // What isn't written is in no text, and can't be renamed, but be written later.
         assert to_text(load_stored()?).contains("form-each = \"kinds.note\"") && !to_text(load_stored()?).contains("isa = \"kinds.note\"\n      }")
         assert !show_tree(load()?, "kinds.line")?.contains("1")
         let here = load()?
         let why = try { let _ = plan_rename(here, [], "kinds.line.notes.1", "9")?; "" } catch { e => e.what.clone() }
-        assert why.contains("is not stored; it is there because form-names names it")
+        assert why.contains("is not stored. It exists because form-names contains its name")
         // The kind is still renamed where the rule names it, and can't be removed meanwhile.
         let _ = rename(load()?, "kinds.note", "tone")?
         assert text_at(load()?, 0, "x").is_none() && text_of_path("kinds.line.notes#form-each")? == "kinds.tone" && text_of_path("b.notes.1")? == "D" && text_of_path("b.notes.2")? == "-"
         let kept = try { remove("kinds.tone")?; "" } catch { Error { kind, what, at } => what.clone(), e => fail e }
-        assert kept.contains("can't be removed")
+        assert kept.contains("you cannot remove")
     }
 }
 
@@ -44,10 +44,10 @@ test "without names it is about what is there, and another kind has to be of tha
         set(parse_ref("sites.new.port"), "81")?
         assert text_of_path("sites.new.port")? == "81" && text_of_path("sites.shop.port")? == "80" && kind_at(load()?, ["sites", "new"]) == "kinds.site"
         set_isa("sites.blog", "kinds.other")?
-        assert listed()? == "sites.blog: it is not a kinds.site, as all in sites has to be" && wrong_kind(load()?, "sites.blog")?.is_some()
+        assert listed()? == "sites.blog: it is not a kinds.site, but all the nodes in sites must be of that kind" && wrong_kind(load()?, "sites.blog")?.is_some()
         remove("sites.blog")?
         set(parse_ref("sites#form-each"), "kinds.nope")?
-        assert listed()? == "sites: its form-each 'kinds.nope' is not there" && wrong_with(load()?, [], parse_ref("sites#form-each"))?.is_some()
+        assert listed()? == "sites: its form-each 'kinds.nope' does not exist" && wrong_with(load()?, [], parse_ref("sites#form-each"))?.is_some()
         // A kind of itself is not made of what it is in.
         set(parse_ref("sites#form-each"), "sites.shop")?
         set(parse_ref("sites.shop#form-each"), "sites.new")?
@@ -61,6 +61,6 @@ test "a place that takes fewer names is not blamed for those of its kind" {
         read_texts(["k { note { value = \"-\" } line { form-each = \"k.note\" form-names = \"1, 2\" } } a { isa = \"k.line\" form-names = \"1\" }"])?
         assert listed()? == ""
         set(parse_ref("a.2"), "x")?
-        assert listed()? == "a.2: it can't be called '2' there, only one of 1"
+        assert listed()? == "a.2: it cannot have the name '2' there, only one of 1"
     }
 }

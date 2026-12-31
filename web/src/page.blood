@@ -501,7 +501,7 @@ fn doubt_list(mut b: html.Buffer, list: Vec<xfg.Doubt>) -> () {
     if list.is_empty() {
         return
     }
-    b.element("h2", [], "Perhaps a mistake")
+    b.element("h2", [], "Possibly incorrect")
     b.element("p", [("class", "help")], "These do not prevent the files. A node can have names that its kind does not have, but nothing reads these names. An incorrect rule has no effect. An incorrect reference in a choice has an effect only when xfg uses that side.")
     for i in 0..std.num.min(list.len(), MAX_HITS) {
         let d = list[i]
@@ -512,7 +512,7 @@ fn doubt_list(mut b: html.Buffer, list: Vec<xfg.Doubt>) -> () {
             b.element("a", [("href", line_link(d.template, d.line))], "${d.template}, line ${d.line}")
         }
         if d.choice {
-            b.text(": ${d.what.replace("perhaps a mistake: ", "")}")
+            b.text(": ${d.what.replace("possibly incorrect: ", "")}")
         } else if !d.near.is_empty() {
             b.text(": did you mean ${d.near}?")
         }

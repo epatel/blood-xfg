@@ -12,15 +12,15 @@ fn hosts_with(services: str) -> () needs { sql.Db } fails { sql.Error, Error } {
 test "a value that breaks its rule says which others it is because of" {
     provide { std.sys.Clock.Live, sql.sqlite.Memory } {
         hosts_with("a { on { value = \"hosts.h\" } memory { value = 50 } port { value = 80 } } b { on { value = [\"hosts.h\"] } memory { value = 27 } port { value = 80 } }")?
-        assert told_of()? == "hosts.h.memory: '100' is below 101: 101 is from services.a.memory 50, services.b.memory 27 and hosts.h.spare 24\nhosts.h.ports: '80' is there twice: services.a.port and services.b.port"
+        assert told_of()? == "hosts.h.memory: '100' is below 101: 101 is from services.a.memory 50, services.b.memory 27 and hosts.h.spare 24\nhosts.h.ports: '80' occurs two times: services.a.port and services.b.port"
         set(parse_ref("services.a.port"), "9")?
         set(parse_ref("services.b.port"), "22")?
         set(parse_ref("hosts.h.memory"), "101")?
-        assert told_of()? == "hosts.h.ports: '22' is there twice: hosts.h.ssh and services.b.port"
+        assert told_of()? == "hosts.h.ports: '22' occurs two times: hosts.h.ssh and services.b.port"
         set(parse_ref("hosts.h.ssh"), "23")?
-        assert told_of()? == "hosts.h.ports: '9' is there twice: the list itself and services.a.port"
+        assert told_of()? == "hosts.h.ports: '9' occurs two times: the list itself and services.a.port"
         // In `set`, `try` and `check` it is the same.
-        assert wrong_with(load()?, [], parse_ref("hosts.h.ports"))? == .Some("'9' is there twice: the list itself and services.a.port")
+        assert wrong_with(load()?, [], parse_ref("hosts.h.ports"))? == .Some("'9' occurs two times: the list itself and services.a.port")
     }
 }
 
@@ -39,19 +39,19 @@ test "no two in a place have the same" {
         assert told_of()? == ""
         // Also when one is worked out.
         set(parse_ref("sites.b.domain"), "$$(y)")?
-        assert told_of()? == "sites.a.domain: 'x' is also what sites.b has\nsites.b.domain: 'x' is also what sites.a has"
+        assert told_of()? == "sites.a.domain: 'x' is also the value of sites.b\nsites.b.domain: 'x' is also the value of sites.a"
         set(parse_ref("sites.c.domain"), "x")?
-        assert told_of()?.starts_with("sites.a.domain: 'x' is also what sites.b and sites.c have\n")
+        assert told_of()?.starts_with("sites.a.domain: 'x' is also the value of sites.b and sites.c\n")
         set(parse_ref("sites.b.domain"), "y")?
         unset(parse_ref("sites.c.domain"))?
         set_value_of("sites.c.names", ["m", "n"])?
-        assert told_of()? == "sites.b.names: 'n' is also what sites.c has\nsites.c.names: 'n' is also what sites.b has"
+        assert told_of()? == "sites.b.names: 'n' is also the value of sites.c\nsites.c.names: 'n' is also the value of sites.b"
         unset(parse_ref("sites.c.names"))?
         // One that is a site itself counts, also when another is a kind of it.
         set_isa("sites.a", "sites.base")?
         set(parse_ref("sites.base.domain"), "z")?
         unset(parse_ref("sites.a.domain"))?
-        assert told_of()? == "sites.base.domain: 'z' is also what sites.a has\nsites.a.domain: 'z' is also what sites.base has"
+        assert told_of()? == "sites.base.domain: 'z' is also the value of sites.a\nsites.a.domain: 'z' is also the value of sites.base"
         // One that is only a kind doesn't.
         clear_isa("sites.base")?
         set(parse_ref("sites.a.domain#form-unique-in"), "sites")?

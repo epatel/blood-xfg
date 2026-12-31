@@ -297,7 +297,7 @@ fn look_up(env: Env, name: str, arg: str) -> Option<Value> fails { Error } {
             return .Some(Value { text: "$i", kind: .Number })
         }
     }
-    fail error(.NotFound, "'$what' among those in '$path'")
+    fail error(.NotFound, "'$what' in '$path'")
 }
 
 /// The items of a list worked out. One that is a reference to another list stands for all in that.
@@ -331,7 +331,7 @@ fn call(env: Env, name: str, arg: str) -> Value fails { Error } {
         return v.clone()
     }
     if !own_function("$name:").is_empty() {
-        fail error(.Syntax, "'$name:' has to be written as it is, and can't come out of a reference")
+        fail error(.Syntax, "'$name:' must be plain text. It cannot come from a reference")
     }
     // A name that is no function is told of before what it is given.
     let _ = quote_for(name, "")?

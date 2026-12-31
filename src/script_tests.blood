@@ -25,5 +25,5 @@ test "a backslash at the very end is kept, and so is its command" {
 
 test "a quote that isn't closed is told with its line" {
     let what = try { script_said("rm a\nset b 'x\ny\n")? } catch { e => describe(e) }
-    assert what == "line 2: syntax error: a quote that isn't closed"
+    assert what == "line 2: syntax error: a quote has no closing quote"
 }

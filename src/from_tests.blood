@@ -30,14 +30,14 @@ test "what made a line is told, and what to do next" {
         read_texts(["k { url { value = \"http://$$(host)/\" } host { value = \"h\" } } sites { a { isa = \"k\" } b { isa = \"k\" host { value = \"x\" } } }"])?
         put_template(Template { name: "t", body: "%file:lib/s.txt%\nSites\n%block:sites%\n$$(this#name) at $$(url)\n%endblock%\n%endfile%\n%file:lib/deep/s.txt%\n%endfile%\n", entry: true })?
         let a = from_line("lib/s.txt:2", .None)?
-        assert a.starts_with("lib/s.txt:2\n  a at http://h/\n\nMade of:\n") && a.contains("  h        sites.a.host = h  (from k.host; by way of sites.a.url)\n")
+        assert a.starts_with("lib/s.txt:2\n  a at http://h/\n\nMade of:\n") && a.contains("  h        sites.a.host = h  (from k.host; through sites.a.url)\n")
         assert a.contains("\n  t:4  $$(this#name) at $$(url)\n") && a.contains("\n  t:3  Once for each node in sites\n")
         assert a.contains("  xfg try rename sites.a NAME ") && a.contains("  xfg try set sites.a.url VALUE ") && a.contains("  xfg template show t ")
-        assert from_line("/home/x/lib/s.txt:1", .None)?.contains("It is the template's own text")
+        assert from_line("/home/x/lib/s.txt:1", .None)?.contains("This text is in the template")
         let changed = from_line("lib/s.txt:2", .Some("Sites\nmine\nb at http://x/\n"))?
-        assert changed.contains("This is not what xfg makes now") && changed.contains("  2: a at http://h/\n") && changed.contains("sites.a.url")
-        assert from_line("lib/s.txt:4", .Some("Sites\na at http://h/\nb at http://x/\nmine\n"))?.contains("There is nothing in its place; the line before it is line 3")
-        for (place, want) in [("s.txt:1", "'s.txt' can be lib/s.txt or lib/deep/s.txt"), ("t.txt:1", "xfg makes no file 't.txt'; it makes lib/s.txt, "), ("lib/s.txt:9", "has 3 lines"), ("lib/s.txt", "say which line"), ("lib/s.txt:0", "say which line")] {
+        assert changed.contains("This is different from the xfg output now") && changed.contains("  2: a at http://h/\n") && changed.contains("sites.a.url")
+        assert from_line("lib/s.txt:4", .Some("Sites\na at http://h/\nb at http://x/\nmine\n"))?.contains("xfg makes no line at this place. The line before it is line 3")
+        for (place, want) in [("s.txt:1", "'s.txt' can be lib/s.txt or lib/deep/s.txt"), ("t.txt:1", "xfg makes no file 't.txt'. It makes lib/s.txt, "), ("lib/s.txt:9", "has 3 lines"), ("lib/s.txt", "give a line number"), ("lib/s.txt:0", "give a line number")] {
             let what = try { from_line(place, .None)? } catch {
                 Error { kind, what, at } => "$kind ${what} $at"
                 e => "$e"
@@ -53,6 +53,6 @@ test "a variable is made of what is in it, not of what decided that it is set" {
         read_texts(["db { on { value = \"yes\" } address { value = \"10.0.0.1\" } }"])?
         put_template(Template { name: "t", body: "%ifeq:db.on=yes%\n%set:HOST=$$(db.address)%\n%endif%\n%file:f%\nhost $$(HOST)\n%endfile%\n", entry: true })?
         let told = from_line("f:1", .None)?
-        assert told.contains("  10.0.0.1  db.address = 10.0.0.1  (by way of db.on)\n") && told.contains("xfg try set db.address VALUE")
+        assert told.contains("  10.0.0.1  db.address = 10.0.0.1  (through db.on)\n") && told.contains("xfg try set db.address VALUE")
     }
 }

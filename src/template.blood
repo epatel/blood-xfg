@@ -203,7 +203,7 @@ fn arg_end(s: str, from: u64) -> u64 {
 
 fn nothing_after(s: str, close: u64) -> () fails { Error } {
     if !s[close + 1..s.len()].trim().is_empty() {
-        fail error(.Syntax, "there is text after ${s[0..close + 1]}, which would be lost; a % inside a tag is written as \\%")
+        fail error(.Syntax, "there is text after ${s[0..close + 1]}, which is not permitted. In a tag, write % as \\%")
     }
 }
 
@@ -624,7 +624,7 @@ struct Vars {
 fn keep_answers(mut r: Render, name: str, names: Vec<str>, move had: Vars) -> () fails { Error } {
     for x in names {
         if !r.vars.contains(x) {
-            fail error(.Refused, "template '$name' says that it answers with '$x', but doesn't set it")
+            fail error(.Refused, "template '$name' has '$x' in %answers%, but does not set it")
         }
     }
     let kept = [key.clone() for key in r.vars.keys_view() if key.contains("#") || names.contains(key)]
@@ -663,7 +663,7 @@ fn body_lines(body: str) -> Vec<str> {
 fn place_key(t: Tree, p: Place, name: str) -> str fails { Error } {
     let r = parse_ref(name)
     if is_builtin(r.attr) {
-        fail error(.Refused, "#${r.attr} is worked out, not set")
+        fail error(.Refused, "#${r.attr} is calculated. You cannot set it")
     }
     check_name(r.attr)?
     let there = resolve(t, p.scope, r.path)?
@@ -909,7 +909,7 @@ fn do_line(mut r: Render, p: Place, tag: Tag, lines: Lines) -> () fails { Error 
         "fail" => fail error(.Refused, expand(seen(r, p), tag.arg)?)
         "answers" => {
             if answers_at(p.name, lines.all)? != .Some(lines.from) {
-                fail error(.Syntax, "%answers% has to be at the top of a template, where only %note% can come before it")
+                fail error(.Syntax, "%answers% must be at the top of a template. Only %note% can be before it")
             }
         }
         _ => fail error(.Syntax, "stray %${tag.word}%")
@@ -988,7 +988,7 @@ fn watch_generate(t: Tree, lib: Vec<Template>, move w: Watch) -> Watch {
     try { run_entries(mut r)? } catch {
         Error { kind, what, at } => {
             let why = describe(Error { kind, what: what.clone(), at: at.clone() })
-            r.watch.look.push("the files can't be made now, so some templates were read but not run: $why")
+            r.watch.look.push("xfg cannot make the files now. Thus it read some templates, but did not run them: $why")
         }
     }
     move r.watch

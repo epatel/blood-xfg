@@ -12,7 +12,7 @@ struct Calc {
 }
 
 fn bad_calc(c: Calc) -> Error {
-    error(.Syntax, "can't calculate '${c.text}'")
+    error(.Syntax, "cannot calculate '${c.text}'")
 }
 
 /// The next byte that isn't a space, or 0 at the end.

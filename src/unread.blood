@@ -167,7 +167,7 @@ fn rule_doubt(name: str, rules: Vec<str>) -> Option<Doubt> {
         return .None
     }
     let ask = if near.is_empty() { "" } else { ". Did you mean '$near'?" }
-    .Some(Doubt { path: "", what: "perhaps a mistake: there is no rule '$name', and nothing reads it$ask", near })
+    .Some(Doubt { path: "", what: "possibly incorrect: there is no rule '$name', and nothing reads it$ask", near })
 }
 
 /// The attributes that are perhaps meant as a rule, but aren't one, and that nothing reads. All that begin with
@@ -246,7 +246,7 @@ fn is_note(line: str) -> bool {
 fn choice_doubt(place: str, path: str, known: Vec<str>) -> Doubt {
     let near = looks_most_like(last_part(path), known)
     let ask = if near.is_empty() { "" } else { ". Did you mean '$near'?" }
-    Doubt { path: place.clone(), what: "perhaps a mistake: nothing is called '$path', which a choice in it refers to$ask", near, choice: true }
+    Doubt { path: place.clone(), what: "possibly incorrect: a choice in it refers to '$path', which does not exist$ask", near, choice: true }
 }
 
 /// The names of attributes that are perhaps meant as a rule, and the names in the nodes of a kind that the kind doesn't have, and that nothing reads: no template and no
@@ -286,7 +286,7 @@ fn name_doubts(t: Tree, node: u64, words: Set<str>) -> Vec<Doubt> fails { Error 
     if odd.is_empty() || is_in_pattern(t, node) {
         return []
     }
-    [Doubt { path: path_of(t, c), what: "perhaps a mistake: ${path_of(t, from[1])} has no '${t.nodes[c].name}', and nothing reads it", near: looks_most_like(t.nodes[c].name, known) } for c in odd]
+    [Doubt { path: path_of(t, c), what: "possibly incorrect: ${path_of(t, from[1])} has no '${t.nodes[c].name}', and nothing reads it", near: looks_most_like(t.nodes[c].name, known) } for c in odd]
 }
 
 /// Whether a node says what it is for by being of a kind or having a rule, or has nothing in it to miss.

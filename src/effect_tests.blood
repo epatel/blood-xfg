@@ -17,20 +17,20 @@ test "what a change does is told, for the files and for the rules" {
         read_texts(["k { port { form-type = \"int\" } } sites { a { isa = \"k\" port { value = 80 } } b { isa = \"k\" port { value = 81 } } }"])?
         put_template(Template { name: "t", body: "%block:sites%\n%file:$$(this#name).conf%\nname\nport $$(port)\n%endfile%\n%endblock%\n", entry: true })?
         let start = made_now()?
-        assert effect_since(start)? == "No file would change.\n"
+        assert effect_since(start)? == "No file will change.\n"
         set(parse_ref("sites.a.port"), "x")?
-        assert effect_since(start)? == "BAD 1 of 2 files would change.\n\na.conf\n  name\n- port 80\n+ port x\n\nThis would then be wrong:\n  sites.a.port: 'x' is not a whole number\n"
+        assert effect_since(start)? == "BAD 1 of 2 files will change.\n\na.conf\n  name\n- port 80\n+ port x\n\nWith this change, these values are incorrect:\n  sites.a.port: 'x' is not a whole number\n"
         let bad = made_now()?
         set(parse_ref("sites.a.port"), "80")?
-        assert effect_since(bad)?.contains("This would no longer be wrong:\n  sites.a.port: ")
+        assert effect_since(bad)?.contains("With this change, these values are correct:\n  sites.a.port: ")
         remove("sites.b")?
-        assert effect_since(start)? == "1 of 2 files would change.\n\nb.conf, no longer made\n- name\n- port 81\n"
+        assert effect_since(start)? == "1 of 2 files will change.\n\nb.conf, not made any more\n- name\n- port 81\n"
         set_isa("sites.c", "k")?
-        assert effect_since(start)?.starts_with("BAD The files can't be made then: ")
+        assert effect_since(start)?.starts_with("BAD Then xfg cannot make the files: ")
         let broken = made_now()?
-        assert effect_since(broken)?.starts_with("BAD The files can't be made, with or without this: ")
+        assert effect_since(broken)?.starts_with("BAD With or without this change, xfg cannot make the files: ")
         set(parse_ref("sites.c.port"), "82")?
-        assert effect_since(broken)?.starts_with("The files can be made again: 2 files. Without this they can't: ")
+        assert effect_since(broken)?.starts_with("xfg can make the files again: 2 files. Without this change it cannot: ")
     }
 }
 
@@ -42,7 +42,7 @@ test "a value is told to be wrong when it is set, also in a kind" {
         assert wrong_with(load()?, [], parse_ref("k.base.port"))? == .Some("'x' is not a whole number")
         assert wrong_with(load()?, [], parse_ref("k.base.url"))? == .None && wrong_with(load()?, [], parse_ref("k.a.url"))? == .None
         set(parse_ref("x.url"), "$$(nope)")?
-        assert wrong_with(load()?, [], parse_ref("x.url"))? == .Some("it can't be worked out: not found: nope")
+        assert wrong_with(load()?, [], parse_ref("x.url"))? == .Some("it cannot be calculated: not found: nope")
         set(parse_ref("k.base.port#form-type"), "integer")?
         assert (wrong_with(load()?, [], parse_ref("k.base.port#form-type"))? ?? "").contains("'integer' is not one of int, ")
         assert wrong_with(load()?, [], parse_ref("x.nothing"))? == .None
@@ -50,6 +50,6 @@ test "a value is told to be wrong when it is set, also in a kind" {
         assert wrong_with(load()?, [], parse_ref("#note"))? == .None
         set(parse_ref("x.port#form-choices"), "a, b")?
         set(parse_ref("x.port"), "[\"a\"]")?
-        assert (wrong_with(load()?, [], parse_ref("x.port"))? ?? "").ends_with("; this is text, and only a list with --type list")
+        assert (wrong_with(load()?, [], parse_ref("x.port"))? ?? "").ends_with(". This is text. To make a list, use --type list")
     }
 }

@@ -31,12 +31,12 @@ test "undo and redo say how things are after them" {
         set_isa("d", "a")?
         put_template(Template { name: "t", body: "x", entry: true })?
         let _ = close_change()?
-        assert both()? == "d is no longer set here; template t is gone again | d added; d is a a; template t added"
+        assert both()? == "d is no longer set here; template t is removed again | d added; d is a a; template t added"
 
         open_change("five")?
         clear_isa("d")?
         put_template(Template { name: "t", body: "y", entry: true })?
         let _ = close_change()?
-        assert both()? == "no longer: d is no longer a a; template t is as it was before | d is no longer a a; template t changed"
+        assert both()? == "no longer: d is no longer a a; template t has its previous contents | d is no longer a a; template t changed"
     }
 }

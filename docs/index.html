@@ -116,8 +116,8 @@ $(TOWN) $(this#name) $(address)
 %endblock%
 %endblock%
 %endfile%</code></pre><pre class="term"><code><b>xfg template put addresses addresses --entry</b></code></pre><p>Change the <strong>kind</strong>, and one column of the table changes. The databases in all towns get the new port:</p><pre class="term"><code><b>xfg try set kinds.db.port 5433</b>
-<i>Only tried: nothing is saved.</i>
-<i>1 of 1 file would change.</i>
+<i>This was only a test. xfg saved nothing.</i>
+<i>1 of 1 file will change.</i>
 <i></i>
 <i>addresses.txt</i>
 <i>  oslo api 10.1.0.5:8000</i>
@@ -126,8 +126,8 @@ $(TOWN) $(this#name) $(address)
 <i>  rome api 10.2.0.5:8000</i>
 <i>- rome db 10.2.0.5:5432</i>
 <i>+ rome db 10.2.0.5:5433</i></code></pre><p>Change the <strong>place</strong>, and one row changes. All the services in Oslo get the new host:</p><pre class="term"><code><b>xfg try set towns.oslo.host 10.1.0.9</b>
-<i>Only tried: nothing is saved.</i>
-<i>1 of 1 file would change.</i>
+<i>This was only a test. xfg saved nothing.</i>
+<i>1 of 1 file will change.</i>
 <i></i>
 <i>addresses.txt</i>
 <i>- oslo api 10.1.0.5:8000</i>
@@ -169,20 +169,20 @@ blog,http://blog.example.org:8080/</code></pre></div></div><pre class="term"><co
 <i>    site.blog added</i>
 <i>    site.blog is a kinds.web</i></code></pre><p>Undo starts with the last change. You can redo until you make a different change. If a different SQLite tool changed the same rows, undo stops and does not change them.</p></section>
 <section id="try"><h2>See the effect before you make a change</h2><p>Write <code>try</code> before a command. xfg shows the effect on the files, and the rules that the change breaks. It does not save the change:</p><pre class="term"><code><b>xfg try set kinds.web.port 81</b>
-<i>Only tried: nothing is saved.</i>
-<i>1 of 1 file would change.</i>
+<i>This was only a test. xfg saved nothing.</i>
+<i>1 of 1 file will change.</i>
 <i></i>
 <i>sites.csv</i>
 <i>  name,url</i>
 <i>- shop,http://shop.example.org:80/</i>
 <i>+ shop,http://shop.example.org:81/</i>
 <i>  blog,http://blog.example.org:8080/</i></code></pre><p>You can also look in the two directions. <code>uses</code> shows the lines that use a value. <code>from</code> shows the values and the template line that made a line:</p><pre class="term"><code><b>xfg uses kinds.web.port</b>
-<i>kinds.web.port ends up in 1 line of 1 file.</i>
+<i>kinds.web.port is used in 1 line of 1 file.</i>
 <i></i>
 <i>sites.csv</i>
 <i>  2: shop,http://shop.example.org:80/  &lt;- sites:5</i>
 <i></i>
-<i>What follows &lt;- is the template and its line: xfg template show NAME</i>
+<i>The text after &lt;- is the template and its line: xfg template show NAME</i>
 <b>xfg from out/sites.csv:2 | head -5</b>
 <i>sites.csv:2</i>
 <i>  shop,http://shop.example.org:80/</i>

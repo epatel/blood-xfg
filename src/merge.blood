@@ -114,7 +114,7 @@ fn reordered(from: Facts, to: Facts, path: str) -> bool {
 /// Compares the text `there` with what was last written and with the database.
 pub fn merge_text(last: Vec<OutFile>, there: Vec<OutFile>) -> Merge needs { sql.Db, std.sys.Clock } fails { sql.Error, Error } {
     if last.is_empty() {
-        fail error(.Refused, "the text was never written from this database, so what others changed in it can't be told")
+        fail error(.Refused, "the text did not come from this database. Thus xfg cannot find the changes in it")
     }
     let base = facts_in(last)?
     let theirs = facts_in(there)?
@@ -296,11 +296,11 @@ fn check_taken(w: Wanted) -> () needs { sql.Db } fails { sql.Error, Error } {
     let now = facts_of(load_stored()?, templates()?)
     for name in w.all.keys_view() {
         if now.all.get_cloned(name) != w.all.get_cloned(name) {
-            fail error(.Refused, "'$name' didn't come out as it should; nothing was taken")
+            fail error(.Refused, "'$name' is not correct after the change. xfg took nothing")
         }
     }
     if now.all.len() != w.all.len() {
-        fail error(.Refused, "something else came along; nothing was taken")
+        fail error(.Refused, "there was an unexpected change. xfg took nothing")
     }
 }
 

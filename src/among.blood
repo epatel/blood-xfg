@@ -68,7 +68,7 @@ fn nodes_among(env: Env, place: str) -> Vec<Vec<str>> fails { Error } {
     }
     let names = child_names(env.t, path)
     if names.is_empty() && lookup(env.t, path, "value").is_some() {
-        fail error(.Refused, "'$place' is not a list of nodes, and has none in it")
+        fail error(.Refused, "'$place' is not a list of nodes, and contains no nodes")
     }
     [below_it(path, name) for name in names]
 }
@@ -144,7 +144,7 @@ fn found_among(env: Env, a: Among) -> Vec<(Vec<str>, Value)> fails { Error } {
         }
     }
     if out.is_empty() && !nodes.is_empty() && !is_known(env.t, a.path) {
-        fail error(.Refused, "nothing in the model is called '${a.path}', so none of '${a.place}' has it")
+        fail error(.Refused, "the model has no name '${a.path}'. Thus no node in '${a.place}' has it")
     }
     out
 }
@@ -203,7 +203,7 @@ fn look_among(env: Env, name: str, arg: str) -> Option<Value> fails { Error } {
     for p in picked {
         for x in one_or_more(p.1)? {
             if name == "sum" && !is_number(x.text.trim()) {
-                fail error(.Refused, "'${x.text}' in ${read_at(p.0, a.path)} is not a number, to add up")
+                fail error(.Refused, "'${x.text}' in ${read_at(p.0, a.path)} is not a number, thus xfg cannot add it")
             }
             out.push(x.clone())
         }
@@ -227,7 +227,7 @@ fn as_whole(number: str, places: u64) -> i64 fails { Error } {
     }
     let n = parse_int(digits) ?? SUM_MAX
     if n >= SUM_MAX || n <= 0 - SUM_MAX {
-        fail error(.Refused, "'$number' has too many digits to add up")
+        fail error(.Refused, "'$number' has too many digits for an addition")
     }
     n
 }

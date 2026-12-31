@@ -112,7 +112,7 @@ fn read_between(mut r: Reader, quote: u8) -> () fails { Error } {
         r.at += 1
     }
     if r.at >= r.text.len() {
-        fail Error { kind: .Syntax, what: "a quote that isn't closed", at: "line $opened" }
+        fail Error { kind: .Syntax, what: "a quote has no closing quote", at: "line $opened" }
     }
     r.at += 1
 }
