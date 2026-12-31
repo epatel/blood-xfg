@@ -175,7 +175,11 @@ if (typeof document !== "undefined") {
     };
     button.addEventListener("click", () => {
         if (source) return stop();
+        // Without this, an iPhone or iPad in silent mode plays nothing.
+        if (navigator.audioSession) navigator.audioSession.type = "playback";
         context = context || new AudioContext();
+        // Safari can make it suspended, or suspend it later. Only a click can start it.
+        if (context.state !== "running") context.resume();
         const song = render(), buffer = context.createBuffer(2, song.left.length, SONG.rate);
         buffer.copyToChannel(Float32Array.from(song.left), 0);
         buffer.copyToChannel(Float32Array.from(song.right), 1);
