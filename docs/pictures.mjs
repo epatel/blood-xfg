@@ -1,14 +1,15 @@
-// Drives a Chrome without a window for docs/pictures.sh: node pictures.mjs FOLDER EDITOR EDITOR-WITH-PAGES EDITOR-OF-THE-FESTIVAL
+// Drives a Chrome without a window for docs/pictures.sh: node pictures.mjs FOLDER EDITOR EDITOR-WITH-PAGES EDITOR-OF-THE-FESTIVAL DEMOS
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const [folder, plain, pages, festival] = process.argv.slice(2);
+const [folder, plain, pages, festival, demos] = process.argv.slice(2);
 const chrome = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const wait = ms => new Promise(done => setTimeout(done, ms));
 
-// Each has a name, a page, its height, and what is done on it first.
+// Each has a name, a page, its height, what is done on it first (a script, or a place to click), its width, and how long it
+// takes to start.
 const set = (selector, text) => `{
   const field = document.querySelector(${JSON.stringify(selector)});
   field.focus();
@@ -26,6 +27,9 @@ const pictures = [
   ['pages', `${pages}/`, 430],
   ['festival', `${festival}/ui?view=ui.days.inside.concerts&item=days.friday.concerts.A`, 940],
   ['form', `${pages}/ui?view=ui.sites&item=site.shop`, 640],
+  ['demo-drums', `${demos}/drums/`, 480, [], 400],
+  ['demo-recept', `${demos}/recept/`, 480, [], 400, 6000],
+  ['demo-astros', `${demos}/astros/`, 480, [{ x: 300, y: 440 }], 400, 6000],
 ];
 
 const profile = mkdtempSync(join(tmpdir(), 'xfg-pictures-'));
@@ -59,14 +63,18 @@ try {
     if (wrong) throw new Error(`${method}: ${wrong}`);
     return told.result;
   };
-  for (const [name, page, height, steps = []] of pictures) {
+  for (const [name, page, height, steps = [], width = 1080, start = 700] of pictures) {
     for (const look of ['light', 'dark']) {
-      await ask('Emulation.setDeviceMetricsOverride', { width: 1080, height, deviceScaleFactor: 1.5, mobile: false });
+      await ask('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1.5, mobile: false });
       await ask('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: look }] });
       await ask('Page.navigate', { url: page });
-      await wait(700);
+      await wait(start);
       for (const step of steps) {
-        await ask('Runtime.evaluate', { expression: step });
+        if (step.x) {
+          for (const type of ['mousePressed', 'mouseReleased']) await ask('Input.dispatchMouseEvent', { type, ...step, button: 'left', clickCount: 1 });
+        } else {
+          await ask('Runtime.evaluate', { expression: step });
+        }
         await wait(900);
       }
       const { data } = await ask('Page.captureScreenshot', { format: 'png' });

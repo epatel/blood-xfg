@@ -7,7 +7,7 @@ root=$(dirname "$here")
 XFG=${XFG:-$root/xfg}
 XFG_WEB=${XFG_WEB:-$root/xfg-web}
 work=$(mktemp -d)
-trap 'kill $plain $pages $festival 2> /dev/null || true; rm -r "$work"' EXIT
+trap 'kill $plain $pages $festival $demos 2> /dev/null || true; rm -r "$work"' EXIT
 cd "$work"
 
 cat > header <<'END'
@@ -153,5 +153,10 @@ export XFG_DB=festival.db
 "$XFG" import text
 "$XFG_WEB" 8397 > festival.log 2>&1 &
 festival=$!
+# The examples, at the address that they are built for.
+mkdir site
+ln -s "$here" site/blood-xfg
+python3 -m http.server 8398 --bind 127.0.0.1 --directory site > site.log 2>&1 &
+demos=$!
 sleep 1
-node "$here/pictures.mjs" "$here/img" http://localhost:8393 http://localhost:8394 http://localhost:8397
+node "$here/pictures.mjs" "$here/img" http://localhost:8393 http://localhost:8394 http://localhost:8397 http://127.0.0.1:8398/blood-xfg/demo

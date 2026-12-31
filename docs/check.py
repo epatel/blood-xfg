@@ -41,10 +41,15 @@ with place() as folder:
 
 guide = (root / "docs/index.html").read_text()
 plain = lambda text: html.unescape(re.sub(r"<[^>]+>", "", text))
-with place() as folder:
-    template = re.search(r"The template</h3><pre[^>]*><code>(.*?)</code>", guide, re.S)
-    Path(folder, "sites").write_text(plain(template[1]).rstrip("\n") + "\n")
-    for block in re.findall(r'<pre class="term"><code>(.*?)</code></pre>', guide, re.S):
+templates = dict(re.findall(r'<pre data-file="(\w+)"><code>(.*?)</code>', guide, re.S))
+templates["sites"] = re.search(r"The template</h3><pre[^>]*><code>(.*?)</code>", guide, re.S)[1]
+# The part about is-a and has-a has a model of its own.
+own = re.search(r'<section id="both">.*?</section>', guide, re.S)[0]
+for part in [own, guide.replace(own, "")]:
+    folder = place()
+    for name, text in templates.items():
+        Path(folder.name, name).write_text(plain(text).rstrip("\n") + "\n")
+    for block in re.findall(r'<pre class="term"><code>(.*?)</code></pre>', part, re.S):
         steps = []
         for tag, text in re.findall(r"<(b|i)>(.*?)</\1>", block, re.S):
             if tag == "b":
@@ -52,10 +57,10 @@ with place() as folder:
             else:
                 steps[-1][1].extend(plain(text).split("\n"))
         for command, shown in steps:
-            compare("the guide", command, shown, run(command, folder))
-    for shown, given in re.findall(r"<tr><td><code>(\$\((?:calc|format|substr|index|item|if|join|min|max):.*?)</code>.*?</td><td><code>(.*?)</code>", guide):
-        run(["xfg set answer '%s'" % plain(shown)][0], folder)
-        compare("the guide", plain(shown), [plain(given)], run("xfg get answer", folder))
+            compare("the guide", command, shown, run(command, folder.name))
+for shown, given in re.findall(r"<tr><td><code>(\$\((?:calc|format|substr|index|item|if|join|min|max):.*?)</code>.*?</td><td><code>(.*?)</code>", guide):
+    run(["xfg set answer '%s'" % plain(shown)][0], folder.name)
+    compare("the guide", plain(shown), [plain(given)], run("xfg get answer", folder.name))
 
 
 def anchors(text):
