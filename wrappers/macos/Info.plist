@@ -25,6 +25,13 @@
 			<key>LSHandlerRank</key><string>Alternate</string>
 			<key>CFBundleTypeExtensions</key><array><string>db</string></array>
 		</dict>
+		<!-- The app makes a database from the text. It does not change the text. -->
+		<dict>
+			<key>CFBundleTypeName</key><string>xfg model as text</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Default</string>
+			<key>CFBundleTypeExtensions</key><array><string>xfg</string></array>
+		</dict>
 	</array>
 </dict>
 </plist>

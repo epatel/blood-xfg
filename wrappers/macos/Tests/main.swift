@@ -39,12 +39,37 @@ func ends(_ id: pid_t) async -> Bool {
     try await Task.sleep(for: .seconds(60))
 }
 
+@MainActor func testImport() async throws {
+    let files = FileManager.default, folder = work.appendingPathComponent("my text"), place = work.appendingPathComponent("made.db")
+    try files.createDirectory(at: folder.appendingPathComponent("entry"), withIntermediateDirectories: true)
+    check(await message { _ = try await Tools.importText(folder, near: place) }.contains("no .xfg file"), "a folder without a model gives a message")
+
+    let model = folder.appendingPathComponent("model.xfg")
+    try Data("app {\n  title = \"Hello\"\n}\n".utf8).write(to: model)
+    try Data("$(app.title)\n".utf8).write(to: folder.appendingPathComponent("entry/hello.txt"))
+    try files.moveItem(at: try await Tools.importText(folder, near: place), to: place)
+    let server = Server(database: place)
+    let address = try await server.start(Folders())
+    let shown = await (page(address), page(address, "files"))
+    check(shown.0.contains("app") && shown.1.contains("hello.txt"), "text becomes a database, with the model and the templates")
+    server.stop()
+
+    try Data("app {\n".utf8).write(to: model)
+    let why = await message { _ = try await Tools.importText(folder, near: place) }
+    check(!why.isEmpty, "an error in the text gives a message: \(why)")
+    try Data([0x61, 0x20, 0x7b, 0x0a, 0x20, 0x62, 0x20, 0x3d, 0x20, 0x22, 0xe5, 0x22, 0x0a, 0x7d]).write(to: model)
+    let old = await message { _ = try await Tools.importText(folder, near: place) }
+    check(!old.isEmpty, "text that is not UTF-8 gives a message: \(old)")
+}
+
 @MainActor func test() async throws {
     let one = work.appendingPathComponent("my model.db"), two = work.appendingPathComponent("two.db")
     try await Tools.create(one)
     try await Tools.create(two)
     check(FileManager.default.fileExists(atPath: one.path), "a new database, also with a space in its name")
     check(await message { try await Tools.create(one) }.contains("already exists"), "a file that is there is not replaced")
+
+    try await testImport()
 
     let first = Server(database: one), second = Server(database: two)
     let a = try await first.start(Folders()), b = try await second.start(Folders())

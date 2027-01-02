@@ -35,6 +35,7 @@ enum Menu {
         let menu = NSMenu(title: "File")
         add(menu, "New Database…", #selector(AppDelegate.newDatabase), "n")
         add(menu, "Open Database…", #selector(AppDelegate.openDatabase), "o")
+        add(menu, "Import Text…", #selector(AppDelegate.importText(_:)), "I")
         let item = menu.addItem(withTitle: "Open Recent", action: nil, keyEquivalent: "")
         item.submenu = NSMenu(title: "Open Recent")
         item.submenu?.delegate = recent

@@ -20,6 +20,9 @@ Mac.
 - **Double-click a `.db` file:** the first time, use "Open With" in the Finder and select xfg. Other programs also use
   `.db`, thus the app does not become the first choice by itself.
 - **Make a database:** use "New Database…". If you replace a file, the old file goes to the Trash.
+- **Import text:** double-click a `.xfg` file, drag it to the icon, or use "Import Text…". The app asks where to save the
+  new database. It imports the full folder of the file: all the `.xfg` files, and the templates in `entry` and `include`.
+  The text does not change. If you edit the text later, import it again.
 - **Generate:** first set the folders with "Folders for “Generate”…" in the File menu. The app keeps them for each
   database. They are the same as `--out`, `--script` and `--text` of `xfg-web`.
 - **Values that you did not save:** the app asks before you close a window, quit, or go to a different page.
@@ -34,7 +37,7 @@ A script gets the `PATH` of your shell. Thus it finds the same programs as in a 
 | File | Contents |
 |---|---|
 | `Sources/Server.swift` | Starts and stops `xfg-web` |
-| `Sources/Tools.swift` | The programs in the app, and their environment |
+| `Sources/Tools.swift` | The programs in the app, and their environment. Also the import |
 | `Sources/EditorWindow.swift` | The window with the editor, and the zip download |
 | `Sources/FoldersSheet.swift` | The folders of a database |
 | `Tests/main.swift` | The test. It does not open a window |

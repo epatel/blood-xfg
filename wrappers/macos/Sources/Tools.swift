@@ -24,10 +24,32 @@ enum Tools {
     }
 
     /// Makes an empty database. `xfg init` refuses if there is a file already.
-    static func create(_ database: URL) async throws {
+    static func create(_ database: URL) async throws { try await run(["init"], database) }
+
+    /// Makes a database from the text in a folder. It is in a temporary folder on the same disk as `place`.
+    static func importText(_ folder: URL, near place: URL) async throws -> URL {
+        if !hasModel(folder) { throw Failure(message: "There is no .xfg file in “\(folder.lastPathComponent)”.") }
+        let work = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: place, create: true)
+        let database = work.appendingPathComponent("new.db")
+        do {
+            try await create(database)
+            try await run(["import", folder.path], database)
+        } catch {
+            try? FileManager.default.removeItem(at: work)
+            throw error
+        }
+        return database
+    }
+
+    private static func hasModel(_ folder: URL) -> Bool {
+        let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)
+        return files?.contains { ($0 as? URL)?.pathExtension == "xfg" } ?? false
+    }
+
+    private static func run(_ arguments: [String], _ database: URL) async throws {
         let process = Process(), said = Pipe()
         process.executableURL = xfg
-        process.arguments = ["init"]
+        process.arguments = arguments
         process.environment = await environment(database: database)
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice

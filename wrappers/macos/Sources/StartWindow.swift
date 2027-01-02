@@ -23,7 +23,8 @@ final class StartWindow: NSWindowController {
         let open = NSButton(title: "Open Database…", target: nil, action: #selector(AppDelegate.openDatabase))
         open.keyEquivalent = "\r"
         let make = NSButton(title: "New Database…", target: nil, action: #selector(AppDelegate.newDatabase))
-        var views: [NSView] = [picture, NSStackView(views: [make, open])]
+        let text = NSButton(title: "Import Text…", target: nil, action: #selector(AppDelegate.importText(_:)))
+        var views: [NSView] = [picture, NSStackView(views: [make, text, open])]
         if !recent.isEmpty {
             let title = NSTextField(labelWithString: "Recent")
             title.textColor = .secondaryLabelColor
