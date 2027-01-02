@@ -37,8 +37,10 @@ test "the text is written beside other files, and what others changed is told" {
         put_template(Template { name: "new", body: "n\n", entry: false })?
         remove_template("two")?
         assert text_lost(last_text()?, text_there("d")?, text_files(load()?, templates()?)).is_empty()
-        // Everything that is read as the model has to be in one file.
+        // A model file that isn't from this database would be removed.
         std.sys.write_text("d/assets/more.xfg", "b { }")?
-        assert try { "${text_there("d")?.len()}" } catch { Error { what, .. } => what.clone(), e => "$e" } == "'d/assets/more.xfg' is also a part of the model there, but xfg writes only model.xfg"
+        let there = text_there("d")?
+        let known = last_text()?
+        assert try { no_strangers(there, known)?; "" } catch { Error { what, .. } => what.clone() } == "'assets/more.xfg' is also a part of the model there, but it did not come from this database"
     }
 }

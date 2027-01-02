@@ -5,6 +5,8 @@ pub struct Template {
     pub name: str
     pub body: str
     pub entry: bool
+    /// The folder of the module that it came from, such as `modules/blog/`. Empty is the own model.
+    pub file: str = ""
 }
 
 /// One generated file.

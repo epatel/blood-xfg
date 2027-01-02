@@ -1,0 +1,130 @@
+namespace xfg
+
+const OWN: str = "# My site.\n\nkinds {\n  page {\n    title = \"-\"\n  }\n}\nsite {\n  label = \"mine\"\n  # The start.\n  home {\n    isa = \"kinds.page\"\n  }\n}\n"
+const BLOG: str = "# A blog, version 1.\n\nkinds {\n  post {\n    isa = \"kinds.page\"\n  }\n}\n# The blog adds its pages here.\nsite {\n  # The posts.\n  blog {\n    isa = \"kinds.post\"\n    filename = \"blog.html\"\n  }\n}\n"
+
+fn two_parts() -> Vec<OutFile> {
+    [
+        OutFile { path: "model.xfg", text: OWN.clone() },
+        OutFile { path: "modules/blog/model.xfg", text: BLOG.clone() },
+        OutFile { path: "entry/page", text: "own\n" },
+        OutFile { path: "modules/blog/include/blog/post", text: "post\n" },
+    ]
+}
+
+fn all_now() -> Vec<OutFile> needs { sql.Db } fails { sql.Error, Error } {
+    text_files(load_stored()?, templates()?)
+}
+
+fn told_sorted(files: Vec<OutFile>) -> str {
+    let out = ["${f.path}=${f.text}" for f in files]
+    out.sort()
+    std.text.join(out, "|")
+}
+
+fn file_in(files: Vec<OutFile>, path: str) -> str {
+    for f in files {
+        if f.path == path {
+            return f.text.clone()
+        }
+    }
+    "(none)"
+}
+
+fn read_refused(files: Vec<OutFile>) -> str needs { std.sys.Clock } fails { sql.Error, Error } {
+    provide { sql.sqlite.Memory } {
+        create()?
+        try { read_files(files)?; "read" } catch {
+            Error { kind, what, at } => describe(Error { kind, what: what.clone(), at: at.clone() })
+            e => fail e
+        }
+    }
+}
+
+test "each part goes back to the file that it came from" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, std.sys.MemFs } {
+        create()?
+        read_files(two_parts())?
+        assert told_sorted(all_now()?) == told_sorted(two_parts())
+        // By way of a folder, and in an order that isn't the one of the files there.
+        export_to(load_stored()?, templates()?, "d")?
+        assert told_sorted(text_there("d")?) == told_sorted(two_parts())
+        // `filename` is a name like any other.
+        assert value_of(load()?, parse_ref("site.blog#filename"))? == "blog.html"
+    }
+}
+
+test "what is new is of the own model, and what is changed stays in its file" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_files(two_parts())?
+        let before = dump()?
+        sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } {
+            open_change("edit")?
+            set(parse_ref("site.blog#filename"), "b.html")?
+            set(parse_ref("site.blog#note"), "All posts.")?
+            set(parse_ref("site.blog.size"), "5")?
+            put_template(Template { name: "blog/post", body: "new\n", entry: false })?
+            let _ = close_change()?
+        } }?
+        let files = all_now()?
+        assert file_in(files, "modules/blog/model.xfg") == BLOG.replace("blog.html", "b.html").replace("The posts.", "All posts.")
+        assert file_in(files, "model.xfg").contains("  blog {\n    size {\n      value = \"5\"\n    }\n  }\n")
+        assert file_in(files, "modules/blog/include/blog/post") == "new\n"
+        let _ = undo()?
+        assert dump()? == before
+        let _ = redo()?
+        assert told_sorted(all_now()?) == told_sorted(files)
+        // What is removed and set again is new.
+        unset(parse_ref("site.blog#filename"))?
+        set(parse_ref("site.blog#filename"), "c.html")?
+        assert !file_in(all_now()?, "modules/blog/model.xfg").contains("filename") && file_in(all_now()?, "model.xfg").contains("c.html")
+    }
+}
+
+/// Two files. `b.xfg` is given first, but read last.
+fn with_a(text: str) -> Vec<OutFile> {
+    [OutFile { path: "b.xfg", text: text.clone() }, OutFile { path: "a.xfg", text: "k { } l { } s { isa = \"k\" port { value = 80 } }" }]
+}
+
+test "two files can't say different things of one place" {
+    provide { std.sys.Clock.Live } {
+        assert read_refused(with_a("s { port { value = 80 } isa = \"k\" x = 1 }"))? == "read"
+        assert read_refused(with_a("s { port { value = 81 } }"))? == "refused: 'a.xfg' and 'b.xfg' set 's.port' in different ways"
+        assert read_refused(with_a("s { port { value = \"80\" } }"))? == "refused: 'a.xfg' and 'b.xfg' set 's.port' in different ways"
+        assert read_refused(with_a("s { isa = \"l\" }"))? == "refused: 'a.xfg' and 'b.xfg' set 's#isa' in different ways"
+        assert read_refused(with_a("s {"))?.contains("b.xfg: line 1")
+        assert read_refused([OutFile { path: "entry/t", text: "1" }, OutFile { path: "modules/m/entry/t", text: "1" }])? == "refused: the template 't' is in 'entry' and also in 'modules/m/entry'"
+    }
+}
+
+test "a change of the text in a module is taken into that module" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        create()?
+        read_files(two_parts())?
+        let last = all_now()?
+        // Here the name changed. There a value, the comment on the site, and a new module.
+        set(parse_ref("site#label"), "ours")?
+        let there = two_parts()
+        there[1].text = BLOG.replace("blog.html", "news.html").replace("adds its", "has its")
+        there.push(OutFile { path: "modules/shop/model.xfg", text: "# A shop.\n\nsite {\n  shop {\n  }\n}\n" })
+        there.push(OutFile { path: "modules/shop/entry/shop", text: "s\n" })
+        let m = merge_text(last, there)?
+        assert [x.fact.clone() for x in m.takings if x.both].is_empty()
+        sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { take_text(m, [])? } }?
+        there[0].text = OWN.replace("mine", "ours")
+        let files = all_now()?
+        for f in there {
+            assert file_in(files, f.path) == f.text
+        }
+        assert files.len() == there.len()
+        // A value that goes to a different file is a change too.
+        let moved = files.clone()
+        moved[0].text = moved[0].text.replace("  label = \"ours\"\n", "")
+        moved[1].text = moved[1].text.replace("site {\n", "site {\n  label = \"ours\"\n")
+        let n = merge_text(files, moved)?
+        assert ["${x.fact} ${x.mine_file}>${x.theirs_file}" for x in n.takings] == ["attr site#label >${moved[1].path}"]
+        sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { take_text(n, [])? } }?
+        assert file_in(all_now()?, moved[1].path) == moved[1].text && file_in(all_now()?, "model.xfg") == moved[0].text
+    }
+}

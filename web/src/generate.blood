@@ -159,6 +159,9 @@ fn text_copy() -> TextCopy needs { sql.Db, std.sys.Clock, std.sys.Fs, Target } f
     }
     // What is in files that values point at is not a part of the model.
     let c = TextCopy { there, last: xfg.last_text()?, next: xfg.text_files(xfg.load_stored()?, xfg.templates()?), lost: false, merge: .None, trouble: "" }
+    let known = c.last.clone()
+    known.append_move(c.next.clone())
+    xfg.no_strangers(c.there, known)?
     c.lost = !xfg.text_lost(c.last, c.there, c.next).is_empty()
     if c.lost && !c.last.is_empty() {
         try {
@@ -192,18 +195,34 @@ fn taking_lines(x: xfg.Taking) -> Vec<xfg.Line> {
     let r = xfg.parse_ref(x.fact[cut + 1..x.fact.len()].clone())
     let place = if r.attr == "value" { r.path.clone() } else { "${r.path}#${r.attr}" }
     if what == "template" {
-        // The first line is the folder it is in.
-        let lines = xfg.compare(x.mine ?? "", x.theirs ?? "")
-        return xfg.shorten(if lines[0].mark == " " { lines.slice(1, lines.len()) } else { lines })
+        return template_lines(x)
     }
     let out: Vec<xfg.Line> = []
-    for side in [("-", x.mine.clone()), ("+", x.theirs.clone())] {
+    for side in [("-", x.mine.clone(), x.mine_file.clone()), ("+", x.theirs.clone(), x.theirs_file.clone())] {
         if side.1 is .Some(v) {
             let text = v.replace("\n", " / ")
-            out.push(xfg.Line { mark: side.0.clone(), text: if what == "node" { r.path.clone() } else if what == "isa" { "${r.path} is a $text" } else { "$place = $text" } })
+            let said = if what == "node" { "${r.path}" } else if what == "isa" { "${r.path} is a $text" } else { "$place = $text" }
+            out.push(xfg.Line { mark: side.0.clone(), text: "$said${in_file(x, side.2)}" })
         }
     }
     out
+}
+
+/// Names the file, if the two sides have it in different ones.
+fn in_file(x: xfg.Taking, file: str) -> str {
+    let moved = x.mine_file != x.theirs_file && x.mine.is_some() && x.theirs.is_some()
+    if moved { ", in ${xfg.model_path(file)}" } else { "" }
+}
+
+/// The lines of a template that they changed.
+fn template_lines(x: xfg.Taking) -> Vec<xfg.Line> {
+    // The first line is the folder it is in.
+    if x.mine == x.theirs {
+        let folder = (x.mine ?? "").split("\n")[0].clone()
+        return [xfg.Line { mark: "-", text: "in ${x.mine_file}$folder" }, xfg.Line { mark: "+", text: "in ${x.theirs_file}$folder" }]
+    }
+    let lines = xfg.compare(x.mine ?? "", x.theirs ?? "")
+    xfg.shorten(if lines[0].mark == " " { lines.slice(1, lines.len()) } else { lines })
 }
 
 fn taking_name(x: xfg.Taking) -> str {

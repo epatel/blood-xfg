@@ -10,6 +10,8 @@ struct Facts {
     all: Map<str, str>
     /// The kinds of the values.
     kinds: Map<str, Kind>
+    /// The files that they came from, if that isn't the own model.
+    files: Map<str, str>
     /// The names in each node, in order.
     order: Map<str, Vec<str>>
     /// Every node, each after the one it is in.
@@ -17,35 +19,51 @@ struct Facts {
 }
 
 fn facts_of(t: Tree, lib: Vec<Template>) -> Facts {
-    let f = Facts { all: Map.new<str, str>(), kinds: Map.new<str, Kind>(), order: Map.new<str, Vec<str>>(), paths: [] }
+    let f = Facts { all: Map.new<str, str>(), kinds: Map.new<str, Kind>(), files: Map.new<str, str>(), order: Map.new<str, Vec<str>>(), paths: [] }
+    let files = files_of(t)
     let next: Vec<u64> = [0]
     while !next.is_empty() {
         let id = next.pop() ?? 0
-        node_facts(t, id, mut f)
+        node_facts(t, id, if files[id].is_empty() { "" } else { files[id][0].clone() }, mut f)
         for k in 0..t.nodes[id].children.len() {
             next.push(t.nodes[id].children[t.nodes[id].children.len() - 1 - k])
         }
     }
     for x in lib {
         f.all.insert("template ${x.name}", "${if x.entry { "entry" } else { "include" }}\n${x.body}")
+        from_file(mut f, "template ${x.name}", x.file)
     }
     f
 }
 
-fn node_facts(t: Tree, id: u64, mut f: Facts) -> () {
+fn from_file(mut f: Facts, name: str, file: str) -> () {
+    if !file.is_empty() {
+        f.files.insert(name.clone(), file.clone())
+    }
+}
+
+fn node_facts(t: Tree, id: u64, file: str, mut f: Facts) -> () {
     let path = path_of(t, id)
     if id != 0 {
         f.all.insert("node $path", "")
+        from_file(mut f, "node $path", file)
         f.paths.push(path.clone())
     }
     if t.nodes[id].isa is .Some(base) {
         f.all.insert("isa $path", path_of(t, base))
+        from_file(mut f, "isa $path", t.nodes[id].isa_file)
     }
     for name in t.nodes[id].attrs.keys_view() {
         if t.nodes[id].attrs.get_view(name) is .Some(v) {
             f.all.insert("attr $path#$name", v.text.clone())
             f.kinds.insert("attr $path#$name", v.kind)
+            from_file(mut f, "attr $path#$name", t.nodes[id].attr_files.get_cloned(name) ?? "")
         }
+    }
+    for other in t.nodes[id].notes.keys_view() {
+        let name = "attr $path#$FILE_NOTE$other"
+        f.all.insert(name.clone(), t.nodes[id].notes.get_cloned(other) ?? "")
+        from_file(mut f, name, other)
     }
     f.order.insert(path.clone(), [t.nodes[c].name.clone() for c in t.nodes[id].children])
 }
@@ -54,19 +72,7 @@ fn node_facts(t: Tree, id: u64, mut f: Facts) -> () {
 fn facts_in(files: Vec<OutFile>) -> Facts needs { std.sys.Clock } fails { sql.Error, Error } {
     provide { sql.sqlite.Memory } {
         create()?
-        let lib: Vec<Template> = []
-        for f in files {
-            if f.path == "model.xfg" {
-                read_texts([f.text.clone()])?
-            } else if f.path.starts_with("entry/") {
-                lib.push(Template { name: f.path["entry/".len()..f.path.len()].clone(), body: f.text.clone(), entry: true })
-            } else if f.path.starts_with("include/") {
-                lib.push(Template { name: f.path["include/".len()..f.path.len()].clone(), body: f.text.clone(), entry: false })
-            }
-        }
-        for x in lib {
-            put_template(x)?
-        }
+        read_files(files)?
         facts_of(load_stored()?, templates()?)
     }
 }
@@ -77,7 +83,10 @@ pub struct Taking {
     pub fact: str
     pub mine: Option<str>
     pub theirs: Option<str>
-    /// Changed here too, in another way.
+    /// The files that it is from.
+    pub mine_file: str
+    pub theirs_file: str
+    /// Changed here too, in another way. The file of a node follows from what is in it, so that is never a question.
     pub both: bool
 }
 
@@ -92,7 +101,7 @@ pub struct Merge {
 }
 
 fn same_fact(a: Facts, b: Facts, name: str) -> bool {
-    a.all.get_cloned(name) == b.all.get_cloned(name) && (a.kinds.get_cloned(name) ?? .Text) == (b.kinds.get_cloned(name) ?? .Text)
+    a.all.get_cloned(name) == b.all.get_cloned(name) && (a.kinds.get_cloned(name) ?? .Text) == (b.kinds.get_cloned(name) ?? .Text) && a.files.get_cloned(name) == b.files.get_cloned(name)
 }
 
 /// The names in `a` that are in `b` too.
@@ -126,7 +135,7 @@ pub fn merge_text(last: Vec<OutFile>, there: Vec<OutFile>) -> Merge needs { sql.
         if same_fact(base, theirs, name) || same_fact(theirs, mine, name) {
             continue
         }
-        takings.push(Taking { fact: name.clone(), mine: mine.all.get_cloned(name), theirs: theirs.all.get_cloned(name), both: !same_fact(base, mine, name) })
+        takings.push(Taking { fact: name.clone(), mine: mine.all.get_cloned(name), theirs: theirs.all.get_cloned(name), mine_file: mine.files.get_cloned(name) ?? "", theirs_file: theirs.files.get_cloned(name) ?? "", both: !same_fact(base, mine, name) && !(name.starts_with("node ") && mine.all.contains(name) && theirs.all.contains(name)) })
     }
     let moved: Vec<str> = []
     for path in theirs.order.keys_view() {
@@ -185,11 +194,12 @@ fn place_of(name: str) -> str {
 struct Wanted {
     all: Map<str, str>
     kinds: Map<str, Kind>
+    files: Map<str, str>
 }
 
 /// What is here with their changes in it. Where both changed something, theirs is taken if it is in `pick`.
 fn wanted(m: Merge, pick: Vec<str>) -> Wanted {
-    let w = Wanted { all: m.mine.all.clone(), kinds: m.mine.kinds.clone() }
+    let w = Wanted { all: m.mine.all.clone(), kinds: m.mine.kinds.clone(), files: m.mine.files.clone() }
     for x in m.takings {
         if x.both && !pick.contains(x.fact) {
             continue
@@ -197,6 +207,7 @@ fn wanted(m: Merge, pick: Vec<str>) -> Wanted {
         if x.theirs is .Some(v) {
             w.all.insert(x.fact.clone(), v.clone())
             w.kinds.insert(x.fact.clone(), m.theirs.kinds.get_cloned(x.fact) ?? .Text)
+            w.files.insert(x.fact.clone(), x.theirs_file.clone())
         } else {
             let _ = w.all.remove(x.fact)
         }
@@ -216,7 +227,7 @@ fn unwanted(mine: Facts, w: Wanted, what: str) -> Vec<str> {
 
 /// Whether something is here already as it is wanted.
 fn is_so_here(mine: Facts, w: Wanted, name: str) -> bool {
-    mine.all.get_cloned(name) == w.all.get_cloned(name) && (mine.kinds.get_cloned(name) ?? .Text) == (w.kinds.get_cloned(name) ?? .Text)
+    mine.all.get_cloned(name) == w.all.get_cloned(name) && (mine.kinds.get_cloned(name) ?? .Text) == (w.kinds.get_cloned(name) ?? .Text) && (mine.files.get_cloned(name) ?? "") == (w.files.get_cloned(name) ?? "")
 }
 
 /// Takes their changes. Where both changed something, theirs is taken if it is in `pick`. Run it in a
@@ -251,19 +262,25 @@ pub fn take_text(m: Merge, pick: Vec<str>) -> () needs { sql.Db } fails { sql.Er
     check_taken(w)?
 }
 
-/// Stores what a node is a kind of, or a value. Nodes are there already, and templates are for [[xfg.take_templates]].
+/// Stores what a node is a kind of, a value, or the file of a node. Nodes are there already, and templates are for [[xfg.take_templates]].
 fn store_fact(w: Wanted, name: str) -> () needs { sql.Db } fails { sql.Error, Error } {
     let text = w.all.get_cloned(name) ?? ""
-    if name.starts_with("isa ") {
+    let file = w.files.get_cloned(name) ?? ""
+    if name.starts_with("node ") {
+        file_node(stored_id(place_of(name))?, file)?
+    } else if name.starts_with("isa ") {
         if !w.all.contains("node $text") {
             fail error(.Refused, "'${place_of(name)}' is a '$text', which is removed")
         }
         let to = stored_id(text)?
         let node = stored_id(place_of(name))?
-        let _ = sql"UPDATE node SET isa = $to WHERE id = $node".exec()?
+        let _ = sql"UPDATE node SET isa = $to, isa_file = $file WHERE id = $node".exec()?
     } else if name.starts_with("attr ") {
         let r = parse_ref(name["attr ".len()..name.len()].clone())
-        set_value(stored_id(r.path)?, r.attr, Value { text, kind: w.kinds.get_cloned(name) ?? .Text })?
+        let node = stored_id(r.path)?
+        let value = Value { text, kind: w.kinds.get_cloned(name) ?? .Text }
+        if r.attr.starts_with(FILE_NOTE) { put_value(node, r.attr, value)? } else { set_value(node, r.attr, value)? }
+        file_value(node, r.attr, file)?
     }
 }
 
@@ -275,7 +292,10 @@ fn take_templates(mine: Facts, w: Wanted) -> () needs { sql.Db } fails { sql.Err
         if name.starts_with("template ") && !is_so_here(mine, w, name) {
             let text = w.all.get_cloned(name) ?? ""
             let cut = text.find("\n") ?? 0
-            put_template(Template { name: place_of(name), body: text[cut + 1..text.len()].clone(), entry: text[0..cut] == "entry" })?
+            let file = w.files.get_cloned(name) ?? ""
+            let called = place_of(name)
+            put_template(Template { name: called.clone(), body: text[cut + 1..text.len()].clone(), entry: text[0..cut] == "entry" })?
+            let _ = sql"UPDATE template SET file = $file WHERE name = $called".exec()?
         }
     }
 }

@@ -936,8 +936,10 @@ Use a script if `xfg gen` is not sufficient. The script gets the folder as its a
 ./xfg-web --out DIR --text DIR               # and the model and templates as text, for Git
 ```
 
-With `--text`, "Generate" writes `model.xfg`, `entry/` and `include/` to that folder. It first shows how they will
-change. It does not change other files in the folder, such as pictures. You can use `--text` with or without `--out`.
+With `--text`, "Generate" writes `model.xfg`, `entry/` and `include/` to that folder, and the files of the
+[modules](#more-than-one-file). It first shows how they will change. It does not change other files in the folder, such
+as pictures. You can use `--text` with or without `--out`. If the folder contains a `.xfg` file that did not come from
+this database, the editor stops. It accepts new files in `modules/`.
 
 The database keeps a record of the text that it wrote. If a different person changed the text after that, the page shows
 those changes. This can occur after a `git pull`. "Take these changes" puts them in the database as one change, which
@@ -984,6 +986,7 @@ read the data types that it does not know:
 - Version 3 of the database added numbers, `true` and `false` without quotes.
 - Version 4 added lists.
 - Version 5 added the record of the text that xfg wrote last.
+- Version 6 added the [file that each part came from](#more-than-one-file).
 
 The steps are in [`src/migrate.blood`](../src/migrate.blood). That file also tells you how to add a step. New databases
 go through the same steps. The tests start from each version.
@@ -996,6 +999,32 @@ primary data, and the text is a copy.
 
 `import` also reads the model files of the original xfg. First change their encoding to UTF-8
 (`iconv -f ISO-8859-1 -t UTF-8`).
+
+### More than one file
+
+The text of a model can be in more than one file. `import` reads all the `.xfg` files in the folder and in the folders in
+it, and makes one tree from them. It reads `model.xfg` first, and then the other files in the order of their names. It
+does not read files and folders with a name that starts with a dot.
+
+For each node, kind, value, comment and template, xfg remembers the file that it came from. `export` writes each part to
+that file again. Thus a folder can contain modules:
+
+```text
+model.xfg                      your own model
+entry/page
+modules/blog/model.xfg         the parts that the blog adds, at any location in the tree
+modules/blog/entry/blog/list   the templates of the blog
+modules/blog/include/blog/post
+```
+
+- Two files can add different things to the same node. If they set the same value in different ways, `import` stops and
+  tells you the names of the two files. If the two values are the same, the value stays in the first file.
+- A template can be in one location only.
+- New nodes, values and templates are a part of your own model, also if you put them in a node of a module.
+- A value that you change stays in its file. If you remove a value and set it again, the value is new.
+- If nodes from different files are mixed in one place, `import` puts them in the order in which it reads the files.
+- The name of the file is not an attribute. Thus you can use the name `filename` for your own data. The original xfg
+  kept the name of the file in this attribute, and `import` keeps the attribute as a usual value.
 
 `xfg-web --text DIR` writes the same text to a folder that can contain other files. See [Writing the files from the
 browser](#writing-the-files-from-the-browser).

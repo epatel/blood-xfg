@@ -7,7 +7,7 @@ namespace xfg
 // migrate_tests.blood. Never change a step that has been in use, since databases have been through it.
 
 /// The version this program reads and writes.
-pub const VERSION: i64 = 5
+pub const VERSION: i64 = 6
 
 /// The first version.
 fn first() -> Vec<str> {
@@ -34,6 +34,7 @@ fn upgrade_from(from: i64) -> () needs { sql.Db } fails { sql.Error, Error } {
         3 => {}
         // The text as it was last written, to see if someone else has changed it since.
         4 => run_all(["CREATE TABLE written(path TEXT PRIMARY KEY, body TEXT NOT NULL)"])?
+        5 => run_all(files_of_parts())?
         _ => fail error(.Refused, "xfg cannot upgrade a database of version $from")
     }
     let to = from + 1
@@ -51,6 +52,29 @@ fn value_types() -> Vec<str> {
         "DROP TRIGGER attr_DELETE",
     ]
     for s in typed_triggers() {
+        out.push(s.clone())
+    }
+    out
+}
+
+/// Everything gets the file that it came from, and the log notes it. All that there was is the own model.
+fn files_of_parts() -> Vec<str> {
+    let out: Vec<str> = [
+        "ALTER TABLE node ADD COLUMN file TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE node ADD COLUMN isa_file TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE attr ADD COLUMN file TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE template ADD COLUMN file TEXT NOT NULL DEFAULT ''",
+    ]
+    for side in ["old", "new"] {
+        out.push("UPDATE edit SET $side = json_set($side, '$$.file', '') WHERE $side IS NOT NULL")
+        out.push("UPDATE edit SET $side = json_set($side, '$$.isa_file', '') WHERE $side IS NOT NULL AND tab = 'node'")
+    }
+    for tab in ["node", "attr", "template"] {
+        for op in OPS {
+            out.push("DROP TRIGGER ${tab}_$op")
+        }
+    }
+    for s in filed_triggers() {
         out.push(s.clone())
     }
     out

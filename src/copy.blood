@@ -1,62 +1,55 @@
 namespace xfg
 
-// The model as text in a folder that has other things in it as well, such as pictures. Only `model.xfg` and
+// The model as text in a folder that has other things in it as well, such as pictures. Only the `.xfg` files and
 // what is in `entry` and `include` is xfg's there. The database remembers what it last wrote, which tells
 // whether someone else has changed the text since.
 
-const TEXT_FOLDERS: [str; 2] = ["entry", "include"]
-
-fn read_all(dir: str, inside: str, mut out: Vec<OutFile>) -> () needs { std.sys.Fs } fails { std.sys.IoError, Error } {
+/// Finds the model files and the templates. Names that start with a dot are for other programs.
+fn read_there(dir: str, inside: str, mut models: Vec<OutFile>, mut others: Vec<OutFile>) -> () needs { std.sys.Fs } fails { std.sys.IoError, Error } {
     for e in std.sys.Fs.list(dir)? {
         let path = std.path.join(dir, e.name)
+        let name = "$inside${e.name}"
+        if e.name.starts_with(".") {
+            continue
+        }
         if e.kind == .Dir {
-            read_all(path, "$inside${e.name}/", mut out)?
-        } else if e.kind == .File && e.name != ".DS_Store" {
-            let text: Option<str> = try std.text.from_utf8(std.sys.Fs.read(path)?)
-            let .Some(t) = text else {
-                fail error(.Refused, "'$path' is not text")
-            }
-            out.push(OutFile { path: "$inside${e.name}", text: t.clone() })
+            read_there(path, "$name/", mut models, mut others)?
+        } else if template_at(name).is_some() {
+            others.push(OutFile { path: name, text: read_utf8(path)? })
+        } else if e.name.ends_with(".xfg") {
+            models.push(OutFile { path: name, text: read_utf8(path)? })
         }
     }
 }
 
-/// Fails if there is a model file besides `model.xfg`, since both would be read.
-fn no_other_model(dir: str, top: bool) -> () needs { std.sys.Fs } fails { std.sys.IoError, Error } {
-    for e in std.sys.Fs.list(dir)? {
-        let path = std.path.join(dir, e.name)
-        if e.kind == .Dir {
-            if !e.name.starts_with(".") && !(top && (e.name == "entry" || e.name == "include")) {
-                no_other_model(path, false)?
-            }
-        } else if e.name.ends_with(".xfg") && !(top && e.name == "model.xfg") {
-            fail error(.Refused, "'$path' is also a part of the model there, but xfg writes only model.xfg")
-        }
+fn read_utf8(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, Error } {
+    let text: Option<str> = try std.text.from_utf8(std.sys.Fs.read(path)?)
+    let .Some(t) = text else {
+        fail error(.Refused, "'$path' is not UTF-8 text")
     }
+    t.clone()
 }
 
 /// The model and templates as text in `dir`, without the other files there.
 pub fn text_there(dir: str) -> Vec<OutFile> needs { std.sys.Fs } fails { std.sys.IoError, Error } {
-    let out: Vec<OutFile> = []
-    if !std.sys.Fs.exists(dir)? {
-        return out
+    let models: Vec<OutFile> = []
+    let others: Vec<OutFile> = []
+    if std.sys.Fs.exists(dir)? {
+        read_there(dir, "", mut models, mut others)?
     }
-    no_other_model(dir, true)?
-    let model = std.path.join(dir, "model.xfg")
-    if std.sys.Fs.exists(model)? {
-        let text: Option<str> = try std.text.from_utf8(std.sys.Fs.read(model)?)
-        let .Some(t) = text else {
-            fail error(.Refused, "'$model' is not text")
+    models.append_move(others)
+    models
+}
+
+/// Fails if a model file in `there` is not from this database, which has `known`. xfg would remove it, and it can be
+/// of a different model. A new module is not a surprise.
+pub fn no_strangers(there: Vec<OutFile>, known: Vec<OutFile>) -> () fails { Error } {
+    for f in there {
+        let expected = f.path == "model.xfg" || f.path.starts_with("modules/") || has_path(known, f.path)
+        if !expected && template_at(f.path).is_none() {
+            fail error(.Refused, "'${f.path}' is also a part of the model there, but it did not come from this database")
         }
-        out.push(OutFile { path: "model.xfg", text: t.clone() })
     }
-    for folder in TEXT_FOLDERS {
-        let from = std.path.join(dir, folder)
-        if std.sys.Fs.exists(from)? {
-            read_all(from, "$folder/", mut out)?
-        }
-    }
-    out
 }
 
 /// Whether `list` has a file with the same path and text.

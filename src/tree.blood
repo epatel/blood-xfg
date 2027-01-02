@@ -9,6 +9,13 @@ pub struct Node {
     pub attrs: Map<str, Value>
     /// It isn't stored, but there by the rule `form-each`; see [[xfg.fill]].
     pub given: bool = false
+    /// The model file that it came from, and the one that gave it its kind. Empty is the own model, `model.xfg`.
+    pub file: str = ""
+    pub isa_file: str = ""
+    /// The files of the values that are not from the own model, by name.
+    pub attr_files: Map<str, str> = Map.new<str, str>()
+    /// What files say of it in comments, besides the file that its note is from.
+    pub notes: Map<str, str> = Map.new<str, str>()
 }
 
 /// The whole model in memory, by index. The root is 0 and has no name.

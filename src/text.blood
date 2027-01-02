@@ -14,12 +14,19 @@ fn quote(value: str) -> str {
     "\"$safe\""
 }
 
+/// The name of the note from a file where a different file already has a note is this, with the file after it. Nobody
+/// can set such a name.
+const FILE_NOTE: str = "note:"
+
 /// The attributes of a node, in the order of the alphabet. A note that is written above the node is left out.
-fn write_attrs(n: Node, indent: str, mut out: str) -> () {
+fn write_attrs(n: Node, p: Wrote, indent: str, mut out: str) -> () {
     let names = [k.clone() for k in n.attrs.keys_view()]
     names.sort()
     for name in names {
         let .Some(v) = n.attrs.get_view(name) else {
+            continue
+        }
+        if !is_in(p, n.attr_files.get_cloned(name) ?? "") {
             continue
         }
         if name != NOTE || as_comment(v, "").is_none() {
@@ -28,33 +35,121 @@ fn write_attrs(n: Node, indent: str, mut out: str) -> () {
     }
 }
 
-fn write_node(t: Tree, id: u64, indent: str, mut out: str) -> () {
-    if t.nodes[id].isa is .Some(base) {
-        out.push("${indent}isa = ${quote(path_of(t, base))}\n")
-    }
-    write_attrs(t.nodes[id], indent, mut out)
-    for c in t.nodes[id].children {
-        if t.nodes[c].attrs.get_view(NOTE) is .Some(v) {
-            out.push(as_comment(v, indent) ?? "")
+/// What to write of a model: what came from `file`, or all of it. `files` are from [[xfg.files_of]].
+struct Wrote {
+    file: Option<str>
+    files: Vec<Vec<str>>
+}
+
+fn is_in(p: Wrote, file: str) -> bool {
+    (p.file ?? file) == file
+}
+
+/// Whether the node at `id` is written at all.
+fn is_said(p: Wrote, id: u64) -> bool {
+    if p.file is .Some(file) { p.files[id].contains(file) } else { true }
+}
+
+fn write_node(t: Tree, p: Wrote, id: u64, indent: str, mut out: str) -> () {
+    let n = t.nodes[id]
+    if n.isa is .Some(base) {
+        if is_in(p, n.isa_file) {
+            out.push("${indent}isa = ${quote(path_of(t, base))}\n")
         }
+    }
+    write_attrs(n, p, indent, mut out)
+    for c in n.children {
+        if !is_said(p, c) {
+            continue
+        }
+        out.push(comments(t.nodes[c], p, indent))
         out.push("$indent${t.nodes[c].name} {\n")
-        write_node(t, c, "$indent  ", mut out)
+        write_node(t, p, c, "$indent  ", mut out)
         out.push("$indent}\n")
     }
+}
+
+/// The notes of a node that are written above it.
+fn comments(n: Node, p: Wrote, indent: str) -> str {
+    let out = ""
+    if n.attrs.get_view(NOTE) is .Some(v) {
+        if is_in(p, n.attr_files.get_cloned(NOTE) ?? "") {
+            out.push(as_comment(v, indent) ?? "")
+        }
+    }
+    let files = [f.clone() for f in n.notes.keys_view() if is_in(p, f)]
+    files.sort()
+    for f in files {
+        out.push(as_comment(text_value(n.notes.get_cloned(f) ?? ""), indent) ?? "")
+    }
+    out
+}
+
+fn write_part(t: Tree, p: Wrote) -> str {
+    let out = comments(t.nodes[0], p, "")
+    if !out.is_empty() {
+        out.push("\n")
+    }
+    write_node(t, p, 0, "", mut out)
+    out
 }
 
 /// The stored model in the text form that the original xfg used. Nodes keep their
 /// order and attributes are sorted, so that it diffs well. Only text is in quotes. A note is a comment
 /// above its node, and that of the model itself comes first, with an empty line after it.
 pub fn to_text(t: Tree) -> str {
-    let out = ""
-    if t.nodes[0].attrs.get_view(NOTE) is .Some(v) {
-        if as_comment(v, "") is .Some(text) {
-            out.push("$text\n")
+    write_part(t, Wrote { file: .None, files: [] })
+}
+
+/// For each node, the files that say something of it or of what is in it, in the order in which they are read. The
+/// first one is the file of the node. For the root these are all the files of the model.
+fn files_of(t: Tree) -> Vec<Vec<str>> {
+    let out: Vec<Vec<str>> = [[] for _ in 0..t.nodes.len()]
+    note_files(t, 0, mut out)
+    out
+}
+
+fn note_files(t: Tree, id: u64, mut out: Vec<Vec<str>>) -> () {
+    let n = t.nodes[id]
+    let all: Vec<str> = []
+    if id != 0 {
+        all.push(n.file.clone())
+    }
+    if n.isa.is_some() {
+        all.push(n.isa_file.clone())
+    }
+    for name in n.attrs.keys_view() {
+        all.push(n.attr_files.get_cloned(name) ?? "")
+    }
+    for file in n.notes.keys_view() {
+        all.push(file.clone())
+    }
+    for c in n.children {
+        note_files(t, c, mut out)
+        all.append_move(out[c].clone())
+    }
+    all.sort()
+    let once: Vec<str> = []
+    for file in all {
+        if once.is_empty() || once[once.len() - 1] != file {
+            once.push(file.clone())
         }
     }
-    write_node(t, 0, "", mut out)
-    out
+    out[id] = once
+}
+
+/// The path of a model file in an export.
+pub fn model_path(file: str) -> str {
+    if file.is_empty() { "model.xfg" } else { file.clone() }
+}
+
+/// The stored model as text, each part in the file that it came from.
+fn model_files(t: Tree) -> Vec<OutFile> {
+    let files = files_of(t)
+    if files[0].is_empty() || files[0] == [""] {
+        return [OutFile { path: "model.xfg", text: to_text(t) }]
+    }
+    [OutFile { path: model_path(file), text: write_part(t, Wrote { file: .Some(file.clone()), files: files.clone() }) } for file in files[0]]
 }
 
 fn is_word(b: u8) -> bool {
@@ -202,33 +297,55 @@ fn parse_value(p: Parsing, name: str) -> (Value, u64) fails { Error } {
     (v, end)
 }
 
-/// Adds `.xfg` texts to the model. `isa` may point at anything in any of them. The original's
-/// `filename` attributes are dropped, since nothing is saved per file any more. Comments become notes.
-pub fn read_texts(texts: Vec<str>) -> () needs { sql.Db } fails { sql.Error, Error } {
-    let r = TextReader { ids: [], names: [], kinds: [], notes: Map.new<i64, str>() }
-    for text in texts {
-        r.ids = [0]
-        r.names = []
-        for e in parse_text(text)? {
-            store_event(mut r, e)?
-        }
+/// Adds `.xfg` texts to the own model, and then those of `others`, in the order of their paths. It remembers the file
+/// that each part came from. `isa` may point at anything in any of them. Comments become notes. Two files can say
+/// different things of a node, but not different values for one thing.
+pub fn read_texts(own: Vec<str>, others: Vec<OutFile> = []) -> () needs { sql.Db } fails { sql.Error, Error } {
+    let r = TextReader { file: "", ids: [], names: [], kinds: [], notes: Map.new<i64, str>() }
+    for text in own {
+        read_one(mut r, "", text)?
     }
-    for node in r.notes.keys_view() {
-        set_value(node, NOTE, text_value(r.notes.get_cloned(node) ?? ""))?
+    let sorted = others.clone()
+    sorted.sort_by_key({ f => f.path.clone() })
+    for f in sorted {
+        read_one(mut r, f.path, f.text)?
     }
     for k in r.kinds {
-        store_kind(k)?
+        store_kind(k.0, k.1)?
     }
     let _ = load()?
 }
 
+/// Reads one file. `file` is empty for the own model.
+fn read_one(mut r: TextReader, file: str, text: str) -> () needs { sql.Db } fails { sql.Error, Error } {
+    r.file = file.clone()
+    r.ids = [0]
+    r.names = []
+    r.notes = Map.new<i64, str>()
+    let events = try { parse_text(text)? } catch {
+        Error { kind, what, at } => {
+            // With one file it is clear which one it is.
+            let where = if r.file.is_empty() { "" } else { "${r.file}: " }
+            fail Error { kind, what: "$where$what", at: at.clone() }
+        }
+    }
+    for e in events {
+        store_event(mut r, e)?
+    }
+    for node in r.notes.keys_view() {
+        store_note(file, node, r.notes.get_cloned(node) ?? "")?
+    }
+}
+
 /// What is read of texts so far, besides what is stored of it right away.
 struct TextReader {
+    /// The file that is read, and empty for the own model.
+    file: str
     /// The nodes that are open, from the top, and the names of all but the top.
     ids: Vec<i64>
     names: Vec<str>
-    /// What each node is a kind of, as `attr`. It may only come later.
-    kinds: Vec<Ref>
+    /// What each node is a kind of, as `attr`, and the file that says so. It may only come later.
+    kinds: Vec<(Ref, str)>
     notes: Map<i64, str>
 }
 
@@ -236,7 +353,12 @@ fn store_event(mut r: TextReader, e: Event) -> () needs { sql.Db } fails { sql.E
     let here = r.ids[r.ids.len() - 1]
     match e {
         .Open { name } => {
-            r.ids.push(ensure_child(here, name)?)
+            let had = child_id(here, name)?
+            let id = ensure_child(here, name)?
+            if had.is_none() {
+                file_node(id, r.file)?
+            }
+            r.ids.push(id)
             r.names.push(name.clone())
         }
         .Close => {
@@ -250,12 +372,44 @@ fn store_event(mut r: TextReader, e: Event) -> () needs { sql.Db } fails { sql.E
 
 fn store_attr(mut r: TextReader, node: i64, name: str, value: Value) -> () needs { sql.Db } fails { sql.Error, Error } {
     if name == "isa" {
-        r.kinds.push(Ref { path: std.text.join(r.names, "."), attr: kind_path(r.names, value.text)? })
+        r.kinds.push((Ref { path: std.text.join(r.names, "."), attr: kind_path(r.names, value.text)? }, r.file.clone()))
     } else if name == NOTE && value.kind == .Text {
         note_more(mut r.notes, node, value.text)
-    } else if name != "filename" {
+    } else if is_new(r, node, name, value)? {
         set_value(node, name, value)?
+        file_value(node, name, r.file)?
     }
+}
+
+/// Whether a value in the file that is read is to be stored. A different file can have set the same value, but not a different one.
+fn is_new(r: TextReader, node: i64, name: str, value: Value) -> bool needs { sql.Db } fails { sql.Error, Error } {
+    let .Some(had) = stored_in(node, name)? else {
+        return true
+    }
+    if had.file == r.file {
+        return true
+    }
+    if had.value != value.text || had.type != kind_name(value.kind) {
+        let path = std.text.join(r.names, ".")
+        fail two_files(had.file, r.file, if name == "value" { path } else { "$path#$name" })
+    }
+    false
+}
+
+fn two_files(one: str, other: str, what: str) -> Error {
+    error(.Refused, "'${model_path(one)}' and '${model_path(other)}' set '$what' in different ways")
+}
+
+/// Stores what the comments in a file say of a node. If a different file has a note there, both stay.
+fn store_note(file: str, node: i64, text: str) -> () needs { sql.Db } fails { sql.Error } {
+    let name = NOTE.clone()
+    if stored_in(node, NOTE)? is .Some(had) {
+        if had.file != file {
+            name = "$FILE_NOTE$file"
+        }
+    }
+    put_value(node, name, text_value(text))?
+    file_value(node, name, file)?
 }
 
 /// The path of a kind. One that starts with `^.` is seen from the node that it is written in.
@@ -268,11 +422,45 @@ fn kind_path(names: Vec<str>, text: str) -> str fails { Error } {
     std.text.join(relative_path(up, text[2..text.len()].clone())?, ".")
 }
 
-fn store_kind(k: Ref) -> () needs { sql.Db } fails { sql.Error, Error } {
+fn store_kind(k: Ref, file: str) -> () needs { sql.Db } fails { sql.Error, Error } {
     let node = stored_id(k.path)?
     let to = try { stored_id(k.attr)? } catch {
         Error { .. } => { fail error(.NotFound, "'${k.path}' is a '${k.attr}', which is not stored") }
         e => { fail e }
     }
-    let _ = sql"UPDATE node SET isa = $to WHERE id = $node".exec()?
+    if sql"SELECT isa, isa_file AS file FROM node WHERE id = $node AND isa IS NOT NULL".query_opt<KindIn>()? is .Some(had) {
+        if had.file != file {
+            if had.isa != to {
+                fail two_files(had.file, file, "${k.path}#isa")
+            }
+            return
+        }
+    }
+    let _ = sql"UPDATE node SET isa = $to, isa_file = $file WHERE id = $node".exec()?
+}
+
+@derive(sql.Row)
+struct KindIn {
+    isa: i64
+    file: str
+}
+
+/// What is stored at a place, and the file that it came from.
+@derive(sql.Row)
+struct ValueIn {
+    value: str
+    type: str
+    file: str
+}
+
+fn stored_in(node: i64, name: str) -> Option<ValueIn> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT value, type, file FROM attr WHERE node = $node AND name = $name".query_opt<ValueIn>()?
+}
+
+fn file_node(node: i64, file: str) -> () needs { sql.Db } fails { sql.Error } {
+    let _ = sql"UPDATE node SET file = $file WHERE id = $node".exec()?
+}
+
+fn file_value(node: i64, name: str, file: str) -> () needs { sql.Db } fails { sql.Error } {
+    let _ = sql"UPDATE attr SET file = $file WHERE node = $node AND name = $name".exec()?
 }

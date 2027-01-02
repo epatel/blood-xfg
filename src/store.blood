@@ -6,6 +6,8 @@ struct NodeRow {
     parent: Option<i64>
     name: str
     isa: Option<i64>
+    file: str
+    isa_file: str
 }
 
 @derive(sql.Row)
@@ -14,6 +16,7 @@ struct AttrRow {
     name: str
     value: str
     type: str
+    file: str
 }
 
 @derive(sql.Row)
@@ -21,6 +24,7 @@ struct TemplateRow {
     name: str
     body: str
     entry: bool
+    file: str
 }
 
 @derive(sql.Row)
@@ -83,7 +87,7 @@ pub fn load() -> Tree needs { sql.Db } fails { sql.Error, Error } {
 
 /// As [[xfg.load]], without what a rule adds: only what is written.
 pub fn load_stored() -> Tree needs { sql.Db } fails { sql.Error, Error } {
-    let rows = sql"SELECT id, parent, name, isa FROM node ORDER BY pos, id".query_as<NodeRow>()?
+    let rows = sql"SELECT id, parent, name, isa, file, isa_file FROM node ORDER BY pos, id".query_as<NodeRow>()?
     let index = Map.new<i64, u64>()
     for i in 0..rows.len() {
         index.insert(rows[i].id, i)
@@ -95,13 +99,20 @@ pub fn load_stored() -> Tree needs { sql.Db } fails { sql.Error, Error } {
             isa = index.get_cloned(base)
         }
         let parent = index.get(row.parent ?? 0) ?? 0
-        nodes.push(Node { name: row.name.clone(), parent, isa, children: [], attrs: Map.new<str, Value>() })
+        nodes.push(Node { name: row.name.clone(), parent, isa, children: [], attrs: Map.new<str, Value>(), file: row.file.clone(), isa_file: row.isa_file.clone() })
     }
     for i in 1..nodes.len() {
         nodes[nodes[i].parent].children.push(i)
     }
-    for a in sql"SELECT node, name, value, type FROM attr ORDER BY node, name".query_as<AttrRow>()? {
+    for a in sql"SELECT node, name, value, type, file FROM attr ORDER BY node, name".query_as<AttrRow>()? {
         let at = index.get(a.node) ?? 0
+        if a.name.starts_with(FILE_NOTE) {
+            nodes[at].notes.insert(a.file.clone(), a.value.clone())
+            continue
+        }
+        if !a.file.is_empty() {
+            nodes[at].attr_files.insert(a.name.clone(), a.file.clone())
+        }
         nodes[at].attrs.insert(a.name.clone(), Value { text: a.value.clone(), kind: named_kind(a.type)? })
     }
     let t = Tree { nodes }
@@ -157,6 +168,11 @@ pub fn set_value(node: i64, name: str, value: Value) -> () needs { sql.Db } fail
     if is_builtin(name) {
         fail error(.Refused, "#$name is calculated. You cannot set it")
     }
+    put_value(node, name, value)?
+}
+
+/// As [[xfg.set_value]], for a name that is good. A value that is there stays in its file.
+fn put_value(node: i64, name: str, value: Value) -> () needs { sql.Db } fails { sql.Error } {
     let text = value.text.clone()
     let type = kind_name(value.kind)
     let _ = sql"INSERT INTO attr(node, name, value, type) VALUES($node, $name, $text, $type) ON CONFLICT(node, name) DO UPDATE SET value = excluded.value, type = excluded.type".exec()?
@@ -258,30 +274,31 @@ pub fn check_template_name(name: str) -> () fails { Error } {
 }
 
 pub fn templates() -> Vec<Template> needs { sql.Db } fails { sql.Error } {
-    let rows = sql"SELECT name, body, entry FROM template ORDER BY name".query_as<TemplateRow>()?
-    [Template { name: r.name.clone(), body: r.body.clone(), entry: r.entry } for r in rows]
+    let rows = sql"SELECT name, body, entry, file FROM template ORDER BY name".query_as<TemplateRow>()?
+    [Template { name: r.name.clone(), body: r.body.clone(), entry: r.entry, file: r.file.clone() } for r in rows]
 }
 
 pub fn template(name: str) -> Template needs { sql.Db } fails { sql.Error, Error } {
-    let row = sql"SELECT name, body, entry FROM template WHERE name = $name".query_opt<TemplateRow>()?
+    let row = sql"SELECT name, body, entry, file FROM template WHERE name = $name".query_opt<TemplateRow>()?
     let .Some(r) = row else {
         fail error(.NotFound, "template '$name'")
     }
-    Template { name: r.name.clone(), body: r.body.clone(), entry: r.entry }
+    Template { name: r.name.clone(), body: r.body.clone(), entry: r.entry, file: r.file.clone() }
 }
 
-/// Adds or replaces a template.
+/// Adds or replaces a template. One that is there stays in its module.
 pub fn put_template(x: Template) -> () needs { sql.Db } fails { sql.Error, Error } {
     check_template_name(x.name)?
     let name = x.name.clone()
     // An export couldn't have a file and a folder with the same name.
-    let clash = sql"SELECT name, body, entry FROM template WHERE substr(name, 1, length($name) + 1) = $name || '/' OR substr($name, 1, length(name) + 1) = name || '/' LIMIT 1".query_opt<TemplateRow>()?
+    let clash = sql"SELECT name, body, entry, file FROM template WHERE substr(name, 1, length($name) + 1) = $name || '/' OR substr($name, 1, length(name) + 1) = name || '/' LIMIT 1".query_opt<TemplateRow>()?
     if clash is .Some(other) {
         fail error(.Refused, "'$name' cannot be a template, because '${other.name}' is one")
     }
     let body = x.body.clone()
     let entry = x.entry
-    let _ = sql"INSERT INTO template(name, body, entry) VALUES($name, $body, $entry) ON CONFLICT(name) DO UPDATE SET body = excluded.body, entry = excluded.entry".exec()?
+    let file = x.file.clone()
+    let _ = sql"INSERT INTO template(name, body, entry, file) VALUES($name, $body, $entry, $file) ON CONFLICT(name) DO UPDATE SET body = excluded.body, entry = excluded.entry".exec()?
 }
 
 pub fn remove_template(name: str) -> () needs { sql.Db } fails { sql.Error, Error } {
