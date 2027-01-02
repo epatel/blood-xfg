@@ -34,6 +34,29 @@ pub enum TemplateCommand {
     }
 }
 
+/// Manage modules.
+@derive(cli.Command)
+pub enum ModuleCommand {
+    @cli.Command(help: "Show the modules in the model")
+    List
+    @cli.Command(help: "Add the module in the folder DIR, or update it to the version in DIR")
+    Add {
+        @cli.Command(positional: true)
+        dir: str
+        @cli.Command(help: "The name of the module. Without it, the module has the name of its folder")
+        name: Option<str>
+        @cli.Command(help: "If an item changed here and also in the new version, keep it as it is here")
+        mine: bool
+        @cli.Command(help: "If an item changed here and also in the new version, take the new version")
+        theirs: bool
+    }
+    @cli.Command(help: "Remove a module, and only the parts that came from it")
+    Rm {
+        @cli.Command(positional: true)
+        name: str
+    }
+}
+
 /// Makes files from a model with topology and taxonomy, in SQLite. The database is $XFG_DB, or xfg.db. xfg card tells you how to use xfg. xfg show tells you what is in the database.
 @derive(cli.Command)
 pub enum Xfg {
@@ -115,6 +138,10 @@ pub enum Xfg {
     Template {
         command: TemplateCommand
     }
+    @cli.Command(help: "Manage modules, the parts of a model that you can add and remove")
+    Module {
+        command: ModuleCommand
+    }
     @cli.Command(help: "Run the commands in FILE, or from a pipe, as one change. Write one command on each line. xfg does all of them or none")
     Do {
         @cli.Command(positional: true)
@@ -161,6 +188,9 @@ fn card_commands() -> Vec<(str, str, str, str)> {
         ("template ", "Put", " <name> <file> [--entry] [--part]", "Store a file as a template. If the template exists, it keeps its --entry or --part setting"),
         ("template ", "Edit", " <name>", "Edit a template with $$EDITOR"),
         ("template ", "Rm", " <name>", "Remove a template"),
+        ("module ", "List", "", "Show the modules in the model"),
+        ("module ", "Add", " <dir> [--name …] [--mine] [--theirs]", "Add the module in the folder DIR, or update it to the version in DIR"),
+        ("module ", "Rm", " <name>", "Remove a module, and only the parts that came from it"),
         ("", "Init", "", "Make a new database"),
         ("", "Set", " <path> <value> [--type …]", "Set the value of PATH, or the attribute PATH#ATTR"),
         ("", "Unset", " <path>", "Remove a stored value. Then the inherited value applies"),

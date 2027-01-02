@@ -987,6 +987,7 @@ read the data types that it does not know:
 - Version 4 added lists.
 - Version 5 added the record of the text that xfg wrote last.
 - Version 6 added the [file that each part came from](#more-than-one-file).
+- Version 7 added the text of each [module](#modules) as it was installed.
 
 The steps are in [`src/migrate.blood`](../src/migrate.blood). That file also tells you how to add a step. New databases
 go through the same steps. The tests start from each version.
@@ -1025,6 +1026,65 @@ modules/blog/include/blog/post
 - If nodes from different files are mixed in one place, `import` puts them in the order in which it reads the files.
 - The name of the file is not an attribute. Thus you can use the name `filename` for your own data. The original xfg
   kept the name of the file in this attribute, and `import` keeps the attribute as a usual value.
+
+### Modules
+
+A module is a part of a model that you can add and remove. It is a folder with `.xfg` files, and with templates in
+`entry` and `include`. Its nodes can be at any location in the tree. This module adds a blog to a site:
+
+```console
+$ xfg init
+$ xfg set 'kinds.page#title' Page
+$ xfg isa site.home kinds.page
+$ mkdir -p parts/blog/entry/blog
+$ cat > parts/blog/model.xfg <<'END'
+# A blog, version 1.
+
+site {
+  blog {
+    isa = "kinds.page"
+    posts = 10
+  }
+}
+END
+$ printf '%%file:blog.txt%%\n$(site.blog#posts) posts\n%%endfile%%\n' > parts/blog/entry/blog/page
+$ xfg module add parts/blog
+added the module blog
+$ xfg module list
+blog  # A blog, version 1.
+```
+
+| Command | Function |
+|---|---|
+| `xfg module add DIR` | Adds the module in the folder DIR. The module gets the name of the folder, or the name after `--name` |
+| `xfg module list` | Shows the modules, and the first comment of each module |
+| `xfg module rm NAME` | Removes the module |
+
+Each command is one change, and `xfg undo` removes it. Write `try` before the command to see its effect on the files:
+
+```console
+$ xfg set 'site.blog#posts' 20
+$ xfg try module rm blog
+This was only a test. xfg saved nothing.
+this removes your changes in the module: site.blog#posts
+1 of 1 file will change.
+
+blog.txt, not made any more
+- 20 posts
+```
+
+- `module add` does not replace data. If the module sets a value that the model has already, and the two values are
+  different, xfg stops and tells you the names of the two files. It also stops if a template has a name that is in use.
+- `module rm` removes only the parts that came from the module. If you put your own values in a node of the module, the
+  node stays, with only your values.
+- If a different part of the model needs the module, `module rm` stops and tells you which part.
+
+To update a module, use `module add` again with the new version. xfg compares the new version with the version that you
+installed, and keeps your changes. If an item changed on the two sides, xfg stops and shows the item. Then use `--mine`
+to keep your version of all these items, or `--theirs` to take the new version.
+
+A module that came from `import`, or from the text folder of the editor, has no installed version. Thus the first update
+asks about all the items that are different. It does not remove the items that are not in the new version.
 
 `xfg-web --text DIR` writes the same text to a folder that can contain other files. See [Writing the files from the
 browser](#writing-the-files-from-the-browser).

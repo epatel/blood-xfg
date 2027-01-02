@@ -7,7 +7,7 @@ namespace xfg
 // migrate_tests.blood. Never change a step that has been in use, since databases have been through it.
 
 /// The version this program reads and writes.
-pub const VERSION: i64 = 6
+pub const VERSION: i64 = 7
 
 /// The first version.
 fn first() -> Vec<str> {
@@ -35,6 +35,7 @@ fn upgrade_from(from: i64) -> () needs { sql.Db } fails { sql.Error, Error } {
         // The text as it was last written, to see if someone else has changed it since.
         4 => run_all(["CREATE TABLE written(path TEXT PRIMARY KEY, body TEXT NOT NULL)"])?
         5 => run_all(files_of_parts())?
+        6 => run_all(installed_modules())?
         _ => fail error(.Refused, "xfg cannot upgrade a database of version $from")
     }
     let to = from + 1
@@ -76,6 +77,15 @@ fn files_of_parts() -> Vec<str> {
     }
     for s in filed_triggers() {
         out.push(s.clone())
+    }
+    out
+}
+
+/// The text of each module as it was added.
+fn installed_modules() -> Vec<str> {
+    let out: Vec<str> = ["CREATE TABLE installed(path TEXT PRIMARY KEY, body TEXT NOT NULL)"]
+    for op in OPS {
+        out.push(noting(op, Watched { tab: "installed", key: "NULL, ${row_of(op)}.path", old: installed_json("old."), new: installed_json("new.") }))
     }
     out
 }

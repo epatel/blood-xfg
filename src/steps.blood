@@ -111,6 +111,36 @@ fn gives_names(c: Xfg, steps: Vec<Step>) -> bool {
     out
 }
 
+/// The modules that a command and its steps remove.
+fn modules_removed(c: Xfg, steps: Vec<Step>) -> Vec<str> {
+    let out = removed_by(c)
+    for s in steps {
+        out.append_move(removed_by(s.command))
+    }
+    out
+}
+
+fn removed_by(c: Xfg) -> Vec<str> {
+    if c is .Module { command: .Rm { name } } { [name.clone()] } else { [] }
+}
+
+/// Fails if something is wrong now that wasn't before, so that nothing is saved.
+fn must_do_well(before: Made, was: Vec<str>) -> () needs { Home, sql.Db, std.sys.Fs } fails { sql.Error, Error } {
+    let t = load_with_files()?
+    let lib = templates()?
+    let list: Vec<str> = []
+    add_new(was, all_wrong(t, lib)?, mut list)
+    let stopped = stops_files(before, make_files(t, lib))
+    if !stopped.is_empty() {
+        list.push("xfg cannot make the files: $stopped")
+    }
+    if !list.is_empty() {
+        let more = if list.len() > WARN_MAX { "\n  and ${list.len() - WARN_MAX} more" } else { "" }
+        let shown = [list[i].clone() for i in 0..std.num.min(list.len(), WARN_MAX)]
+        fail error(.Refused, "other parts of the model need the module. xfg removed nothing:\n  ${std.text.join(shown, "\n  ")}$more")
+    }
+}
+
 /// Adds what is wrong now and wasn't before, unless that is said already.
 fn add_new(was: Vec<str>, now: Vec<str>, mut said: Vec<str>) -> () {
     for line in now {

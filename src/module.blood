@@ -1,0 +1,224 @@
+namespace xfg
+
+// A module is a part of a model that can be added and removed as one. It is all that came from a file in
+// `modules/NAME/`. The database keeps the text of a module as it was added, which tells what was changed in it here.
+
+/// What to do if an item of a module changed here and also in its new version.
+@derive(Copy)
+enum Keep {
+    Ask
+    Mine
+    Theirs
+}
+
+/// The folder of a module in an export.
+fn module_folder(name: str) -> str fails { Error } {
+    let good: Option<()> = try check_template_name(name)
+    if good.is_none() || name.contains("/") {
+        fail error(.Refused, "'$name' is not a permitted name for a module. Use --name")
+    }
+    "modules/$name/"
+}
+
+/// The name of a module that is in `dir`, if it doesn't get another one.
+fn name_of_folder(dir: str) -> str {
+    let parts = trim_slash(dir).split("/")
+    parts.pop() ?? ""
+}
+
+fn without_folder(files: Vec<OutFile>, folder: str) -> Vec<OutFile> {
+    [f.clone() for f in files if !f.path.starts_with(folder)]
+}
+
+/// The text of a module as it was added. It is empty if the module came in another way, such as with an import.
+fn installed(folder: str) -> Vec<OutFile> needs { sql.Db } fails { sql.Error } {
+    [OutFile { path: r.path.clone(), text: r.body.clone() } for r in sql"SELECT path, body FROM installed ORDER BY path".query_as<WrittenRow>()? if r.path.starts_with(folder)]
+}
+
+fn keep_installed(folder: str, files: Vec<OutFile>) -> () needs { sql.Db } fails { sql.Error } {
+    let _ = sql"DELETE FROM installed WHERE substr(path, 1, length($folder)) = $folder".exec()?
+    for f in files {
+        let path = f.path.clone()
+        let body = f.text.clone()
+        let _ = sql"INSERT INTO installed(path, body) VALUES($path, $body)".exec()?
+    }
+}
+
+/// The text of everything with these files for one module.
+fn with_module(rest: Vec<OutFile>, module: Vec<OutFile>) -> Vec<OutFile> {
+    let out = rest.clone()
+    if !has_path(out, "model.xfg") {
+        out.push(OutFile { path: "model.xfg", text: "" })
+    }
+    out.append_cloned(module)
+    out
+}
+
+/// How a fact is called for people.
+fn fact_name(fact: str) -> str {
+    let place = fact[(fact.find(" ") ?? 0) + 1..fact.len()].clone()
+    if fact.starts_with("template ") { fact.clone() } else if fact.starts_with("isa ") { "$place#isa" } else { ref_text(parse_ref(place)) }
+}
+
+/// Adds the module in `files`, whose paths are from its own folder, or puts its new version in place of the one that is
+/// there. Says what it did. Run it in an open change.
+fn add_module(name: str, files: Vec<OutFile>, keep: Keep) -> Vec<str> needs { sql.Db, std.sys.Clock } fails { sql.Error, Error } {
+    let folder = module_folder(name)?
+    if files.is_empty() {
+        fail error(.Refused, "the folder has no .xfg file and no templates. Thus it is not a module")
+    }
+    for f in files {
+        if f.path.starts_with("modules/") {
+            fail error(.Refused, "a module cannot contain a different module: '${f.path}'")
+        }
+    }
+    let new = [OutFile { path: "$folder${f.path}", text: f.text.clone() } for f in files]
+    let now = text_files(load_stored()?, templates()?)
+    let rest = without_folder(now, folder)
+    let told: Vec<str> = []
+    if rest.len() == now.len() {
+        read_files(new)?
+        told.push("added the module $name")
+    } else {
+        told = update_module(name, with_module(rest, installed(folder)?), with_module(rest, new), keep)?
+    }
+    keep_installed(folder, new)?
+    told
+}
+
+fn update_module(name: str, last: Vec<OutFile>, next: Vec<OutFile>, keep: Keep) -> Vec<str> needs { sql.Db, std.sys.Clock } fails { sql.Error, Error } {
+    let m = try { merge_text(last, next)? } catch {
+        Error { kind, what, at } => fail Error { kind, what: "xfg cannot compare the two versions of '$name': $what", at: at.clone() }
+        e => fail e
+    }
+    let both = [x.fact.clone() for x in m.takings if x.both]
+    let told: Vec<str> = ["updated the module $name: ${number_of(m.takings.len(), "item is", "items are")} different in the new version"]
+    if both.is_empty() {
+        take_text(m, [])?
+        return told
+    }
+    let names = std.text.join([fact_name(x) for x in both], ", ")
+    match keep {
+        .Ask => fail error(.Refused, "these items changed here and also in the new version of '$name': $names. Use --mine to keep them as they are here, or --theirs to take the new version")
+        .Mine => {
+            take_text(m, [])?
+            told.push("not changed, because you changed it: $names")
+        }
+        .Theirs => {
+            take_text(m, both)?
+            told.push("replaced by the new version: $names")
+        }
+    }
+    told
+}
+
+/// Whether a fact is from a module, and not only that there is a node.
+fn is_value_in(f: Facts, folder: str, fact: str) -> bool {
+    !fact.starts_with("node ") && (f.files.get_cloned(fact) ?? "").starts_with(folder)
+}
+
+/// What was changed here in a module since it was added.
+fn changed_in(folder: str) -> Vec<str> needs { sql.Db, std.sys.Clock } fails { sql.Error, Error } {
+    let was = installed(folder)?
+    if was.is_empty() {
+        return []
+    }
+    let t = load_stored()?
+    let lib = templates()?
+    let base = facts_in(with_module(without_folder(text_files(t, lib), folder), was))?
+    let mine = facts_of(t, lib)
+    let out = [fact_name(x) for x in mine.all.keys_view() if is_value_in(mine, folder, x) && !same_fact(base, mine, x)]
+    out.sort()
+    out
+}
+
+/// Removes what came from a module, and only that. Says what there is to know about it. Run it in an open change.
+fn remove_module(name: str) -> Vec<str> needs { sql.Db, std.sys.Clock } fails { sql.Error, Error } {
+    let folder = module_folder(name)?
+    let had = load_stored()?
+    let now = text_files(had, templates()?)
+    if without_folder(now, folder).len() == now.len() {
+        fail error(.NotFound, "the module '$name'")
+    }
+    let told: Vec<str> = []
+    // It can be that the two don't fit together any more, such as after a new name.
+    let changed: Option<Vec<str>> = try changed_in(folder)
+    if changed is .Some(list) {
+        if !list.is_empty() {
+            told.push("this removes your changes in the module: ${std.text.join(list, ", ")}")
+        }
+    } else {
+        told.push("xfg cannot tell which items of it you changed")
+    }
+    let _ = sql"DELETE FROM attr WHERE substr(file, 1, length($folder)) = $folder".exec()?
+    let _ = sql"UPDATE node SET isa = NULL, isa_file = '' WHERE substr(isa_file, 1, length($folder)) = $folder".exec()?
+    let _ = sql"DELETE FROM template WHERE file = $folder".exec()?
+    let stay = remove_nodes(name, folder)?
+    if !stay.is_empty() {
+        told.push("not removed, because they also contain other parts: ${std.text.join(stay, ", ")}")
+    }
+    keep_installed(folder, [])?
+    told
+}
+
+/// Fails if a node that stays is of a kind that goes. `others` are the other files of each node.
+fn check_kinds_left(t: Tree, others: Vec<Vec<str>>, name: str) -> () fails { Error } {
+    for i in 0..t.nodes.len() {
+        if t.nodes[i].isa is .Some(base) && others[base].is_empty() && !others[i].is_empty() {
+            fail error(.Refused, "you cannot remove the module '$name': '${path_of(t, i)}' is a '${path_of(t, base)}'")
+        }
+    }
+}
+
+/// Removes the nodes of a module that nothing else is in, when its values are gone. Gives those that stay.
+fn remove_nodes(name: str, folder: str) -> Vec<str> needs { sql.Db } fails { sql.Error, Error } {
+    let t = load_stored()?
+    let others = [[f.clone() for f in files if !f.starts_with(folder)] for files in files_of(t)]
+    check_kinds_left(t, others, name)?
+    let stay: Vec<str> = []
+    let gone: Vec<str> = []
+    for i in 1..t.nodes.len() {
+        let path = path_of(t, i)
+        if others[i].is_empty() {
+            // What is in it goes with it.
+            if t.nodes[i].parent == 0 || !others[t.nodes[i].parent].is_empty() {
+                gone.push(path)
+            }
+            continue
+        }
+        if t.nodes[i].file.starts_with(folder) {
+            file_node(stored_id(path)?, others[i][0])?
+            stay.push(path)
+        }
+    }
+    for path in gone {
+        let node = stored_id(path)?
+        let _ = sql"DELETE FROM node WHERE id = $node".exec()?
+    }
+    stay
+}
+
+/// What a file says first, before its first node.
+fn header_of(t: Tree, file: str) -> str {
+    let root = t.nodes[0]
+    if root.attr_files.get_cloned(NOTE) == .Some(file.clone()) {
+        return text_at(t, 0, NOTE) ?? ""
+    }
+    root.notes.get_cloned(file) ?? ""
+}
+
+/// The modules in the model, with what their files say first.
+fn list_modules() -> Vec<str> needs { sql.Db } fails { sql.Error, Error } {
+    let t = load_stored()?
+    let notes = Map.new<str, str>()
+    for f in text_files(t, templates()?) {
+        if f.path.starts_with("modules/") {
+            let name = f.path.split("/")[1].clone()
+            let had = notes.get_cloned(name) ?? ""
+            notes.insert(name, if had.is_empty() { header_of(t, f.path) } else { had })
+        }
+    }
+    let out = ["$name${if notes.get_cloned(name) == .Some("") { "" } else { "  # ${note_start(notes.get_cloned(name) ?? "")}" }}" for name in notes.keys_view()]
+    out.sort()
+    out
+}

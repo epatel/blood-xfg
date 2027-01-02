@@ -98,6 +98,9 @@ This makes `out/shop/port.conf` with `listen 80;`, and a file for the blog with 
 | `xfg template put <name> <file> [--entry] [--part]` | Store a file as a template. If the template exists, it keeps its --entry or --part setting |
 | `xfg template edit <name>` | Edit a template with $EDITOR |
 | `xfg template rm <name>` | Remove a template |
+| `xfg module list` | Show the modules in the model |
+| `xfg module add <dir> [--name …] [--mine] [--theirs]` | Add the module in the folder DIR, or update it to the version in DIR |
+| `xfg module rm <name>` | Remove a module, and only the parts that came from it |
 
 `<…>` is necessary. `[…]` is optional.
 

@@ -12,6 +12,8 @@ struct Facts {
     kinds: Map<str, Kind>
     /// The files that they came from, if that isn't the own model.
     files: Map<str, str>
+    /// All the files that say something of each node, or of what is in it.
+    said: Map<str, Vec<str>>
     /// The names in each node, in order.
     order: Map<str, Vec<str>>
     /// Every node, each after the one it is in.
@@ -19,12 +21,12 @@ struct Facts {
 }
 
 fn facts_of(t: Tree, lib: Vec<Template>) -> Facts {
-    let f = Facts { all: Map.new<str, str>(), kinds: Map.new<str, Kind>(), files: Map.new<str, str>(), order: Map.new<str, Vec<str>>(), paths: [] }
+    let f = Facts { all: Map.new<str, str>(), kinds: Map.new<str, Kind>(), files: Map.new<str, str>(), said: Map.new<str, Vec<str>>(), order: Map.new<str, Vec<str>>(), paths: [] }
     let files = files_of(t)
     let next: Vec<u64> = [0]
     while !next.is_empty() {
         let id = next.pop() ?? 0
-        node_facts(t, id, if files[id].is_empty() { "" } else { files[id][0].clone() }, mut f)
+        node_facts(t, id, files[id], mut f)
         for k in 0..t.nodes[id].children.len() {
             next.push(t.nodes[id].children[t.nodes[id].children.len() - 1 - k])
         }
@@ -42,11 +44,12 @@ fn from_file(mut f: Facts, name: str, file: str) -> () {
     }
 }
 
-fn node_facts(t: Tree, id: u64, file: str, mut f: Facts) -> () {
+fn node_facts(t: Tree, id: u64, said: Vec<str>, mut f: Facts) -> () {
     let path = path_of(t, id)
     if id != 0 {
         f.all.insert("node $path", "")
-        from_file(mut f, "node $path", file)
+        from_file(mut f, "node $path", if said.is_empty() { "" } else { said[0].clone() })
+        f.said.insert(path.clone(), said.clone())
         f.paths.push(path.clone())
     }
     if t.nodes[id].isa is .Some(base) {
@@ -257,9 +260,22 @@ pub fn take_text(m: Merge, pick: Vec<str>) -> () needs { sql.Db } fails { sql.Er
     for k in 0..gone.len() {
         remove(gone[gone.len() - 1 - k])?
     }
+    leave_kept(m, w)?
     take_templates(m.mine, w)?
     take_order(m, w)?
     check_taken(w)?
+}
+
+/// A node that they took out of a file, and that stays for what else is in it, is no longer of that file.
+fn leave_kept(m: Merge, w: Wanted) -> () needs { sql.Db } fails { sql.Error, Error } {
+    for path in [p.clone() for p in m.mine.paths if w.all.contains("node $p")] {
+        let next = m.theirs.said.get_cloned(path) ?? []
+        let left = [f.clone() for f in m.base.said.get_cloned(path) ?? [] if !next.contains(f)]
+        let node = stored_id(path)?
+        if left.contains(sql"SELECT file FROM node WHERE id = $node".scalar<str>()?) {
+            file_node(node, if next.is_empty() { "" } else { next[0].clone() })?
+        }
+    }
 }
 
 /// Stores what a node is a kind of, a value, or the file of a node. Nodes are there already, and templates are for [[xfg.take_templates]].

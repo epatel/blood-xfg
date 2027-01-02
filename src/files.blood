@@ -107,10 +107,15 @@ pub fn read_files(files: Vec<OutFile>) -> () needs { sql.Db } fails { sql.Error,
     }
 }
 
-/// Reads what [[xfg.export_to]] wrote. Every `.xfg` file below `dir` is part of the model.
-pub fn import_from(dir: str) -> () needs { sql.Db, std.sys.Fs } fails { sql.Error, std.sys.IoError, Error } {
+/// The text in a folder that has to be there.
+fn folder_text(dir: str) -> Vec<OutFile> needs { std.sys.Fs } fails { std.sys.IoError, Error } {
     if !std.sys.Fs.exists(dir)? {
         fail error(.NotFound, "the folder '$dir'")
     }
-    read_files(text_there(dir)?)?
+    text_there(dir)?
+}
+
+/// Reads what [[xfg.export_to]] wrote. Every `.xfg` file below `dir` is part of the model.
+pub fn import_from(dir: str) -> () needs { sql.Db, std.sys.Fs } fails { sql.Error, std.sys.IoError, Error } {
+    read_files(folder_text(dir)?)?
 }

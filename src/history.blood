@@ -16,6 +16,10 @@ fn attr_json(row: str) -> str {
     "json_object('value', ${row}value, 'type', ${row}type, 'file', ${row}file)"
 }
 
+fn installed_json(row: str) -> str {
+    "json_object('body', ${row}body)"
+}
+
 // These are for the steps in migrate.blood that made the triggers before there were files. Don't change them.
 
 fn first_node_json(row: str) -> str {
@@ -156,13 +160,18 @@ pub fn close_change() -> bool needs { sql.Db } fails { sql.Error } {
     for e in edits {
         let id = e.id
         let at = named(known, e.node)
-        let place = if e.tab == "template" { "" } else { at.clone() }
+        let place = if has_no_node(e.tab) { "" } else { at.clone() }
         let note = describe_edit(known, e, at)?
         let _ = sql"UPDATE edit SET place = $place, note = $note WHERE id = $id".exec()?
     }
     let _ = sql"UPDATE change SET state = 'dropped' WHERE state = 'undone'".exec()?
     let _ = sql"UPDATE change SET state = 'done' WHERE id = $change".exec()?
     true
+}
+
+/// Whether the edits of a table are not about a node.
+fn has_no_node(tab: str) -> bool {
+    tab == "template" || tab == "installed"
 }
 
 fn named(known: Map<i64, NodeState>, id: Option<i64>) -> str {
@@ -189,6 +198,7 @@ fn brief(json: str) -> str needs { sql.Db } fails { sql.Error } {
 fn describe_edit(known: Map<i64, NodeState>, e: Edit, at: str) -> str needs { sql.Db } fails { sql.Error } {
     let name = e.name.clone() ?? ""
     match e.tab {
+        "installed" => "text of ${name} ${if e.old.is_none() { "added" } else if e.new.is_none() { "removed" } else { "changed" }}"
         "template" => "template $name ${if e.old.is_none() { "added" } else if e.new.is_none() { "removed" } else { "changed" }}"
         "attr" => describe_value(e, if name == "value" { at.clone() } else { "$at#$name" })?
         _ => describe_node(known, e, at)?
@@ -237,6 +247,9 @@ fn row_now(e: Edit) -> Option<str> needs { sql.Db } fails { sql.Error } {
     if e.tab == "attr" {
         return sql"SELECT ${sql.unsafe_raw(attr_json(""))} FROM attr WHERE node = $node AND name = $name".scalar_opt<str>()?
     }
+    if e.tab == "installed" {
+        return sql"SELECT ${sql.unsafe_raw(installed_json(""))} FROM installed WHERE path = $name".scalar_opt<str>()?
+    }
     sql"SELECT ${sql.unsafe_raw(template_json(""))} FROM template WHERE name = $name".scalar_opt<str>()?
 }
 
@@ -257,6 +270,8 @@ fn turn(e: Edit, from: Option<str>, to: Option<str>) -> () needs { sql.Db } fail
             sql"DELETE FROM node WHERE id = $node".exec()?
         } else if e.tab == "attr" {
             sql"DELETE FROM attr WHERE node = $node AND name = $name".exec()?
+        } else if e.tab == "installed" {
+            sql"DELETE FROM installed WHERE path = $name".exec()?
         } else {
             sql"DELETE FROM template WHERE name = $name".exec()?
         }
@@ -273,6 +288,8 @@ fn turn(e: Edit, from: Option<str>, to: Option<str>) -> () needs { sql.Db } fail
         let _ = sql"INSERT INTO node(id, parent, name, isa, pos, file, isa_file) VALUES($node, $parent, $label, $isa, $pos, $file, $isa_file) ON CONFLICT(id) DO UPDATE SET parent = excluded.parent, name = excluded.name, isa = excluded.isa, pos = excluded.pos, file = excluded.file, isa_file = excluded.isa_file".exec()?
     } else if e.tab == "attr" {
         let _ = sql"INSERT INTO attr(node, name, value, type, file) VALUES($node, $name, json_extract($json, '$$.value'), json_extract($json, '$$.type'), json_extract($json, '$$.file')) ON CONFLICT(node, name) DO UPDATE SET value = excluded.value, type = excluded.type, file = excluded.file".exec()?
+    } else if e.tab == "installed" {
+        let _ = sql"INSERT INTO installed(path, body) VALUES($name, json_extract($json, '$$.body')) ON CONFLICT(path) DO UPDATE SET body = excluded.body".exec()?
     } else {
         let _ = sql"INSERT INTO template(name, body, entry, file) VALUES($name, json_extract($json, '$$.body'), json_extract($json, '$$.entry'), json_extract($json, '$$.file')) ON CONFLICT(name) DO UPDATE SET body = excluded.body, entry = excluded.entry, file = excluded.file".exec()?
     }
@@ -409,6 +426,7 @@ fn describe_back(e: Told) -> str needs { sql.Db } fails { sql.Error } {
             let what = if name == "value" { e.place.clone() } else { "${e.place}#$name" }
             if e.old is .Some(old) { "$what is ${brief(old)?} again" } else { "$what is no longer set here" }
         }
+        "installed" => "text of $name ${if e.old.is_none() { "is removed again" } else if e.new.is_none() { "is back" } else { "has its previous contents" }}"
         "template" => "template $name ${if e.old.is_none() { "is removed again" } else if e.new.is_none() { "is back" } else { "has its previous contents" }}"
         _ => describe_node_back(e)
     }
@@ -450,7 +468,7 @@ pub fn outcome(c: Change) -> Vec<str> needs { sql.Db } fails { sql.Error } {
         if back && e.tab == "attr" && !told.insert("${e.place}#${e.name ?? ""}") {
             continue
         }
-        if e.tab == "template" || !whole.contains(told_by(e)) {
+        if has_no_node(e.tab) || !whole.contains(told_by(e)) {
             lines.push(if back { describe_back(e)? } else { e.note.clone() })
         }
     }

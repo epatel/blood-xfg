@@ -128,3 +128,112 @@ test "a change of the text in a module is taken into that module" {
         assert file_in(all_now()?, moved[1].path) == moved[1].text && file_in(all_now()?, "model.xfg") == moved[0].text
     }
 }
+
+const SITE: str = "kinds {\n  page {\n    title = \"-\"\n  }\n}\nsite {\n}\n"
+
+fn blog(text: str) -> Vec<OutFile> {
+    [OutFile { path: "model.xfg", text: text.clone() }, OutFile { path: "include/blog/post", text: "post\n" }]
+}
+
+/// Runs something as one change, and tells what it says or why it failed.
+fn as_change(name: str, files: Option<Vec<OutFile>>, keep: Keep = .Ask) -> str needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    try {
+        sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } {
+            open_change("module")?
+            let told = if files is .Some(list) { add_module(name, list, keep)? } else { remove_module(name)? }
+            let _ = close_change()?
+            std.text.join(told, "\n")
+        } }?
+    } catch {
+        Error { kind, what, at } => describe(Error { kind, what: what.clone(), at: at.clone() })
+        e => fail e
+    }
+}
+
+/// A site, with the blog in it or not.
+fn make_site(blogs: bool) -> () needs { sql.Db, std.sys.Clock } fails { sql.Error, Error } {
+    create()?
+    read_texts([SITE.clone()])?
+    if blogs {
+        assert as_change("blog", .Some(blog(BLOG)))? == "added the module blog"
+    }
+}
+
+test "a module can be added and removed, and then nothing of it is left" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        make_site(false)?
+        let before = dump()?
+        assert as_change("blog", .Some(blog(BLOG)))? == "added the module blog"
+        assert list_modules()? == ["blog  # A blog, version 1."]
+        assert file_in(all_now()?, "modules/blog/model.xfg") == BLOG && file_in(all_now()?, "model.xfg") == SITE
+        let added = dump()?
+        assert as_change("blog", .None)? == ""
+        assert dump()? == before && list_modules()?.is_empty() && installed("modules/blog/")?.is_empty()
+        let _ = undo()?
+        assert dump()? == added && installed("modules/blog/")?.len() == 2
+        let _ = undo()?
+        assert dump()? == before && installed("modules/blog/")?.is_empty()
+        let _ = redo()?
+        assert dump()? == added && installed("modules/blog/")?.len() == 2
+    }
+}
+
+test "removing a module keeps what is of others, and says what was changed in it" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        make_site(true)?
+        set(parse_ref("site.blog#filename"), "b.html")?
+        set(parse_ref("site.blog.size"), "5")?
+        assert as_change("blog", .None)? == "this removes your changes in the module: site.blog#filename\nnot removed, because they also contain other parts: site.blog"
+        assert file_in(all_now()?, "model.xfg") == SITE.replace("site {\n", "site {\n  blog {\n    size {\n      value = \"5\"\n    }\n  }\n")
+        assert all_now()?.len() == 1
+        // Something else is of a kind in it.
+        let _ = undo()?
+        set_isa("site.news", "kinds.post")?
+        let before = dump()?
+        assert as_change("blog", .None)? == "refused: you cannot remove the module 'blog': 'site.news' is a 'kinds.post'"
+        assert dump()? == before
+        assert as_change("shop", .None)? == "not found: the module 'shop'"
+    }
+}
+
+test "what isn't a module, or doesn't fit, is refused and changes nothing" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        make_site(false)?
+        let before = dump()?
+        assert as_change("blog", .Some([]))?.starts_with("refused: the folder has no .xfg file")
+        assert as_change("a/b", .Some(blog(BLOG)))?.starts_with("refused: 'a/b' is not a permitted name")
+        assert as_change("..", .Some(blog(BLOG)))?.starts_with("refused: '..' is not a permitted name")
+        assert as_change("m", .Some([OutFile { path: "modules/x/model.xfg", text: "" }]))? == "refused: a module cannot contain a different module: 'modules/x/model.xfg'"
+        assert as_change("m", .Some(blog("kinds { page { title = \"x\" } }")))? == "refused: 'model.xfg' and 'modules/m/model.xfg' set 'kinds.page#title' in different ways"
+        assert dump()? == before
+    }
+}
+
+test "a new version of a module keeps what was changed here" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory } {
+        make_site(true)?
+        set(parse_ref("site.blog#filename"), "mine.html")?
+        set(parse_ref("site.blog.size"), "5")?
+        // The new version doesn't touch the same things.
+        let second = BLOG.replace("version 1", "version 2").replace("kinds.page\"\n", "kinds.page\"\n    words = \"100\"\n")
+        assert as_change("blog", .Some(blog(second)))? == "updated the module blog: 2 items are different in the new version"
+        assert file_in(all_now()?, "modules/blog/model.xfg") == second.replace("blog.html", "mine.html")
+        assert list_modules()? == ["blog  # A blog, version 2."] && changed_in("modules/blog/")? == ["site.blog#filename"]
+        // And now it does.
+        let third = second.replace("blog.html", "third.html")
+        let before = dump()?
+        assert as_change("blog", .Some(blog(third)))?.contains("new version of 'blog': site.blog#filename. Use --mine")
+        assert dump()? == before
+        assert as_change("blog", .Some(blog(third)), .Mine)?.ends_with("not changed, because you changed it: site.blog#filename")
+        assert value_of(load()?, parse_ref("site.blog#filename"))? == "mine.html"
+        let _ = undo()?
+        assert dump()? == before
+        assert as_change("blog", .Some(blog(third)), .Theirs)?.ends_with("replaced by the new version: site.blog#filename")
+        assert file_in(all_now()?, "modules/blog/model.xfg") == third && changed_in("modules/blog/")?.is_empty()
+        // A version without the page: what is of the own model stays, and not in the module.
+        let fourth = "# A blog, version 4.\n\nkinds {\n  post {\n  }\n}\n"
+        let _ = as_change("blog", .Some(blog(fourth)))?
+        assert file_in(all_now()?, "modules/blog/model.xfg") == fourth
+        assert file_in(all_now()?, "model.xfg").contains("  blog {\n    size {")
+    }
+}

@@ -30,8 +30,9 @@ look() {
 commands() { "$XFG" "$@" --help | sed -n '/^Commands:/,/^Options:/s/^  \([a-z][a-z]*\)  *.*/\1/p'; }
 quoted() { grep -o '"[a-z_+-]*"' | tr -d '"'; }
 
-commands | grep -v '^template$' | look command "$here/tour.sh" '^\(?([A-Z]+=[0-9]+; )?xfg @( |$)'
+commands | grep -v -e '^template$' -e '^module$' | look command "$here/tour.sh" '^\(?([A-Z]+=[0-9]+; )?xfg @( |$)'
 commands template | look 'command template' "$here/tour.sh" 'xfg template @( |$)'
+commands module | look 'command module' "$here/tour.sh" 'xfg module @( |$)'
 for c in set "template put"; do "$XFG" $c --help; done | grep -o '^ *--[a-z]*' | tr -d ' ' | look option "$here/tour.sh" '^xfg .* @'
 printf '%s\n' text number bool list | look 'kind of value' "$here/tour.sh" '--type @'
 sed -n '/^fn with_arg/,/^}/p;/^fn without_arg/,/^}/p' "$src/template.blood" | quoted | look tag "$work/templates" '^%@[:%]'

@@ -35,6 +35,23 @@ enums {
       Rm { help = "Remove a template" args { name { isa = "kinds.arg" } } }
     }
   }
+  ModuleCommand {
+    about = "Manage modules."
+    before = "module "
+    commands {
+      List { help = "Show the modules in the model" }
+      Add {
+        help = "Add the module in the folder DIR, or update it to the version in DIR"
+        args {
+          dir { isa = "kinds.arg" }
+          name { isa = "kinds.option" help = "The name of the module. Without it, the module has the name of its folder" }
+          mine { isa = "kinds.flag" help = "If an item changed here and also in the new version, keep it as it is here" }
+          theirs { isa = "kinds.flag" help = "If an item changed here and also in the new version, take the new version" }
+        }
+      }
+      Rm { help = "Remove a module, and only the parts that came from it" args { name { isa = "kinds.arg" } } }
+    }
+  }
   Xfg {
     before = ""
     about = "Makes files from a model with topology and taxonomy, in SQLite. The database is $XFG_DB, or xfg.db. xfg card tells you how to use xfg. xfg show tells you what is in the database."
@@ -75,6 +92,10 @@ enums {
       Template {
         help = "Manage templates"
         args { command { isa = "kinds.subcommand" type = "TemplateCommand" } }
+      }
+      Module {
+        help = "Manage modules, the parts of a model that you can add and remove"
+        args { command { isa = "kinds.subcommand" type = "ModuleCommand" } }
       }
       Do {
         help = "Run the commands in FILE, or from a pipe, as one change. Write one command on each line. xfg does all of them or none"

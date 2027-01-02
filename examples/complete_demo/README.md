@@ -54,6 +54,7 @@ You can try a change before you make it: `xfg try do examples/complete_demo/chan
 | The values that are set here, and the inherited values | [`entry/a_readme`](entry/a_readme) |
 | Text with the correct quotes for each language | The name of the machine contains quotes, `&` and `$`: [`entry/names`](entry/names), [`entry/data`](entry/data), [`entry/build`](entry/build) |
 | The contents of a file that a value points at | [`entry/web`](entry/web), with the badge and the text |
+| A part that you can add, update and remove: a clap | The module in [`tour.sh`](tour.sh) |
 | All the commands, with undo, new names and the text form | [`tour.sh`](tour.sh) |
 
 In the browser, also try these:

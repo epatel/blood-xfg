@@ -78,6 +78,22 @@ fn run_template(c: TemplateCommand) -> () needs { sql.Db, std.sys.Clock, std.sys
     }
 }
 
+fn run_module(c: ModuleCommand) -> () needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { sql.Error, std.sys.IoError, Error } {
+    let told = match c {
+        .List => list_modules()?
+        .Add { dir, name, mine, theirs } => {
+            if mine && theirs {
+                fail error(.Refused, "use --mine or --theirs, not the two together")
+            }
+            add_module(name ?? name_of_folder(dir), folder_text(dir)?, if mine { .Mine } else if theirs { .Theirs } else { .Ask })?
+        }
+        .Rm { name } => remove_module(name)?
+    }
+    for line in told {
+        std.sys.Stdio.write_out("$line\n")?
+    }
+}
+
 fn found_value(path: str) -> str needs { Home, sql.Db, std.sys.Fs } fails { sql.Error, Error } {
     let t = load_with_files()?
     let r = parse_ref(path)
@@ -123,6 +139,7 @@ fn run_command(c: Xfg) -> () needs { Home, sql.Db, std.sys.Clock, std.sys.Env, s
         .Rename { path, name } => tell_renaming(rename(load_with_files()?, path, name)?)?
         .Move { path, before } => move_node(path, before)?
         .Template { command } => run_template(command)?
+        .Module { command } => run_module(command)?
         // Handled before this, since these run other commands.
         .Try { .. } => {}
         .Do { .. } => {}
@@ -179,7 +196,7 @@ fn make_into(dir: str) -> () needs { Home, sql.Db, std.sys.Fs, std.sys.Stdio } f
 /// Makes the change, sees what it did, and always fails.
 fn try_command(c: Xfg, steps: Vec<Step>) -> () needs { Home, sql.Db, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { sql.Error, std.sys.IoError, std.Malformed, Error, Tried } {
     if !(writes(c) || c is .Undo || c is .Redo) {
-        fail error(.Refused, "try accepts only a command that changes the database, such as set, isa, rm or template put")
+        fail error(.Refused, "try accepts only a command that changes the database, such as set, isa, rm, template put or module add")
     }
     let t = load_with_files()?
     let before = make_files(t, templates()?)
@@ -215,6 +232,8 @@ fn writes(c: Xfg) -> bool {
         .Import { .. } => true
         .Template { command: .Put { .. } } => true
         .Template { command: .Rm { .. } } => true
+        .Module { command: .Add { .. } } => true
+        .Module { command: .Rm { .. } } => true
         _ => false
     }
 }
@@ -259,6 +278,13 @@ fn run_change(c: Xfg, steps: Vec<Step>, what: str) -> () needs { Home, sql.Db, s
     let was = all_wrong(load_with_files()?, templates()?)?
     open_change(what)?
     run_steps(c, steps)?
+    let gone = modules_removed(c, steps)
+    if !gone.is_empty() {
+        must_do_well(before, was)?
+    }
+    for name in gone {
+        std.sys.Stdio.write_out("removed the module $name\n")?
+    }
     warn(c, steps, before, was)?
     let changed = close_change()?
     if !steps.is_empty() {

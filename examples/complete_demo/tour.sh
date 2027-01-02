@@ -113,6 +113,41 @@ EDITOR=$work/editor xfg template edit length
 xfg template show length
 xfg template rm length
 
+say "A module is a part of a model that can be added and removed. This one adds a clap to the kits and to the fill."
+mkdir -p "$work/clap/entry"
+cat > "$work/clap/model.xfg" <<'END'
+# A clap, version 1.
+
+kits { studio { sounds { clap {
+  isa = "kinds.noise"
+  label { value = "Clap" }
+  color { value = "#c06080" }
+  gain { value = 0.5 }
+  track { isa = "kinds.track" sound { value = "kits.studio.sounds.clap" } steps { value = [5, 13] } }
+} } } }
+patterns { fill { tracks { clap { isa = "kits.studio.sounds.clap.track" } } } }
+END
+cat > "$work/clap/entry/clap" <<'END'
+%file:clap.txt%
+$(kits.studio.sounds.clap.label) has the gain $(kits.studio.sounds.clap.gain).
+%endfile%
+END
+(LINES=14; xfg try module add "$work/clap")
+xfg module add "$work/clap"
+xfg module list
+xfg gen out
+has 'Clap has the gain 0.5' out/clap.txt
+echo "(a new version has a different gain, but so has the model here)"
+xfg set kits.studio.sounds.clap.gain 0.7
+sed 's/version 1/version 2/; s/0\.5/0.4/; s/"Clap"/"Hand clap"/' "$work/clap/model.xfg" > "$work/clap/new" && mv "$work/clap/new" "$work/clap/model.xfg"
+(WANT=1; xfg module add "$work/clap")
+xfg module add "$work/clap" --mine
+xfg gen out
+has 'Hand clap has the gain 0.7' out/clap.txt
+xfg module rm clap
+xfg gen out
+[ ! -e out/clap.txt ]
+
 say "Everything is in the history, and can be taken back and made again."
 xfg log
 xfg log machine.tempo
